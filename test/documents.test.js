@@ -155,6 +155,15 @@ async function test(name, fn) {
   await test('old .doc files are refused with a hint', async () => {
     await assert.rejects(fileToMarkdown(asFile('a.doc', Buffer.from('x'))), /Save it as \.docx/);
   });
+  await test('decompression-bomb .pptx/.docx is refused before unpacking', async () => {
+    const JSZip = require('jszip');
+    const zip = new JSZip();
+    zip.file('ppt/slides/slide1.xml', 'A'.repeat(90 * 1024 * 1024)); // ~90MB uncompressed, tiny zipped
+    const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    assert.ok(buf.length < 2 * 1024 * 1024, `bomb should be small zipped, was ${buf.length}`);
+    await assert.rejects(fileToMarkdown(asFile('bomb.pptx', buf)), /too large when uncompressed/);
+    await assert.rejects(fileToMarkdown(asFile('bomb.docx', buf)), /too large when uncompressed/);
+  });
 
   console.log('routes');
   const llm = { sendMessage: async () => ({ content: '```markdown\n# AI Deck\n\nSubtitle.\n\n## One\n\n- a\n- b\n```' }) };

@@ -18,9 +18,26 @@ function decodeDataUrl(dataUrl) {
 const xmlText = (s) => s
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
-async function pptxToMarkdown(buffer, title) {
+// A .docx/.pptx is a zip: a tiny file can expand to gigabytes (decompression
+// bomb), so refuse before reading entries if the uncompressed total is too big.
+const MAX_UNZIPPED_BYTES = 80 * 1024 * 1024;
+async function loadZipSafe(buffer) {
   const JSZip = require('jszip');
   const zip = await JSZip.loadAsync(buffer);
+  let total = 0;
+  for (const name of Object.keys(zip.files)) {
+    const d = zip.files[name] && zip.files[name]._data;
+    const size = d && typeof d.uncompressedSize === 'number' ? d.uncompressedSize : 0;
+    total += size;
+    if (size > MAX_UNZIPPED_BYTES || total > MAX_UNZIPPED_BYTES) {
+      throw new Error('This file is too large when uncompressed and was refused.');
+    }
+  }
+  return zip;
+}
+
+async function pptxToMarkdown(buffer, title) {
+  const zip = await loadZipSafe(buffer);
   const slideFiles = Object.keys(zip.files)
     .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
     .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
@@ -154,6 +171,7 @@ async function fileToMarkdown(file) {
   const { buffer } = decodeDataUrl(file.dataUrl);
 
   if (ext === '.docx') {
+    await loadZipSafe(buffer); // reject decompression bombs before mammoth unpacks it
     const mammoth = require('mammoth');
     const { value } = await mammoth.convertToHtml({ buffer }, { styleMap: MAMMOTH_STYLE_MAP });
     return { markdown: withTitle(htmlToMarkdown(value), title), title, kind: 'docx' };

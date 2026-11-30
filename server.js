@@ -40,6 +40,10 @@ const dns = require('dns');
 if (typeof dns.setDefaultResultOrder === 'function') dns.setDefaultResultOrder('ipv4first');
 
 const app = express();
+// Behind Render's (or any) reverse proxy, trust the first hop so req.ip is the
+// real client, not the proxy. Without this the Customer Executive per-visitor
+// rate limit collapses to one shared bucket for every website visitor.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
 const PORT = Number(process.env.PORT || 3000);
 const DEFAULT_TEMPERATURE = Number(process.env.DEFAULT_TEMPERATURE ?? 0.7);
 const DEFAULT_MAX_TOKENS = Number(process.env.DEFAULT_MAX_TOKENS ?? 2048);
@@ -54,13 +58,18 @@ const observability = createObservability(process.env);
 // Search router: SEARCH_PROVIDER=playwright (keyless headless browser,
 // default), duckduckgo (direct API, keyless), or google (Custom Search API
 // key). Playwright bypasses endpoint blocks by driving real browser pages.
-const searchProviderName = String(process.env.SEARCH_PROVIDER || 'playwright').toLowerCase();
+// `web` (Phase 04.4 Stage C): Bing → DuckDuckGo → Wikipedia over plain HTTP,
+// Google first when keys are set; reads result pages without a browser, so it
+// works on Render. `duckduckgo` maps to it too: the duck-duck-scrape API is
+// blocked ("anomaly in the request") and had no page reading.
+const searchProviderName = String(process.env.SEARCH_PROVIDER || 'web').toLowerCase();
+const { WebSearchProvider } = require('./src/services/search/web');
 const searchProvider =
   searchProviderName === 'google'
     ? new GoogleProvider({ apiKey: process.env.GOOGLE_SEARCH_KEY || '', engineId: process.env.GOOGLE_SEARCH_CX || '' })
-    : searchProviderName === 'duckduckgo'
-      ? new DuckDuckGoProvider()
-      : new PlaywrightProvider({ timeoutMs: Number(process.env.SEARCH_TIMEOUT_MS || 25000) });
+    : searchProviderName === 'playwright'
+      ? new PlaywrightProvider({ timeoutMs: Number(process.env.SEARCH_TIMEOUT_MS || 25000) })
+      : new WebSearchProvider({ googleKey: process.env.GOOGLE_SEARCH_KEY || '', googleCx: process.env.GOOGLE_SEARCH_CX || '', timeoutMs: Number(process.env.SEARCH_TIMEOUT_MS || 12000) });
 
 // Gmail-over-MCP bridge. Disabled unless MCP_ENABLED=true and a server
 // command is configured. OAuth credentials belong to the MCP server process

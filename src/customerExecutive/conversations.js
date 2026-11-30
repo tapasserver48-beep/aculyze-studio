@@ -124,30 +124,36 @@ async function listConversations(dataDir, filters = {}) {
     .slice(0, 100);
 }
 
+// Whitelisted columns only (column names are never taken from the caller).
+const CONVERSATION_UPDATABLE = ['last_activity', 'publish_key', 'visitor_id'];
+
 async function updateConversation(dataDir, conversationId, updates) {
+  const clean = {};
+  for (const [k, v] of Object.entries(updates || {})) {
+    if (CONVERSATION_UPDATABLE.includes(k) && v !== undefined) clean[k] = v;
+  }
   if (pg.enabled()) {
     const fields = [];
     const params = [];
-    let idx = 1;
-    for (const [k, v] of Object.entries(updates)) {
-      fields.push(`${k} = $${idx++}`);
+    for (const [k, v] of Object.entries(clean)) {
       params.push(v);
+      fields.push(`${k} = $${params.length}`);
     }
+    if (!fields.length) return getConversation(dataDir, conversationId);
     params.push(conversationId);
-
     const result = await pg.query(
-      `UPDATE customer_conversations SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
-      [...params, conversationId]
+      `UPDATE customer_conversations SET ${fields.join(', ')} WHERE id = $${params.length} RETURNING *`,
+      params
     );
     return result.rows[0] || null;
   }
 
   const items = readConversations(dataDir);
-  const found = items.find(c => c.id === conversationId);
-  if (!found) return null;
-  items[items.indexOf(found)] = { ...found, ...updates };
+  const at = items.findIndex(c => c.id === conversationId);
+  if (at === -1) return null;
+  items[at] = { ...items[at], ...clean };
   writeConversations(dataDir, items);
-  return items[items.length - 1];
+  return items[at];
 }
 
 // ---------- Messages ----------

@@ -80,6 +80,13 @@ async function main() {
     check('unknown / malicious keys ignored', injected && injected.description === 'safe');
     check('table still exists', (await chatbots.getChatbot(dir, ws.id, cb.id)) !== null);
 
+    console.log('\n=== updateWorkspace rejects injected column names ===');
+    const wsEdit = await store.updateWorkspace(dir, ws.id, { name: 'Renamed Co', status: 'ACTIVE' });
+    check('workspace name updates', wsEdit && wsEdit.name === 'Renamed Co', JSON.stringify(wsEdit));
+    const wsInj = await store.updateWorkspace(dir, ws.id, { "name = 'x', creator_id = 'attacker'": 1, name: 'Safe' });
+    check('malicious workspace key ignored, no injection', wsInj && wsInj.name === 'Safe' && wsInj.creator_id === 'u1', JSON.stringify(wsInj));
+    check('customer_workspaces table intact', (await store.getWorkspace(dir, ws.id)) !== null);
+
     const approved = await chatbots.approveChatbot(dir, ws.id, cb.id, 'u1', 'employee');
     check('approve works on Postgres', approved && approved.state === 'approved', JSON.stringify(approved));
     const published = await chatbots.publishChatbot(dir, ws.id, cb.id);

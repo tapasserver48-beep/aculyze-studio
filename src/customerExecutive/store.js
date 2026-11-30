@@ -217,24 +217,33 @@ async function listWorkspaces(dataDir, { creatorId } = {}) {
     : items.sort((a, b) => b.created_at - a.created_at);
 }
 
+// Whitelisted columns only: names are never taken from the caller's object
+// (the route passes req.body straight in — otherwise a crafted key is SQL injection).
+const WORKSPACE_UPDATABLE = ['name', 'status'];
+
 async function updateWorkspace(dataDir, id, updates) {
   const now = Date.now();
+  const clean = {};
+  for (const [k, v] of Object.entries(updates || {})) {
+    if (WORKSPACE_UPDATABLE.includes(k) && v !== undefined) clean[k] = v;
+  }
   if (pg.enabled()) {
     const fields = [];
     const params = [];
-    let idx = 1;
-    for (const [k, v] of Object.entries({ ...updates, updated_at: now })) {
-      fields.push(`${k} = $${idx++}`);
+    for (const [k, v] of Object.entries(clean)) {
       params.push(v);
+      fields.push(`${k} = $${params.length}`);
     }
+    params.push(now);
+    fields.push(`updated_at = $${params.length}`);
     params.push(id);
-    const { rows } = await pg.query(`UPDATE customer_workspaces SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`, [...params, id]);
+    const { rows } = await pg.query(`UPDATE customer_workspaces SET ${fields.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
     return rows[0] || null;
   }
   const items = readItems(dataDir, 'customer_workspaces');
   const idx = items.findIndex(w => w.id === id);
   if (idx === -1) return null;
-  items[idx] = { ...items[idx], ...updates, updated_at: now };
+  items[idx] = { ...items[idx], ...clean, updated_at: now };
   writeItems(dataDir, 'customer_workspaces', items);
   return items[idx];
 }
