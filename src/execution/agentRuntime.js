@@ -301,6 +301,13 @@ async function runLoop(ctx) {
           reply(JSON.stringify(out));
           continue;
         }
+        if (name === 'research__web') {
+          const out = await researchTool(ctx, args);
+          steps.push({ tool: name, ok: !out.error, text: out.error || out.summary });
+          await log(dataDir, task.id, employee.id, 'agent_research', { executionId, query: String(args.query || '').slice(0, 200), sources: (out.sources || []).length });
+          reply(JSON.stringify(out.payload || { error: out.error }));
+          continue;
+        }
         // report_progress
         const pct = Number.isFinite(Number(args.percent)) ? Math.max(0, Math.min(99, Math.round(Number(args.percent)))) : null;
         const note = String(args.note || '').slice(0, 1000);
@@ -412,6 +419,41 @@ async function peopleTool(ctx, name, args) {
   await notify(dataDir, employee, who.id, `📋 New task for you: **${title}**${days ? ` (due in ${days} day${days === 1 ? '' : 's'})` : ''}.\n\n[task:${followup.id}]`);
   await log(dataDir, task.id, employee.id, 'agent_created_followup', { executionId, taskId: followup.id, assignee: who.id });
   return { ok: true, summary: `Created "${title}" for ${who.name}`, taskId: followup.id };
+}
+
+// Web search provider for the research tool: the no-browser WebSearchProvider,
+// built once (Bing → DuckDuckGo → Wikipedia, Google first if keys are set) —
+// same default as the server, so it works on Render without Chrome.
+let _searchProvider = null;
+function researchSearchProvider() {
+  if (!_searchProvider) {
+    const { WebSearchProvider } = require('../services/search/web');
+    _searchProvider = new WebSearchProvider({ googleKey: process.env.GOOGLE_SEARCH_KEY || '', googleCx: process.env.GOOGLE_SEARCH_CX || '' });
+  }
+  return _searchProvider;
+}
+
+/** research__web — read-only web research, returns a short cited report for the model to use. */
+async function researchTool(ctx, args) {
+  const { provider } = ctx;
+  const query = String((args && args.query) || '').trim().slice(0, 500);
+  if (!query) return { error: 'A research query is required.', payload: { error: 'A research query is required.' } };
+  try {
+    const { deepResearch } = require('../research/deepResearch');
+    const r = await deepResearch(query, { searchProvider: ctx.searchProvider || researchSearchProvider(), llm: ctx.researchLlm || provider, style: 'report', maxPages: 6 });
+    const sources = (r.sources || []).map((s) => ({ n: s.n, title: s.title, url: s.url }));
+    const payload = {
+      findings: r.answer,
+      grounded: r.grounded,
+      sources,
+      note: r.grounded
+        ? 'Use these findings in your result and cite the sources by their [n] and URL.'
+        : 'The web search did not find a solid answer; say so in your result rather than guessing.',
+    };
+    return { summary: r.grounded ? `Researched "${query}" (${sources.length} sources)` : `Researched "${query}" — no solid sources`, sources, payload };
+  } catch (err) {
+    return { error: err.message, payload: { error: `Web research failed: ${err.message}. Answer from what you already have and note that the web could not be checked.` } };
+  }
 }
 
 async function submit(ctx, steps, { summary, result }) {
@@ -544,6 +586,8 @@ async function executeTask(dataDir, opts) {
     dataDir, employee, task, manager,
     uid: initiatingUserId, initiatingUserId,
     provider: sel.provider, model: sel.model, providerKey: sel.providerKey,
+    searchProvider: opts.searchProvider || null, // for research__web; falls back to the built-in web provider
+    researchLlm: opts.researchLlm || null,       // lets tests give research__web its own model
     executionId, maxSteps,
     messages,
     people,

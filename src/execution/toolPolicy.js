@@ -132,7 +132,38 @@ const PEOPLE_TOOLS = [
   },
 ];
 
-const TASK_TOOL_NAMES = new Set([...TASK_TOOLS, ...PEOPLE_TOOLS.map((p) => p.schema)].map((t) => t.function.name));
+/**
+ * Internal capability tools (Phase 04.5.1b): do work that isn't an external
+ * app integration and needs no approval (read-only web research). Offered only
+ * to employees whose capabilities allow it, like the people tools.
+ */
+const CAPABILITY_FN_TOOLS = [
+  {
+    caps: ['web_research'],
+    schema: {
+      type: 'function',
+      function: {
+        name: 'research__web',
+        description: 'Search the web, read the most relevant pages, and get back a short cited report answering a question. Use this to gather facts; cite the returned sources in your final result.',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'the question or topic to research, in plain words' },
+          },
+          required: ['query'],
+        },
+      },
+    },
+  },
+];
+
+/** Capability tools this employee may use. */
+function capabilityFnToolsFor(employee) {
+  const caps = new Set((employee && employee.capabilities) || []);
+  return CAPABILITY_FN_TOOLS.filter((t) => t.caps.some((c) => caps.has(c))).map((t) => t.schema);
+}
+
+const TASK_TOOL_NAMES = new Set([...TASK_TOOLS, ...PEOPLE_TOOLS.map((p) => p.schema), ...CAPABILITY_FN_TOOLS.map((t) => t.schema)].map((t) => t.function.name));
 
 /** People tools this employee may use. */
 function peopleToolsFor(employee) {
@@ -161,7 +192,7 @@ function isAllowed(employee, toolId) {
 function buildEmployeeTools(employee, connectedViews) {
   const allowed = allowedToolIds(employee);
   const integration = buildToolSchemas(connectedViews).filter((s) => allowed.has(NAME_TO_ID.get(s.function.name)));
-  return [...integration, ...TASK_TOOLS, ...peopleToolsFor(employee)];
+  return [...integration, ...TASK_TOOLS, ...peopleToolsFor(employee), ...capabilityFnToolsFor(employee)];
 }
 
 module.exports = {
@@ -169,6 +200,7 @@ module.exports = {
   TASK_TOOLS,
   TASK_TOOL_NAMES,
   peopleToolsFor,
+  capabilityFnToolsFor,
   allowedToolIds,
   isAllowed,
   buildEmployeeTools,

@@ -65,7 +65,7 @@ const EMPLOYEE_TEMPLATES = {
     employee_type: 'ai',
     description: 'Researches a topic on the web and writes a structured report with cited sources.',
     system_instructions: 'You are the Aculyze Research Analyst AI. Given a research brief, search the web, read the most relevant and trustworthy sources, and write a clear, well-structured report. Cite every fact with its source, note how recent time-sensitive facts are, flag disagreements between sources, and never invent facts or sources. Say plainly when the sources do not answer part of the brief.',
-    capabilities: ['web_research', 'reporting', 'task_management'],
+    capabilities: ['web_research', 'reporting'],
     permissions: { home: true, research: true, tasks: true },
     status: 'active',
   },
