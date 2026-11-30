@@ -51,6 +51,7 @@
   --agent-exec: #0f766e;
   --agent-customer: #b45309;
   --agent-sales: #c8372d;
+  --agent-research: #2563eb;
   --on-agent: #ffffff;
 
   --glass: rgba(255, 255, 255, 0.72);
@@ -98,6 +99,7 @@
   --agent-exec: #2dd4bf;
   --agent-customer: #fbbf24;
   --agent-sales: #fb7185;
+  --agent-research: #60a5fa;
   --on-agent: #0e1630;
 
   --glass: rgba(14, 22, 48, 0.72);
@@ -209,6 +211,7 @@ html[data-theme] .page-header {
 [data-agent="exec"] { --agent: var(--agent-exec); }
 [data-agent="customer"] { --agent: var(--agent-customer); }
 [data-agent="sales"] { --agent: var(--agent-sales); }
+[data-agent="research"] { --agent: var(--agent-research); }
 
 /* Avatars: people are quiet grey, AI employees wear their colour. */
 .inbox-who, .inbox-detail-avatar, .chat-person-ava {
@@ -227,6 +230,7 @@ html[data-theme] .page-header {
 #navChief .item-ico { color: var(--agent-chief); }
 #navExecutive .item-ico { color: var(--agent-exec); }
 #navCustomer .item-ico { color: var(--agent-customer); }
+#navResearch .item-ico { color: var(--agent-research); }
 #agentSales .item-ico, .agent-item[data-agent="sales"] .item-ico { color: var(--agent-sales); }
 
 /* Inbox thread with an AI employee: its replies carry the colour on the edge. */

@@ -106,15 +106,25 @@ function rankResults(perQuery, question) {
   });
 }
 
-function writerPrompt(today) {
-  return `You are Zara, a careful research assistant. Today is ${today}.
-Answer the user's question using ONLY the numbered web passages below.
-- Cite every fact with its passage number like [1] or [2][4], right after the fact.
+function writerPrompt(today, style = 'answer') {
+  const common = `- Cite every fact with its passage number like [1] or [2][4], right after the fact.
 - For time-sensitive facts (prices, rates, versions, office holders, scores), say how recent the source is when it states a date, and prefer the most recent passage.
 - If passages disagree, say so briefly and cite both.
-- Lead with the direct answer, then short supporting detail. Use short paragraphs or bullets. No more than about 250 words unless the user asked for detail.
 - Never use outside knowledge for facts, never invent sources or numbers.
-- If the passages do not answer the question, reply with exactly: ${NO_ANSWER}`;
+- If the passages do not answer the question at all, reply with exactly: ${NO_ANSWER}`;
+  if (style === 'report') {
+    return `You are the Aculyze Research Analyst. Today is ${today}.
+Write a structured research report answering the brief using ONLY the numbered web passages below.
+- Start with a title line "# <short title>", then a one or two sentence summary.
+- Organise the body under "## " section headings (e.g. Overview, Key findings, Details, Caveats). Use bullets where they help.
+- End with a short "## Bottom line".
+${common}
+- Aim for 300 to 600 words. Be specific and concrete.`;
+  }
+  return `You are Zara, a careful research assistant. Today is ${today}.
+Answer the user's question using ONLY the numbered web passages below.
+${common}
+- Lead with the direct answer, then short supporting detail. Use short paragraphs or bullets. No more than about 250 words unless the user asked for detail.`;
 }
 
 /** Keep only valid citations, renumber in order of first use. */
@@ -142,7 +152,7 @@ function mapCitations(text, sources) {
  *   onProgress events: { stage: 'plan'|'search'|'read'|'write'|'done', text, ... }
  * @returns {Promise<{ answer, sources, queries, pagesRead, grounded, tookMs }>}
  */
-async function deepResearch(question, { searchProvider, llm, history = [], signal = null, onProgress = () => {}, onToken = null } = {}) {
+async function deepResearch(question, { searchProvider, llm, history = [], signal = null, onProgress = () => {}, onToken = null, style = 'answer', maxPages = null } = {}) {
   const started = Date.now();
   const q = String(question || '').trim().slice(0, 1000);
   if (!q) throw new Error('A question is required.');
@@ -168,7 +178,8 @@ async function deepResearch(question, { searchProvider, llm, history = [], signa
   }
 
   // 3. Read (parallel)
-  const toRead = ranked.slice(0, PAGES_TO_READ);
+  const pagesToRead = Math.max(1, Math.min(Number(maxPages) || PAGES_TO_READ, ranked.length));
+  const toRead = ranked.slice(0, pagesToRead);
   toRead.forEach((r) => onProgress({ stage: 'read', text: `Reading ${host(r.url)}`, url: r.url }));
   const pages = await Promise.allSettled(toRead.map((r) => (typeof searchProvider.fetchPage === 'function'
     ? searchProvider.fetchPage(r.url, { maxChars: PAGE_CHARS, signal })
@@ -218,7 +229,7 @@ async function deepResearch(question, { searchProvider, llm, history = [], signa
       { role: 'user', content: q },
     ],
     temperature: 0.2,
-    max_tokens: 1200,
+    max_tokens: style === 'report' ? 1600 : 1200,
     thinking: false,
     timeoutMs: 90000,
     signal,
@@ -256,8 +267,10 @@ async function deepResearch(question, { searchProvider, llm, history = [], signa
     };
   }
   const mapped = mapCitations(raw, sources);
+  const titleMatch = mapped.text.match(/^#\s+(.+)$/m);
+  const title = titleMatch ? titleMatch[1].trim().slice(0, 200) : null;
   onProgress({ stage: 'done', text: `Done in ${Math.round((Date.now() - started) / 1000)}s` });
-  return { answer: mapped.text, sources: mapped.sources, queries, pagesRead, grounded: mapped.sources.length > 0, tookMs: Date.now() - started };
+  return { answer: mapped.text, title, sources: mapped.sources, queries, pagesRead, grounded: mapped.sources.length > 0, tookMs: Date.now() - started };
 }
 
 /** Does this message need fresh information from the web? (used when the Web toggle is off) */

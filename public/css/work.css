@@ -1041,3 +1041,33 @@ body.work-drawer-open .foppy-wrap { display: none; }
 #customerPage .cs-tabs::-webkit-scrollbar { display: none; }
 #customerPage .cs-tabs [role="tab"] { white-space: nowrap; flex: 0 0 auto; }
 .ce-card-head .ex-chip { white-space: nowrap; flex: 0 0 auto; }
+
+/* ---------- Research Analyst page (Phase 04.5) ---------- */
+.rp-brief { border-color: color-mix(in srgb, var(--agent-research) 35%, var(--border)); }
+.rp-brief textarea { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; resize: vertical; }
+.rp-live { margin: 0 0 22px; }
+.rp-report { margin-top: 12px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
+.rp-report:empty { display: none; }
+.rp-actions { display: flex; gap: 8px; justify-content: flex-end; margin: 0 0 10px; flex-wrap: wrap; }
+.rp-sm { padding: 5px 12px !important; font-size: 12.5px !important; min-height: 0 !important; }
+.rp-body { font-size: 14.5px; line-height: 1.6; color: var(--text); }
+.rp-body h1 { font-size: 22px; margin: 0 0 10px; color: var(--text); }
+.rp-body h2 { font-size: 16px; margin: 18px 0 8px; color: var(--agent-research); }
+.rp-body p { margin: 0 0 10px; }
+.rp-body ul, .rp-body ol { margin: 0 0 10px; padding-left: 22px; }
+.rp-body li { margin: 3px 0; }
+.rp-body .cite { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; margin: 0 1px; border-radius: 5px; background: color-mix(in srgb, var(--agent-research) 16%, transparent); color: var(--agent-research); font-size: 11px; font-weight: 700; text-decoration: none; vertical-align: 1px; }
+.rp-body .cite:hover { background: var(--agent-research); color: #fff; }
+
+.rp-saved { margin-top: 8px; }
+.rp-saved h3 { margin: 0 0 12px; font-size: 15px; }
+.rp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rp-card { display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.rp-card:hover { border-color: var(--border-strong); }
+.rp-open { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 10px; }
+.rp-open:hover { background: var(--surface-2); }
+.rp-card-title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-card-meta { font-size: 12.5px; color: var(--text-muted); }
+.rp-card-actions { display: flex; gap: 2px; flex: 0 0 auto; }
+.rp-card-actions .material-symbols-outlined { font-size: 19px; }
+#rpReport .research-trail { display: none; }

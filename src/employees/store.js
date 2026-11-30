@@ -21,6 +21,7 @@ const EMPLOYEE_CODES = {
   CHIEF_OF_STAFF: 'AI-CHIEF-001',
   CUSTOMER_EXECUTIVE: 'AI-CUSTOMER-001',
   EXECUTIVE: 'AI-EXEC-001',
+  RESEARCH: 'AI-RESEARCH-001',
 };
 
 const EMPLOYEE_TEMPLATES = {
@@ -55,6 +56,17 @@ const EMPLOYEE_TEMPLATES = {
     system_instructions: 'You are the Aculyze Executive AI. Manage task creation, assignment, and follow-up. Communicate via Inbox, monitor employee activities, and produce detailed operational reports. Help managers track progress and ensure team productivity.',
     capabilities: ['task_management', 'task_assignment', 'task_tracking', 'reporting', 'inbox_communication', 'employee_monitoring'],
     permissions: { home: true, inbox: true, command: true, sales: true, tasks: true },
+    status: 'active',
+  },
+  [EMPLOYEE_CODES.RESEARCH]: {
+    name: 'Research Analyst',
+    employee_code: EMPLOYEE_CODES.RESEARCH,
+    designation: 'Research Analyst',
+    employee_type: 'ai',
+    description: 'Researches a topic on the web and writes a structured report with cited sources.',
+    system_instructions: 'You are the Aculyze Research Analyst AI. Given a research brief, search the web, read the most relevant and trustworthy sources, and write a clear, well-structured report. Cite every fact with its source, note how recent time-sensitive facts are, flag disagreements between sources, and never invent facts or sources. Say plainly when the sources do not answer part of the brief.',
+    capabilities: ['web_research', 'reporting', 'task_management'],
+    permissions: { home: true, research: true, tasks: true },
     status: 'active',
   },
 };
