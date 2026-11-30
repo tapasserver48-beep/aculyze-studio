@@ -1148,3 +1148,17 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .data-note { display: block; margin-top: 8px; font-size: 12px; color: var(--text-muted); }
 
 @media (max-width: 640px) { .data-chart-wrap { height: 260px; } .data-kpi-value { font-size: 32px; } }
+
+/* ---------- Meeting Prep page (Phase 04.5.4) ---------- */
+.mp-upcoming { margin-bottom: 16px; }
+.mp-upcoming h3 { margin: 0 0 10px; font-size: 15px; }
+.mp-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.mp-event { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border: 1px solid var(--border); border-left: 3px solid var(--agent-meetings); border-radius: var(--radius-lg); background: var(--surface); text-align: left; cursor: pointer; }
+.mp-event:hover { border-color: var(--agent-meetings); background: var(--surface-2); }
+.mp-event-title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-event-meta { font-size: 12.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-form { border-color: color-mix(in srgb, var(--agent-meetings) 32%, var(--border)); }
+.mp-form input, .mp-form textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; }
+#mpReport .rp-body h2 { color: var(--agent-meetings); }
+#mpReport .rp-body .cite { background: color-mix(in srgb, var(--agent-meetings) 16%, transparent); color: var(--agent-meetings); }
+#mpReport .rp-body .cite:hover { background: var(--agent-meetings); color: #fff; }

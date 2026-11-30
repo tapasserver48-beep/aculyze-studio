@@ -1269,6 +1269,53 @@ export const researchReportRename = (id, title) => agentJson(`/api/research/repo
 export const researchReportDelete = (id) => agentJson(`/api/research/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const researchReportExport = (id, format) => agentJson(`/api/research/reports/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`);
 
+/* ---------------- Meeting Prep ---------------- */
+export const meetingsUpcoming = () => agentJson('/api/meetings/upcoming');
+/** Prepare a brief (streamed): onProgress({stage,text}), onToken(fullBrief). Resolves { ...result, record }. */
+export async function meetingsBrief(body, { signal, onProgress, onToken } = {}) {
+  let res;
+  try {
+    res = await fetch('/api/meetings/brief', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, credentials: 'include', body: JSON.stringify(body), signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw new Error('Could not reach the server.');
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || (res.status === 404 ? 'Meeting Prep is not available on this server yet. Restart or redeploy it.' : `Brief failed (HTTP ${res.status}).`));
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let result = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const raw of events) {
+      const lines = raw.split('\n');
+      const type = (lines.find((l) => l.startsWith('event:')) || '').slice(6).trim();
+      const payload = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+      if (!payload) continue;
+      let data;
+      try { data = JSON.parse(payload); } catch { continue; }
+      if (type === 'progress' && onProgress) onProgress(data);
+      else if (type === 'token') { text += data.t || ''; if (onToken) onToken(text); }
+      else if (type === 'result') result = data;
+      else if (type === 'error') throw new Error(data.error || 'Brief failed.');
+    }
+  }
+  if (!result) throw new Error('Preparing ended without a result.');
+  return result;
+}
+export const meetingsList = () => agentJson('/api/meetings/briefs');
+export const meetingsGet = (id) => agentJson(`/api/meetings/briefs/${encodeURIComponent(id)}`);
+export const meetingsDelete = (id) => agentJson(`/api/meetings/briefs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const meetingsExport = (id, format) => agentJson(`/api/meetings/briefs/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`);
+
 /* ---------------- Data Analyst ---------------- */
 export const dataUpload = ({ name, columns, rows }) => agentJson('/api/data/dataset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, columns, rows }) });
 export const dataAnalyze = (datasetId, question) => agentJson('/api/data/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datasetId, question }) });

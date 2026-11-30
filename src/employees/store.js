@@ -24,6 +24,7 @@ const EMPLOYEE_CODES = {
   RESEARCH: 'AI-RESEARCH-001',
   SALES_DEV: 'AI-SALES-001',
   DATA_ANALYST: 'AI-DATA-001',
+  MEETING_PREP: 'AI-MEETING-001',
 };
 
 const EMPLOYEE_TEMPLATES = {
@@ -91,6 +92,17 @@ const EMPLOYEE_TEMPLATES = {
     system_instructions: 'You are the Aculyze Data Analyst AI. Given a spreadsheet and a question, decide which columns and aggregation answer it and which chart shows it best. Never do the arithmetic yourself or invent figures — a separate engine computes every number from the real rows using your plan. Use only the exact column names provided.',
     capabilities: ['data_analysis', 'reporting'],
     permissions: { home: true, data: true, tasks: true },
+    status: 'active',
+  },
+  [EMPLOYEE_CODES.MEETING_PREP]: {
+    name: 'Meeting Prep',
+    employee_code: EMPLOYEE_CODES.MEETING_PREP,
+    designation: 'Meeting Prep',
+    employee_type: 'ai',
+    description: 'Prepares a briefing for an upcoming meeting from your calendar and web research on the other party.',
+    system_instructions: 'You are the Aculyze Meeting Prep AI. Given a meeting (from the calendar or entered by hand), research the other company on the web and write a concise, well-structured prep brief: what the meeting is, what the company does, recent developments, talking points, questions to ask, and a short checklist. Ground every company fact in the cited research. Never invent news, figures, or personal details about attendees.',
+    capabilities: ['planning', 'web_research', 'reporting'],
+    permissions: { home: true, meetings: true, tasks: true, apps: true },
     status: 'active',
   },
 };

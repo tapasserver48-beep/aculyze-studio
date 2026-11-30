@@ -1242,6 +1242,9 @@ app.use('/api/orchestrator', createOrchestratorRouter({ searchProvider, llm: pro
 // ============ WEB RESEARCH for Zara (plan → search → read → write with citations) ============
 app.use('/api/research', require('./src/research/routes').createResearchRouter({ searchProvider, llm: provider, dataDir: DATA_DIR }));
 
+// ============ MEETING PREP (calendar + web research → prep briefs) ============
+app.use('/api/meetings', require('./src/meetings/routes').createMeetingsRouter({ dataDir: DATA_DIR, llm: provider, searchProvider }));
+
 // ============ DATA ANALYST (ask questions of an uploaded spreadsheet) ============
 app.use('/api/data', require('./src/data/routes').createDataRouter({ llm: provider }));
 

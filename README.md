@@ -29,6 +29,7 @@ Each AI employee has a role, permissions and its own colour, and does real work 
 | **Research Analyst** | Researches a brief on the web and writes a structured report with cited sources; reports are saved and export to PDF/Word |
 | **Sales Development Rep** | Researches a prospect company and drafts a personalized outreach email; sends through your Gmail only with your approval |
 | **Data Analyst** | Ask a CSV/Excel file questions in plain English; answers with charts and figures computed from your data, never guessed |
+| **Meeting Prep** | Turns an upcoming meeting (from your calendar or entered by hand) into a cited prep brief with talking points and questions |
 | **Customer Executive** | Reads your website and answers visitors from it with sources, via a one-line chat widget; collects leads when it can't help |
 | **Sales Agent** | Answers sales, lead and customer questions from Aculyze LMS data only, never invented numbers |
 
@@ -102,6 +103,7 @@ node test/executive.test.js
 | 04.5 Research Analyst AI employee | [docs/phase-04.5-research-analyst.md](docs/phase-04.5-research-analyst.md) |
 | 04.5 Sales Development Rep (outreach) | [docs/phase-04.5.2-sales-outreach.md](docs/phase-04.5.2-sales-outreach.md) |
 | 04.5 Data Analyst (spreadsheet Q&A + charts) | [docs/phase-04.5.3-data-analyst.md](docs/phase-04.5.3-data-analyst.md) |
+| 04.5 Meeting Prep (calendar + research briefs) | [docs/phase-04.5.4-meeting-prep.md](docs/phase-04.5.4-meeting-prep.md) |
 | Next: new AI employees from awesome-llm-apps | [docs/plan-awesome-llm-apps.md](docs/plan-awesome-llm-apps.md) |
 | Next: Travel Planner | [docs/plan-travel-planner.md](docs/plan-travel-planner.md) |
 

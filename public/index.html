@@ -10,8 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet" />
   <link rel="stylesheet" href="css/aculyze-studio.css?v=20261123b" />
-  <link rel="stylesheet" href="css/work.css?v=20261130c" />
-  <link rel="stylesheet" href="css/theme-aurora.css?v=20261130c" />
+  <link rel="stylesheet" href="css/work.css?v=20261130d" />
+  <link rel="stylesheet" href="css/theme-aurora.css?v=20261130d" />
 </head>
 <body>
   <div id="app" class="app">
@@ -93,6 +93,10 @@
         <button class="sidebar-item" id="navData" type="button" hidden>
           <span class="material-symbols-outlined item-ico" aria-hidden="true">insights</span>
           <span class="label">Data Analyst</span>
+        </button>
+        <button class="sidebar-item" id="navMeetings" type="button" hidden>
+          <span class="material-symbols-outlined item-ico" aria-hidden="true">event_note</span>
+          <span class="label">Meeting Prep</span>
         </button>
         <button class="sidebar-item" id="navSettings" type="button">
           <svg class="item-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
@@ -1822,6 +1826,58 @@
             </div>
           </section>
 
+          <!-- ---------- MEETING PREP (Phase 04.5.4) ---------- -->
+          <section id="view-meetings" class="agent-view" data-agent="meetings">
+            <div class="work-page" id="meetingsPage">
+              <header class="work-head">
+                <div class="work-head-text">
+                  <h2>Meeting Prep</h2>
+                  <p class="work-summary">Get a briefing for an upcoming meeting — what the other company does, recent news, talking points and questions, with cited sources.</p>
+                </div>
+              </header>
+
+              <section class="mp-upcoming" id="mpUpcoming" hidden>
+                <h3>Upcoming meetings</h3>
+                <div class="mp-events" id="mpEvents"></div>
+              </section>
+
+              <form class="ex-form mp-form" id="mpForm" novalidate>
+                <div class="ex-form-grid">
+                  <label class="ex-field ex-wide">Meeting <span class="ex-hint">title or purpose</span>
+                    <input name="title" type="text" maxlength="200" placeholder="Intro call with Globex" required>
+                  </label>
+                  <label class="ex-field">Other company
+                    <input name="company" type="text" maxlength="160" placeholder="Globex Corp">
+                  </label>
+                  <label class="ex-field">When
+                    <input name="when" type="text" maxlength="120" placeholder="Mon 3 Dec, 10:00">
+                  </label>
+                  <label class="ex-field ex-wide">Attendees <span class="ex-hint">(names or emails, comma-separated)</span>
+                    <input name="attendees" type="text" maxlength="400" placeholder="Dana Lee, dana@globex.com">
+                  </label>
+                  <label class="ex-field ex-wide">Agenda / notes
+                    <textarea name="agenda" rows="2" maxlength="2000" placeholder="Explore a pilot; they're expanding their fleet."></textarea>
+                  </label>
+                </div>
+                <p class="tm-form-error" id="mpError" role="alert" hidden></p>
+                <div class="tm-ai-actions">
+                  <button type="button" class="utility-secondary" id="mpStop" hidden>Stop</button>
+                  <button type="submit" class="utility-primary" id="mpRun">Prepare brief</button>
+                </div>
+              </form>
+
+              <div class="rp-live" id="mpLive" hidden>
+                <div class="research-trail" id="mpTrail"><div class="rt-head"><span class="material-symbols-outlined" aria-hidden="true">event_note</span><span class="rt-title" id="mpTrailTitle">Preparing…</span></div><ul class="rt-steps" id="mpSteps" aria-live="polite"></ul></div>
+                <article class="rp-report" id="mpReport"></article>
+              </div>
+
+              <section class="rp-saved" id="mpSaved" aria-labelledby="mpSavedHead">
+                <h3 id="mpSavedHead">Saved briefs</h3>
+                <ul class="rp-list" id="mpList"><li class="work-empty">Loading…</li></ul>
+              </section>
+            </div>
+          </section>
+
           <!-- ---------- TASK MODAL ---------- -->
           </section>
         </main>
@@ -2101,7 +2157,7 @@
   <script type="module" src="js/voice.js"></script>
   <script type="module" src="js/api.js"></script>
   <script type="module" src="js/mascot.js"></script>
-  <script type="module" src="js/aculyze-studio.js?v=20261130c"></script>
+  <script type="module" src="js/aculyze-studio.js?v=20261130d"></script>
   <script type="module" src="js/voice-assistant.js?v=20261112f"></script>
 </body>
 </html>
