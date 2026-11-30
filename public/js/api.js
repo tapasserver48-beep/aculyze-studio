@@ -1269,6 +1269,55 @@ export const researchReportRename = (id, title) => agentJson(`/api/research/repo
 export const researchReportDelete = (id) => agentJson(`/api/research/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const researchReportExport = (id, format) => agentJson(`/api/research/reports/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`);
 
+/* ---------------- Sales Development Rep (outreach) ---------------- */
+/** Run a draft (streamed): onProgress({stage,text}), onToken(fullEmailBody). Resolves with { ...compose, record }. */
+export async function sdrDraft(body, { signal, onProgress, onToken } = {}) {
+  let res;
+  try {
+    res = await fetch('/api/sdr/draft', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      credentials: 'include', body: JSON.stringify(body), signal,
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw new Error('Could not reach the server.');
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || (res.status === 404 ? 'Sales Outreach is not available on this server yet. Restart or redeploy it.' : `Draft failed (HTTP ${res.status}).`));
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let result = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const raw of events) {
+      const lines = raw.split('\n');
+      const type = (lines.find((l) => l.startsWith('event:')) || '').slice(6).trim();
+      const payload = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+      if (!payload) continue;
+      let data;
+      try { data = JSON.parse(payload); } catch { continue; }
+      if (type === 'progress' && onProgress) onProgress(data);
+      else if (type === 'token') { text += data.t || ''; if (onToken) onToken(text); }
+      else if (type === 'result') result = data;
+      else if (type === 'error') throw new Error(data.error || 'Draft failed.');
+    }
+  }
+  if (!result) throw new Error('Drafting ended without a result.');
+  return result;
+}
+export const sdrOutreachList = () => agentJson('/api/sdr/outreach');
+export const sdrOutreachGet = (id) => agentJson(`/api/sdr/outreach/${encodeURIComponent(id)}`);
+export const sdrOutreachUpdate = (id, patch) => agentJson(`/api/sdr/outreach/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+export const sdrOutreachDelete = (id) => agentJson(`/api/sdr/outreach/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 /* ---------------- Memory (what Zara + AI employees remember about you) ---------------- */
 const memorySend = (method, url, body) => agentJson(`/api/memory${url}`, {
   method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,

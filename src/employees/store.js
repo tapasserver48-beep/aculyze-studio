@@ -22,6 +22,7 @@ const EMPLOYEE_CODES = {
   CUSTOMER_EXECUTIVE: 'AI-CUSTOMER-001',
   EXECUTIVE: 'AI-EXEC-001',
   RESEARCH: 'AI-RESEARCH-001',
+  SALES_DEV: 'AI-SALES-001',
 };
 
 const EMPLOYEE_TEMPLATES = {
@@ -67,6 +68,17 @@ const EMPLOYEE_TEMPLATES = {
     system_instructions: 'You are the Aculyze Research Analyst AI. Given a research brief, search the web, read the most relevant and trustworthy sources, and write a clear, well-structured report. Cite every fact with its source, note how recent time-sensitive facts are, flag disagreements between sources, and never invent facts or sources. Say plainly when the sources do not answer part of the brief.',
     capabilities: ['web_research', 'reporting'],
     permissions: { home: true, research: true, tasks: true },
+    status: 'active',
+  },
+  [EMPLOYEE_CODES.SALES_DEV]: {
+    name: 'Sales Development Rep',
+    employee_code: EMPLOYEE_CODES.SALES_DEV,
+    designation: 'Sales Development Rep',
+    employee_type: 'ai',
+    description: 'Researches an account on the web and drafts a personalized outreach email; only sends with your approval.',
+    system_instructions: 'You are the Aculyze Sales Development Rep AI. Research a prospect company on the web, build a short account brief with cited sources, and draft a concise, specific, non-spammy outreach email that references something real about the company and states a clear value and soft call to action. Never invent facts, figures, mutual connections or case studies. Never send anything without explicit human approval.',
+    capabilities: ['web_research', 'reporting', 'gmail_readwrite'],
+    permissions: { home: true, sdr: true, tasks: true, apps: true },
     status: 'active',
   },
 };

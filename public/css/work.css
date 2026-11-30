@@ -1071,3 +1071,34 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .rp-card-actions { display: flex; gap: 2px; flex: 0 0 auto; }
 .rp-card-actions .material-symbols-outlined { font-size: 19px; }
 #rpReport .research-trail { display: none; }
+
+/* ---------- Sales Development Rep page (Phase 04.5.2) ---------- */
+.sdr-brief { border-color: color-mix(in srgb, var(--agent-sdr) 32%, var(--border)); }
+.sdr-brief input, .sdr-brief textarea, .sdr-brief select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; }
+.sdr-result { margin: 0 0 22px; }
+.sdr-briefbox { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.sdr-briefbox summary { cursor: pointer; font-weight: 600; color: var(--text-sub); }
+.sdr-briefbox .rp-body { margin-top: 10px; font-size: 14px; }
+.sdr-sources { list-style: none; margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border); display: grid; gap: 4px; font-size: 12.5px; }
+.sdr-sources li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.sdr-sources a { color: var(--agent-sdr); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sdr-email { margin-top: 12px; padding: 16px 18px; border: 1px solid var(--border); border-left: 3px solid var(--agent-sdr); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
+.sdr-email-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.sdr-email-head h3 { margin: 0; font-size: 15px; }
+.sdr-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 10px; margin-bottom: 10px; }
+.sdr-row > span { font-size: 13px; font-weight: 600; color: var(--text-sub); }
+.sdr-row input, .sdr-row textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.sdr-row textarea { resize: vertical; line-height: 1.55; }
+.sdr-bodyrow { align-items: start; }
+.sdr-bodyrow > span { padding-top: 10px; }
+.sdr-gmail-hint { margin: 0 0 10px; font-size: 12.5px; color: var(--warn); }
+.sdr-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.sdr-mini { padding: 1px 7px !important; font-size: 11px !important; }
+
+@media (max-width: 700px) {
+  .sdr-row { grid-template-columns: 1fr; gap: 4px; }
+  .sdr-bodyrow > span { padding-top: 0; }
+  .sdr-actions { justify-content: stretch; }
+  .sdr-actions button { flex: 1 1 auto; }
+}

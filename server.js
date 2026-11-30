@@ -1242,6 +1242,9 @@ app.use('/api/orchestrator', createOrchestratorRouter({ searchProvider, llm: pro
 // ============ WEB RESEARCH for Zara (plan → search → read → write with citations) ============
 app.use('/api/research', require('./src/research/routes').createResearchRouter({ searchProvider, llm: provider, dataDir: DATA_DIR }));
 
+// ============ SALES DEVELOPMENT REP (account research + outreach drafting) ============
+app.use('/api/sdr', require('./src/sdr/routes').createSdrRouter({ searchProvider, llm: provider, dataDir: DATA_DIR }));
+
 // ============ MEMORY (what Zara and AI employees remember about each person) ============
 app.use('/api/memory', require('./src/memory/routes').createMemoryRouter({ dataDir: DATA_DIR, llm: provider }));
 

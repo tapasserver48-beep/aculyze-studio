@@ -21,6 +21,7 @@ import { initExecutiveView } from './executive-view.js';
 import { initAutomationsView } from './automations-view.js';
 import { initCustomerView } from './customer-view.js';
 import { initResearchView } from './research-view.js';
+import { initSdrView } from './sdr-view.js';
 import { initMemorySettings } from './memory-view.js';
 import { createMascot } from './mascot.js';
 import { loadConversations, saveConversations, createConversation, autoTitleFrom, groupConversations, loadSettings, saveSettings, uid } from './store.js';
@@ -299,6 +300,7 @@ const els = {
   navAutomations: document.getElementById('navAutomations'),
   navCustomer: document.getElementById('navCustomer'),
   navResearch: document.getElementById('navResearch'),
+  navSdr: document.getElementById('navSdr'),
   navInbox: document.getElementById('navInbox'),
   agentSales: document.getElementById('agentSales'),
   viewHome: document.getElementById('view-home'),
@@ -316,6 +318,7 @@ const els = {
   viewAutomations: document.getElementById('view-automations'),
   viewCustomer: document.getElementById('view-customer'),
   viewResearch: document.getElementById('view-research'),
+  viewSdr: document.getElementById('view-sdr'),
   copilot: document.getElementById('copilot'),
   zaraConversations: document.getElementById('zaraConversations'),
   zaraEmptyState: document.getElementById('zaraEmptyState'),
@@ -518,6 +521,7 @@ els.navChief?.addEventListener('click', () => setView('chief'));
 els.navExecutive?.addEventListener('click', () => setView('executive'));
 els.navCustomer?.addEventListener('click', () => setView('customer'));
 els.navResearch?.addEventListener('click', () => setView('research'));
+els.navSdr?.addEventListener('click', () => setView('sdr'));
 els.navAutomations?.addEventListener('click', () => setView('automations'));
 
 /* ---------- Aculyze Store — contact / free-trial dialog ---------- */
@@ -872,7 +876,7 @@ document.querySelectorAll('.home-card[data-open]').forEach((card) => {
 });
 
 /* ---------- View/agent switching ---------- */
-const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true };
+const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true, sdr: true };
 function switchAgent(agent) {
   if (agent !== 'sales' && agent !== 'zara') return;
   setView(agent);
@@ -908,7 +912,7 @@ function setView(view) {
   state.activeView = next;
 
   // Keep sidebar active highlight in sync with the current view
-  const navMap = { home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch };
+  const navMap = { home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr };
   Object.entries(navMap).forEach(([key, el]) => {
     if (!el) return;
     const isActive = key === next;
@@ -937,6 +941,8 @@ function setView(view) {
   if (next === 'customer' && typeof customerView !== 'undefined' && customerView) customerView.onOpen();
   els.viewResearch?.classList.toggle('active', next === 'research');
   if (next === 'research' && typeof researchView !== 'undefined' && researchView) researchView.onOpen();
+  els.viewSdr?.classList.toggle('active', next === 'sdr');
+  if (next === 'sdr' && typeof sdrView !== 'undefined' && sdrView) sdrView.onOpen();
 
   // On compact viewports the Zara panel is an overlay: close it on navigation.
   // On desktop the persisted open/closed state is left untouched.
@@ -1137,6 +1143,12 @@ function setView(view) {
     showConversationList();
     if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Research Analyst';
+  }
+  // --- Sales Outreach (SDR) view ---
+  else if (next === 'sdr') {
+    showConversationList();
+    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
+    if (els.workspaceTitle) els.workspaceTitle.textContent = 'Sales Outreach';
   }
   // --- Home view ---
   else {
@@ -6318,6 +6330,7 @@ const NAV_PAGE_EL = {
   automations: () => els.navAutomations,
   customer: () => els.navCustomer,
   research: () => els.navResearch,
+  sdr: () => els.navSdr,
 };
 
 function applyNavGating() {
@@ -8261,6 +8274,7 @@ function chiefOnOpen() { if (chiefView) chiefView.onOpen(); }
 var executiveView = initExecutiveView({ toast, confirm: showAppConfirm });
 var customerView = initCustomerView({ toast, confirm: showAppConfirm });
 var researchView = initResearchView({ toast, confirm: showAppConfirm });
+var sdrView = initSdrView({ toast, confirm: showAppConfirm });
 var memorySettingsView = initMemorySettings({ toast, confirm: showAppConfirm });
 var automationsView = initAutomationsView({
   toast,

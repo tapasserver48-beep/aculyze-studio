@@ -27,6 +27,7 @@ Each AI employee has a role, permissions and its own colour, and does real work 
 | **Chief of Staff** | Plans work, delegates to people and AI employees, watches progress |
 | **Executive Agent** | Daily check-ins in the Inbox, chases late replies, team performance with Excel export |
 | **Research Analyst** | Researches a brief on the web and writes a structured report with cited sources; reports are saved and export to PDF/Word |
+| **Sales Development Rep** | Researches a prospect company and drafts a personalized outreach email; sends through your Gmail only with your approval |
 | **Customer Executive** | Reads your website and answers visitors from it with sources, via a one-line chat widget; collects leads when it can't help |
 | **Sales Agent** | Answers sales, lead and customer questions from Aculyze LMS data only, never invented numbers |
 
@@ -98,6 +99,7 @@ node test/executive.test.js
 | 04.4 Memory (Zara and AI employees remember you) | [docs/phase-04.4b-memory.md](docs/phase-04.4b-memory.md) |
 | 04.4 Zara web research with sources | [docs/phase-04.4c-research.md](docs/phase-04.4c-research.md) |
 | 04.5 Research Analyst AI employee | [docs/phase-04.5-research-analyst.md](docs/phase-04.5-research-analyst.md) |
+| 04.5 Sales Development Rep (outreach) | [docs/phase-04.5.2-sales-outreach.md](docs/phase-04.5.2-sales-outreach.md) |
 | Next: new AI employees from awesome-llm-apps | [docs/plan-awesome-llm-apps.md](docs/plan-awesome-llm-apps.md) |
 | Next: Travel Planner | [docs/plan-travel-planner.md](docs/plan-travel-planner.md) |
 
