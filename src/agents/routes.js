@@ -105,6 +105,7 @@ function createAgentsRouter(options = {}) {
       manager: getManager(),
       provider: options.runtimeProvider,
       executionId: run.id,
+      signal: run.controller.signal,
       steps: run.steps,
       onPhase: (p) => { run.phase = p; },
     }));

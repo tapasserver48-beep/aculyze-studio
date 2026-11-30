@@ -41,6 +41,8 @@ const OUTCOME = {
   NEEDS_APPROVAL: 'needs_approval',
   NEEDS_INFO: 'needs_info',
   FAILED: 'failed',
+  BLOCKED: 'blocked',     // a pause switch or cost limit stopped it before it started
+  CANCELLED: 'cancelled', // a manager stopped it mid-run
 };
 
 /** Fallback personas — used only when the registry has no system_instructions. */
@@ -238,6 +240,12 @@ async function runLoop(ctx) {
 
   for (let round = ctx.round || 0; round < maxSteps; round++) {
     if (Date.now() > deadline) break;
+    // A manager stopped this run (Phase 04.6). Leave the task blocked for review.
+    if (ctx.signal && ctx.signal.aborted) {
+      await updateTask(dataDir, task.id, { status: 'blocked', pending_reason: 'Stopped by a manager' }).catch(() => {});
+      await log(dataDir, task.id, employee.id, 'execution_cancelled', { executionId });
+      return { outcome: OUTCOME.CANCELLED, error: 'Stopped by a manager', steps };
+    }
 
     // Last round: no more data gathering — only submitting is allowed.
     const lastRound = round === maxSteps - 1;
@@ -559,6 +567,14 @@ async function executeTask(dataDir, opts) {
   if (!empResult.valid) throw new Error(`Invalid employee: ${empResult.reason}`);
   const employee = empResult.employee;
 
+  // Controls gate (Phase 04.6): global pause, per-agent pause, daily token limit.
+  // Blocked runs don't touch the task — they just report why.
+  const gate = require('../agentControls/store').canRun(dataDir, employee);
+  if (!gate.allowed) {
+    await log(dataDir, taskId, employeeId, 'execution_blocked', { executionId, reason: gate.reason, code: gate.code });
+    return { executionId, employeeId, taskId, outcome: OUTCOME.BLOCKED, error: gate.reason, blockedCode: gate.code, steps: [] };
+  }
+
   const taskResult = await validateTaskAssignment(dataDir, employeeId, taskId);
   if (!taskResult.valid) throw new Error(`Task validation failed: ${taskResult.reason}`);
   const task = taskResult.task;
@@ -582,18 +598,20 @@ async function executeTask(dataDir, opts) {
   const memory = initiatingUserId ? require('../memory/store').contextFor(dataDir, initiatingUserId, `${task.title} ${task.description || ''}`, { limit: 12 }) : '';
   if (memory) messages.splice(1, 0, { role: 'system', content: memory });
 
-  const out = await runLoop({
+  // Bill this run's model calls to the employee (per-agent usage, Phase 04.6).
+  const out = await require('../services/ai/usage').withSource(`emp:${employee.employee_code}`, () => runLoop({
     dataDir, employee, task, manager,
     uid: initiatingUserId, initiatingUserId,
     provider: sel.provider, model: sel.model, providerKey: sel.providerKey,
     searchProvider: opts.searchProvider || null, // for research__web; falls back to the built-in web provider
     researchLlm: opts.researchLlm || null,       // lets tests give research__web its own model
+    signal: opts.signal || null,                 // a manager can stop the run mid-flight
     executionId, maxSteps,
     messages,
     people,
     steps: opts.steps || [], round: 0,
     onPhase: opts.onPhase,
-  });
+  }));
 
   return {
     executionId,

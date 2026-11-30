@@ -104,6 +104,7 @@ node test/executive.test.js
 | 04.5 Sales Development Rep (outreach) | [docs/phase-04.5.2-sales-outreach.md](docs/phase-04.5.2-sales-outreach.md) |
 | 04.5 Data Analyst (spreadsheet Q&A + charts) | [docs/phase-04.5.3-data-analyst.md](docs/phase-04.5.3-data-analyst.md) |
 | 04.5 Meeting Prep (calendar + research briefs) | [docs/phase-04.5.4-meeting-prep.md](docs/phase-04.5.4-meeting-prep.md) |
+| 04.6 Agent controls (dashboard, limits, stop) | [docs/phase-04.6-agent-controls.md](docs/phase-04.6-agent-controls.md) |
 | Next: new AI employees from awesome-llm-apps | [docs/plan-awesome-llm-apps.md](docs/plan-awesome-llm-apps.md) |
 | Next: Travel Planner | [docs/plan-travel-planner.md](docs/plan-travel-planner.md) |
 

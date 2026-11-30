@@ -1269,6 +1269,12 @@ export const researchReportRename = (id, title) => agentJson(`/api/research/repo
 export const researchReportDelete = (id) => agentJson(`/api/research/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const researchReportExport = (id, format) => agentJson(`/api/research/reports/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`);
 
+/* ---------------- Agent Controls (Phase 04.6) ---------------- */
+export const controlsDashboard = () => agentJson('/api/controls');
+export const controlsPauseAll = (paused) => agentJson('/api/controls/pause-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused }) });
+export const controlsSetAgent = (id, patch) => agentJson(`/api/controls/agents/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+export const controlsStopRun = (id) => agentJson(`/api/controls/runs/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+
 /* ---------------- Meeting Prep ---------------- */
 export const meetingsUpcoming = () => agentJson('/api/meetings/upcoming');
 /** Prepare a brief (streamed): onProgress({stage,text}), onToken(fullBrief). Resolves { ...result, record }. */

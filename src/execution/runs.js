@@ -52,6 +52,7 @@ function start({ taskId, employeeId, userId, kind = 'execute' }, work) {
     startedAt: Date.now(),
     finishedAt: null,
     outcome: null,
+    controller: new AbortController(), // lets a manager stop the run (Phase 04.6)
   };
   runs.set(run.id, run);
   latestByTask.set(taskId, run.id);
@@ -80,6 +81,20 @@ function start({ taskId, employeeId, userId, kind = 'execute' }, work) {
 
 function get(id) { return runs.get(id) || null; }
 
+/** Request a running run to stop (Phase 04.6). Returns true if it was running. */
+function cancel(id) {
+  const run = runs.get(id);
+  if (!run || run.status !== 'running') return false;
+  run.cancelRequested = true;
+  try { run.controller.abort(); } catch { /* already aborted */ }
+  return true;
+}
+
+/** All currently-running runs, for the controls dashboard. */
+function listRunning() {
+  return [...runs.values()].filter((r) => r.status === 'running').map(view);
+}
+
 function latestForTask(taskId) {
   const id = latestByTask.get(taskId);
   return id ? runs.get(id) || null : null;
@@ -107,4 +122,4 @@ function view(run) {
   };
 }
 
-module.exports = { newExecutionId, start, get, latestForTask, runningForTask, view };
+module.exports = { newExecutionId, start, get, cancel, listRunning, latestForTask, runningForTask, view };

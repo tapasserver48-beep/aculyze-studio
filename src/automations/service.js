@@ -120,6 +120,7 @@ async function fire(dataDir, automation, { key, title, context, now = Date.now()
     manager: getManager(dataDir),
     provider: config.provider || undefined,
     executionId: r.id,
+    signal: r.controller.signal,
     steps: r.steps,
     onPhase: (p) => { r.phase = p; },
   }).then((out) => {
