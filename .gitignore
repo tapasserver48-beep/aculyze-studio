@@ -18,8 +18,8 @@ logs/
 *.log.old
 
 # Data (user-specific, not code)
-data/
-!data/.gitkeep
+/data/
+!/data/.gitkeep
 
 # Environment keys - NEVER commit real secrets
 .env

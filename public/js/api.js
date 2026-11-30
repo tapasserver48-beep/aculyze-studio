@@ -1269,6 +1269,11 @@ export const researchReportRename = (id, title) => agentJson(`/api/research/repo
 export const researchReportDelete = (id) => agentJson(`/api/research/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const researchReportExport = (id, format) => agentJson(`/api/research/reports/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`);
 
+/* ---------------- Data Analyst ---------------- */
+export const dataUpload = ({ name, columns, rows }) => agentJson('/api/data/dataset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, columns, rows }) });
+export const dataAnalyze = (datasetId, question) => agentJson('/api/data/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datasetId, question }) });
+export const dataDeleteDataset = (id) => agentJson(`/api/data/dataset/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 /* ---------------- Sales Development Rep (outreach) ---------------- */
 /** Run a draft (streamed): onProgress({stage,text}), onToken(fullEmailBody). Resolves with { ...compose, record }. */
 export async function sdrDraft(body, { signal, onProgress, onToken } = {}) {

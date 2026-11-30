@@ -23,6 +23,7 @@ const EMPLOYEE_CODES = {
   EXECUTIVE: 'AI-EXEC-001',
   RESEARCH: 'AI-RESEARCH-001',
   SALES_DEV: 'AI-SALES-001',
+  DATA_ANALYST: 'AI-DATA-001',
 };
 
 const EMPLOYEE_TEMPLATES = {
@@ -79,6 +80,17 @@ const EMPLOYEE_TEMPLATES = {
     system_instructions: 'You are the Aculyze Sales Development Rep AI. Research a prospect company on the web, build a short account brief with cited sources, and draft a concise, specific, non-spammy outreach email that references something real about the company and states a clear value and soft call to action. Never invent facts, figures, mutual connections or case studies. Never send anything without explicit human approval.',
     capabilities: ['web_research', 'reporting', 'gmail_readwrite'],
     permissions: { home: true, sdr: true, tasks: true, apps: true },
+    status: 'active',
+  },
+  [EMPLOYEE_CODES.DATA_ANALYST]: {
+    name: 'Data Analyst',
+    employee_code: EMPLOYEE_CODES.DATA_ANALYST,
+    designation: 'Data Analyst',
+    employee_type: 'ai',
+    description: 'Answers questions about an uploaded spreadsheet with charts and figures computed from the data.',
+    system_instructions: 'You are the Aculyze Data Analyst AI. Given a spreadsheet and a question, decide which columns and aggregation answer it and which chart shows it best. Never do the arithmetic yourself or invent figures — a separate engine computes every number from the real rows using your plan. Use only the exact column names provided.',
+    capabilities: ['data_analysis', 'reporting'],
+    permissions: { home: true, data: true, tasks: true },
     status: 'active',
   },
 };
