@@ -388,3 +388,41 @@ html[data-theme] .inbox-messages { background: color-mix(in srgb, var(--surface)
 .mem-hint { margin: 14px 0 0; font-size: 13px; color: var(--text-muted); }
 .mem-hint q { color: var(--text-sub); font-weight: 600; }
 .spanel[data-page="memory"] .settings-row small { word-break: normal; overflow-wrap: break-word; }
+
+/* ---------- Zara web research (Phase 04.4 Stage C) ---------- */
+.research-trail {
+  align-self: flex-start; max-width: 92%; margin: 2px 0 6px; padding: 10px 12px;
+  border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 12px;
+  background: var(--surface); font-size: 12.5px; color: var(--text-sub);
+}
+.rt-head { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text); }
+.rt-head .material-symbols-outlined { font-size: 18px; color: var(--accent); }
+.research-trail:not(.is-done) .rt-head .material-symbols-outlined { animation: rt-pulse 1.2s ease-in-out infinite; }
+@keyframes rt-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .research-trail .rt-head .material-symbols-outlined { animation: none !important; } }
+.rt-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
+.rt-steps li { position: relative; padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-steps li::before { content: ''; position: absolute; left: 4px; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.rt-steps li.is-search::before { background: var(--accent); }
+.rt-steps li.is-read::before { background: var(--success, #16a34a); }
+.rt-steps li.is-error { color: var(--danger); white-space: normal; }
+.research-trail.is-done .rt-steps { display: none; }
+.research-trail.is-done:hover .rt-steps, .research-trail.is-done:focus-within .rt-steps, .research-trail.is-failed .rt-steps { display: grid; }
+.research-trail.is-failed { border-left-color: var(--danger); }
+
+.msg-content .cite {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; margin: 0 1px; border-radius: 5px;
+  background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; font-weight: 700; text-decoration: none; vertical-align: 1px;
+}
+.msg-content .cite:hover { background: var(--accent); color: var(--on-accent); }
+.research-sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.research-sources summary { cursor: pointer; color: var(--text-muted); font-weight: 600; list-style: none; }
+.research-sources summary::-webkit-details-marker { display: none; }
+.research-sources summary::before { content: '▸ '; }
+.research-sources[open] summary::before { content: '▾ '; }
+.research-sources ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.research-sources li { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.rs-n { flex: 0 0 auto; min-width: 18px; text-align: center; font-weight: 700; color: var(--accent-ink); }
+.research-sources a { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.research-sources a:hover { color: var(--accent-ink); text-decoration: underline; }
+.rs-site { flex: 0 0 auto; color: var(--text-muted); font-size: 11.5px; }

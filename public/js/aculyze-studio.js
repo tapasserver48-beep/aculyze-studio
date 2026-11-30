@@ -13,7 +13,7 @@ import {
   isSpeaking,
   toSpokenText,
 } from './voice.js';
-import { streamChat, salesChat, resolveIntegrations, classifyOrchestrator, runOrchestrator, classifyResearch, researchQuestion, listIntegrations, integrationDetail, integrationConnect, integrationTest, integrationDisconnect, executeIntegration, gmailSearch, gmailGetMessage, gmailCreateDraft, gmailSendMessage, fetchStatus, fetchConfig, fetchModels, salesQuery, salesStatus, salesConnect, lmsStatus, loadEmployees as apiLoadEmployees, loadTokenUsage, authMe, authLogin, authRegister, authLogout, authSetupStatus, authSetup, adminListUsers, adminPages, adminCreateUser, adminUpdateUser, adminDeleteUser, adminGetPermissions, adminSetPermissions, inboxThreads, inboxContacts, inboxMessages, inboxSend, inboxRead, inboxDelete, chatDepartments, chatCreateDepartment, chatJoinDepartment, chatLeaveDepartment, chatChannels, chatCreateChannel, chatChannel, chatJoinChannel, chatLeaveChannel, chatMessages, chatSend, chatRead, chatPeople, chatUnread, chatAddMember, chatRemoveMember, chatFind, employeesList, employeesGet, employeesStatus, employeesProfile, employeesInitialize, employeesUpdate, employeesUpdatePermissions, employeesDelete, agentAsk, documentsCreate, documentsConvert, documentsExtract, memoryCommand, memoryContext, memoryLearn } from './api.js';
+import { streamChat, salesChat, resolveIntegrations, classifyOrchestrator, runOrchestrator, classifyResearch, researchQuestion, listIntegrations, integrationDetail, integrationConnect, integrationTest, integrationDisconnect, executeIntegration, gmailSearch, gmailGetMessage, gmailCreateDraft, gmailSendMessage, fetchStatus, fetchConfig, fetchModels, salesQuery, salesStatus, salesConnect, lmsStatus, loadEmployees as apiLoadEmployees, loadTokenUsage, authMe, authLogin, authRegister, authLogout, authSetupStatus, authSetup, adminListUsers, adminPages, adminCreateUser, adminUpdateUser, adminDeleteUser, adminGetPermissions, adminSetPermissions, inboxThreads, inboxContacts, inboxMessages, inboxSend, inboxRead, inboxDelete, chatDepartments, chatCreateDepartment, chatJoinDepartment, chatLeaveDepartment, chatChannels, chatCreateChannel, chatChannel, chatJoinChannel, chatLeaveChannel, chatMessages, chatSend, chatRead, chatPeople, chatUnread, chatAddMember, chatRemoveMember, chatFind, employeesList, employeesGet, employeesStatus, employeesProfile, employeesInitialize, employeesUpdate, employeesUpdatePermissions, employeesDelete, agentAsk, documentsCreate, documentsConvert, documentsExtract, memoryCommand, memoryContext, memoryLearn, webResearch } from './api.js';
 import { renderMarkdown, enhanceCodeBlocks } from './markdown.js';
 import { initTasksView } from './tasks-view.js';
 import { initChiefView } from './chief-view.js';
@@ -26,7 +26,7 @@ import { loadConversations, saveConversations, createConversation, autoTitleFrom
 
 const SYSTEM_PROMPTS = {
   sales: `You are the Sales Agent of Aculyze Studio, a business-intelligence assistant powered by Aculyze LMS. Answer sales/customer/lead/performance questions using ONLY Aculyze LMS data. Never invent revenue, customer, lead, employee, or conversion statistics. If not available in the business data, say exactly: "I don't have that information in the available Aculyze business data." Be concise, professional, helpful.`,
-  zara: `You are Zara, Aculyze's AI copilot. Answer clearly and helpfully. Use web research when the user asks to search or browse, and when the answer needs current or source-backed information. Never claim to have searched unless the research tool did so. If search fails or evidence is limited, say what happened and show the sources that were actually retrieved. Never invent sources or facts. Be clear about where information came from.`,
+  zara: `You are Zara, Aculyze's AI copilot. Answer clearly and helpfully. Questions that need current facts are researched on the web separately, so in THIS reply you have no web access: never claim to have searched, never invent sources, links or facts. If the person needs up-to-date or source-backed information, answer from general knowledge with a note that it may be out of date, and suggest switching on Web (the globe button) or asking "search the web for …". Be clear about where information came from.`,
 };
 
 /** Build ERP/LMS context for Sales Agent from live plugin data. */
@@ -1315,7 +1315,8 @@ function renderMessageBody(msg) {
     return (html + fileChips + docCard) || '<div class="msg-content"></div>';
   }
   const text = content ? String(content) : '';
-  const textHtml = text ? `<div class="msg-content">${renderMarkdown(text)}</div>` : '';
+  const research = msg && msg.research;
+  const textHtml = text ? `<div class="msg-content">${research ? linkCitations(renderMarkdown(text), research) : renderMarkdown(text)}</div>${research ? researchSourcesHtml(research) : ''}` : '';
   const attHtml = atts
     .map((a) => (a && a.kind !== 'file' && a.dataUrl ? `<img class="msg-att" src="${a.dataUrl}" alt="Attached image">` : ''))
     .join('');
@@ -1530,6 +1531,92 @@ function learnFromTurn(conv, userText, assistantText) {
     const bubble = els.conversationMessages?.querySelector(`.msg.agent[data-idx="${idx}"] .msg-body`);
     if (bubble && !bubble.querySelector('.mem-note')) bubble.insertAdjacentHTML('beforeend', memoryNoteHtml(note));
   }).catch(() => { /* learning is best effort */ });
+}
+
+/* ---------- Web research in the Zara panel (Phase 04.4 Stage C) ---------- */
+const NEEDS_WEB_RE = /\b(search( the web| online| for)?|look up|google it|browse|find online|on the (web|internet)|latest|currently|current|today|tonight|yesterday|this (week|month|year)|right now|recent(ly)?|news|breaking|score|weather|forecast|stock price|share price|exchange rate|price of|released?|launch(ed)?)\b|\b20(2[5-9]|3\d)\b/i;
+/** Time-sensitive or explicitly "search" questions (the server has the same rule). */
+function needsWebResearch(text) {
+  const t = String(text || '');
+  return t.length >= 8 && NEEDS_WEB_RE.test(t);
+}
+
+/** Numbered sources under a researched answer; [n] in the text links to them. */
+function researchSourcesHtml(research) {
+  const src = (research && research.sources) || [];
+  if (!src.length) return '';
+  const items = src.map((s) => `<li><span class="rs-n">${s.n}</span><a href="${escHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escHtml(s.title || s.site)}</a><span class="rs-site">${escHtml(s.site || '')}</span></li>`).join('');
+  const meta = research.pagesRead ? `Searched ${research.queries ? research.queries.length : 1} ${research.queries && research.queries.length === 1 ? 'query' : 'queries'}, read ${research.pagesRead} page${research.pagesRead === 1 ? '' : 's'}` : 'Web sources';
+  return `<details class="research-sources" open><summary>${escHtml(meta)}</summary><ol>${items}</ol></details>`;
+}
+function linkCitations(html, research) {
+  const src = (research && research.sources) || [];
+  if (!src.length) return html;
+  return html.replace(/\[(\d{1,2})\]/g, (m, n) => {
+    const s = src[Number(n) - 1];
+    return s ? `<a class="cite" href="${escHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="${escHtml(s.title || s.site)}">${n}</a>` : m;
+  });
+}
+
+/**
+ * Research the web and stream the answer into the conversation.
+ * @returns {Promise<true|'stopped'|string>} true when answered, 'stopped', or the failure reason
+ */
+async function runWebResearch(conv, text) {
+  const trail = document.createElement('div');
+  trail.className = 'research-trail';
+  trail.innerHTML = '<div class="rt-head"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span><span class="rt-title">Researching the web</span></div><ul class="rt-steps" aria-live="polite"></ul>';
+  removeThinking();
+  const visible = els.conversationDetail && !els.conversationDetail.hidden && els.conversationMessages;
+  if (visible) { els.conversationMessages.appendChild(trail); els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight; }
+  const steps = trail.querySelector('.rt-steps');
+  const addStep = (t, cls = '') => {
+    const li = document.createElement('li');
+    li.className = cls;
+    li.textContent = t;
+    steps.appendChild(li);
+    if (visible) els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight;
+  };
+  let bubble = null;
+  const history = conv ? conv.messages.slice(0, -1).slice(-6).map((m) => ({ role: m.role, content: messagePlainText(m) })) : [];
+  try {
+    const r = await webResearch(text, {
+      history,
+      signal: state.abortCtrl && state.abortCtrl.signal,
+      onProgress: (p) => {
+        if (p.stage === 'plan') addStep('Planning the search', 'is-plan');
+        else if (p.stage === 'search') addStep(p.query ? `Searching “${p.query}”` : p.text, 'is-search');
+        else if (p.stage === 'read') addStep(p.text, 'is-read');
+        else if (p.stage === 'write') addStep(p.text, 'is-write');
+      },
+      onToken: (full) => {
+        if (!visible) return;
+        if (!bubble) {
+          bubble = document.createElement('div');
+          bubble.className = 'msg agent streaming';
+          bubble.innerHTML = '<div class="msg-body"><div class="msg-content"></div></div>';
+          els.conversationMessages.appendChild(bubble);
+        }
+        bubble.querySelector('.msg-content').innerHTML = renderMarkdown(full);
+        els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight;
+      },
+    });
+    trail.classList.add('is-done');
+    trail.querySelector('.rt-title').textContent = `Researched the web · ${Math.max(1, Math.round((r.tookMs || 0) / 1000))}s`;
+    if (bubble) bubble.remove();
+    const research = { queries: r.queries, sources: r.sources, pagesRead: r.pagesRead, grounded: r.grounded };
+    learnFromTurn(conv, text, r.answer); // before the push: it uses the reply's future index
+    appendZaraReply(conv, { role: 'assistant', content: r.answer, research, sources: (r.sources || []).map((s) => ({ title: s.title, url: s.url })) });
+    return true;
+  } catch (err) {
+    if (bubble) bubble.remove();
+    if (state.abortCtrl && state.abortCtrl.signal.aborted) { trail.classList.add('is-done'); addStep('Stopped', 'is-error'); toast('Message stopped'); return 'stopped'; }
+    trail.classList.add('is-done', 'is-failed');
+    trail.querySelector('.rt-title').textContent = 'Web research failed';
+    addStep(err.message || 'Unknown error', 'is-error');
+    showThinking('Answering without the web…');
+    return err.message || 'unknown error';
+  }
 }
 
 /** Save an assistant message and show it in the open conversation. */
@@ -2272,6 +2359,18 @@ async function sendZaraMessage() {
     }
   }
 
+  // ---- Web research: the Web toggle is on, or the question needs fresh facts.
+  //      Not when a connected app or an attached file already answers it.
+  let webNote = null;
+  const hasImages = (state.attachments || []).some((a) => a.kind !== 'file');
+  if (!integrationSystem && !fileContext && !hasImages && (state.prefs.webResearch || needsWebResearch(text))) {
+    state.abortCtrl = new AbortController();
+    const done = await runWebResearch(conv, text);
+    if (done === true) { clearAttachments(); return; } // finally{} restores the composer
+    if (done === 'stopped') return;
+    webNote = `NOTE: A web search was attempted for this message but failed (${done}). Answer from general knowledge, say clearly that you could not check the web just now, and do not claim to have searched or cite sources.`;
+  }
+
   // Build user message content including image attachments
   const userMessageContent = buildUserContent(text, state.attachments);
 
@@ -2284,6 +2383,7 @@ async function sendZaraMessage() {
     const chatMessages = [
       { role: 'system', content: SYSTEM_PROMPTS.zara },
       ...(memoryText ? [{ role: 'system', content: memoryText }] : []),
+      ...(webNote ? [{ role: 'system', content: webNote }] : []),
       ...(integrationSystem ? [{ role: 'system', content: integrationSystem }] : []),
       ...(fileContext ? [{ role: 'system', content: fileContext }] : []),
     ];

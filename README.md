@@ -12,7 +12,7 @@
 
 ### Zara, your AI copilot
 The right-side panel on every page.
-- **Answers with sources**: live web research, with the pages it actually read.
+- **Answers with sources**: for questions that need current facts (or with the Web button on), Zara searches the web, reads the top pages and answers with numbered, clickable sources.
 - **Connected apps**: reads Gmail and Google Calendar, drafts replies, and asks before sending anything.
 - **Documents**: "Create a PDF about our Q4 plan", "Make a PowerPoint on AI agents", "Convert this to Word". It creates **PDF, Word and PowerPoint** files and reads PDF, Word, PowerPoint, text and CSV files you attach.
 - **Images**: attach screenshots and photos for the vision model to read.
@@ -67,7 +67,7 @@ The first start prints a one-time setup code in the log for creating the first a
 | `NVIDIA_API_KEY` | NVIDIA model API key |
 | `LM_STUDIO_BASE_URL` | Local LM Studio, default `http://127.0.0.1:1234` |
 | `DATABASE_URL` | PostgreSQL. Without it, data is stored in local files under `data/` |
-| `SEARCH_PROVIDER` | `duckduckgo` (default) or `google` with `GOOGLE_SEARCH_KEY` / `GOOGLE_SEARCH_CX` |
+| `SEARCH_PROVIDER` | `web` (default: Bing → DuckDuckGo → Wikipedia, no key or browser needed; uses Google first when `GOOGLE_SEARCH_KEY` / `GOOGLE_SEARCH_CX` are set), `google`, or `playwright` (needs Chrome) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in, Gmail and Calendar |
 | `LMS_API_KEY` / `ACULYZE_LMS_BASE_URL` | Aculyze LMS data for the Sales Agent |
 | `APP_TIMEZONE` | Clock for check-ins and automations, e.g. `Asia/Kolkata` |
@@ -95,6 +95,7 @@ node test/executive.test.js
 | 04.3 Zara documents (PDF, Word, PowerPoint) | [docs/phase-04.3-documents.md](docs/phase-04.3-documents.md) |
 | 04.4 Customer Executive website assistant | [docs/phase-04.4-customer-executive.md](docs/phase-04.4-customer-executive.md) |
 | 04.4 Memory (Zara and AI employees remember you) | [docs/phase-04.4b-memory.md](docs/phase-04.4b-memory.md) |
+| 04.4 Zara web research with sources | [docs/phase-04.4c-research.md](docs/phase-04.4c-research.md) |
 | Next: new AI employees from awesome-llm-apps | [docs/plan-awesome-llm-apps.md](docs/plan-awesome-llm-apps.md) |
 | Next: Travel Planner | [docs/plan-travel-planner.md](docs/plan-travel-planner.md) |
 

@@ -1171,6 +1171,54 @@ export function agentAsk({ text, employeeId, source, priority } = {}) {
   return postJson('/api/agents/ask', { text, employeeId, source, priority });
 }
 
+/* ---------------- Zara web research (streamed) ---------------- */
+/**
+ * POST /api/research/ask as a stream. Calls onProgress({stage,text}) and
+ * onToken(fullTextSoFar); resolves with the result.
+ */
+export async function webResearch(question, { history = [], signal, onProgress, onToken } = {}) {
+  let res;
+  try {
+    res = await fetch('/api/research/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      credentials: 'include', body: JSON.stringify({ question, history }), signal,
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw new Error('Could not reach the server for web research.');
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || (res.status === 404 ? 'Web research is not available on this server yet. Restart or redeploy it.' : `Web research failed (HTTP ${res.status}).`));
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let result = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const raw of events) {
+      const lines = raw.split('\n');
+      const type = (lines.find((l) => l.startsWith('event:')) || '').slice(6).trim();
+      const payload = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+      if (!payload) continue;
+      let data;
+      try { data = JSON.parse(payload); } catch { continue; }
+      if (type === 'progress' && onProgress) onProgress(data);
+      else if (type === 'token') { text += data.t || ''; if (onToken) onToken(text); }
+      else if (type === 'result') result = data;
+      else if (type === 'error') throw new Error(data.error || 'Web research failed.');
+    }
+  }
+  if (!result) throw new Error('Web research ended without an answer.');
+  return result;
+}
+
 /* ---------------- Memory (what Zara + AI employees remember about you) ---------------- */
 const memorySend = (method, url, body) => agentJson(`/api/memory${url}`, {
   method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,

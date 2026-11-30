@@ -112,8 +112,19 @@ function attr(tag, name) {
  * HTML page → { title, metaDescription, headings, lines, links, emails, phones }.
  * `lines` are the visible text blocks in reading order.
  */
-function extractPage(html, pageUrl) {
-  const src = String(html || '');
+function extractPage(html, pageUrl, { mainOnly = false } = {}) {
+  // Attribute values can contain ">" (e.g. Wikipedia's data-mw JSON), which would
+  // break the tag stripping below, so drop data-* / style / event attributes first.
+  let src = String(html || '').replace(/\s(?:data-[\w-]+|style|on[a-z]+)\s*=\s*("[^"]*"|'[^']*')/gi, '');
+  if (mainOnly) {
+    // Reading an article (web research): keep the main content, drop chrome.
+    const head = (src.match(/<head\b[\s\S]*?<\/head>/i) || [''])[0];
+    const pick = (re) => { let best = ''; for (const m of src.matchAll(re)) if (m[0].length > best.length) best = m[0]; return best; };
+    const main = pick(/<main\b[\s\S]*?<\/main>/gi) || pick(/<article\b[\s\S]*?<\/article>/gi);
+    if (main && main.length > 500) src = `${head}<body>${main}</body>`;
+    src = src.replace(/<(header|footer|aside)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<(div|ul|section)\b[^>]*(?:class|id)="[^"]*\b(?:sidebar|navbox|toc|vector-toc|mw-jump|cookie|consent|breadcrumb|share|social|related|advert|ads?-)[^"]*"[\s\S]*?<\/\1>/gi, ' ');
+  }
   const title = clean((src.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
   let metaDescription = '';
   for (const m of src.matchAll(/<meta\b[^>]*>/gi)) {

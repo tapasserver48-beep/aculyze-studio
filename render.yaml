@@ -27,8 +27,9 @@ services:
           property: connectionString
       - key: NVIDIA_API_KEY
         sync: false
+      # Web search for Zara research: Bing → DuckDuckGo → Wikipedia, no browser needed.
       - key: SEARCH_PROVIDER
-        value: duckduckgo
+        value: web
       - key: AI_PROVIDER
         value: hybrid
       - key: LMS_API_KEY

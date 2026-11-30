@@ -205,7 +205,11 @@ async function runResearch(question, { searchProvider, llm = null, limits = LIMI
             { role: 'user', content: context },
           ],
           temperature: 0.3,
-          max_tokens: 900,
+          max_tokens: 1200,
+          // NVIDIA reasoning models can spend the whole budget "thinking" and
+          // return an empty answer (same fix as the agent runtime).
+          thinking: false,
+          timeoutMs: 60000,
           signal,
         };
         const resp = typeof llm.streamMessage === 'function'

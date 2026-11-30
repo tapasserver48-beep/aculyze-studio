@@ -250,7 +250,7 @@ class NVIDIAProvider extends AIProvider {
     );
   }
 
-  async streamMessage({ messages, model, temperature, max_tokens, onToken, timeoutMs } = {}) {
+  async streamMessage({ messages, model, temperature, max_tokens, onToken, timeoutMs, thinking } = {}) {
     if (!this.isConfigured) {
       throw new Error('NVIDIA API key not configured');
     }
@@ -259,7 +259,9 @@ class NVIDIAProvider extends AIProvider {
     let lastError = null;
 
     for (const candidate of chain) {
-      const payload = this._buildPayload(messages, candidate, temperature, max_tokens);
+      // `thinking` used to be dropped here, so streamed answers could come back
+      // empty: hidden reasoning ate the whole token budget.
+      const payload = this._buildPayload(messages, candidate, temperature, max_tokens, undefined, thinking);
       payload.stream = true;
 
       try {
