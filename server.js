@@ -105,6 +105,26 @@ const voiceProvider =
 
 app.use(cors());
 app.use(express.json({ limit: '32mb' })); // image data URLs ride in message content
+
+// Digital Asset Links — proves this site owns the Android app (studio.aculyze.twa)
+// so the installed TWA/APK opens full-screen with no browser address bar. The
+// fingerprint is the SHA-256 of the APK signing key (android-twa/android.keystore).
+// express.static ignores dotfiles, so /.well-known is served by an explicit route.
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  res.type('application/json').json([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: 'studio.aculyze.twa',
+        sha256_cert_fingerprints: [
+          '1F:91:4F:93:8F:E4:C7:0A:95:63:5B:03:B7:83:A9:33:22:A2:6D:22:FC:4C:03:DF:CC:7E:A0:18:79:4F:22:77',
+        ],
+      },
+    },
+  ]);
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Server state lives in flat JSON files under data/ (no database).

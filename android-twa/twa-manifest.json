@@ -1,0 +1,49 @@
+{
+  "packageId": "studio.aculyze.twa",
+  "host": "aculyze-studio.onrender.com",
+  "name": "Aculyze Studio",
+  "launcherName": "Aculyze",
+  "display": "standalone",
+  "themeColor": "#4F46E5",
+  "themeColorDark": "#0B1020",
+  "navigationColor": "#0B1020",
+  "navigationColorDark": "#0B1020",
+  "navigationDividerColor": "#0B1020",
+  "navigationDividerColorDark": "#0B1020",
+  "backgroundColor": "#0B1020",
+  "enableNotifications": false,
+  "startUrl": "/?source=twa",
+  "iconUrl": "https://aculyze-studio.onrender.com/icons/icon-512.png",
+  "maskableIconUrl": "https://aculyze-studio.onrender.com/icons/maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "aculyze"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 2,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://aculyze-studio.onrender.com/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://aculyze-studio.onrender.com/",
+  "minSdkVersion": 24,
+  "orientation": "default",
+  "fingerprints": [
+    {
+      "name": "aculyze",
+      "value": "1F:91:4F:93:8F:E4:C7:0A:95:63:5B:03:B7:83:A9:33:22:A2:6D:22:FC:4C:03:DF:CC:7E:A0:18:79:4F:22:77"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "displayOverride": [],
+  "appVersion": "1.0.0"
+}
