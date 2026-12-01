@@ -71,6 +71,16 @@ const searchProvider =
       ? new PlaywrightProvider({ timeoutMs: Number(process.env.SEARCH_TIMEOUT_MS || 25000) })
       : new WebSearchProvider({ googleKey: process.env.GOOGLE_SEARCH_KEY || '', googleCx: process.env.GOOGLE_SEARCH_CX || '', timeoutMs: Number(process.env.SEARCH_TIMEOUT_MS || 12000) });
 
+// Zara's web research and the AI employees (Research/Sales/Meeting) always use
+// the fast, no-browser WebSearchProvider (Bing → DuckDuckGo → Wikipedia, Google
+// first when keyed), regardless of SEARCH_PROVIDER. Playwright is slow (~6s),
+// needs Chrome, and returns messier/off-target results — which showed up as
+// "not fetching" or garbled research. This is reused even when SEARCH_PROVIDER
+// is already `web` (one shared instance, so its engine cache is shared too).
+const researchSearchProvider = searchProvider instanceof WebSearchProvider
+  ? searchProvider
+  : new WebSearchProvider({ googleKey: process.env.GOOGLE_SEARCH_KEY || '', googleCx: process.env.GOOGLE_SEARCH_CX || '', timeoutMs: Number(process.env.SEARCH_TIMEOUT_MS || 12000) });
+
 // Gmail-over-MCP bridge. Disabled unless MCP_ENABLED=true and a server
 // command is configured. OAuth credentials belong to the MCP server process
 // (its own env/config files) — Zara only passes the command to spawn it.
@@ -1240,19 +1250,19 @@ app.use('/api/computer', createComputerRouter({ dataDir: path.join(__dirname, 'd
 app.use('/api/orchestrator', createOrchestratorRouter({ searchProvider, llm: provider }));
 
 // ============ WEB RESEARCH for Zara (plan → search → read → write with citations) ============
-app.use('/api/research', require('./src/research/routes').createResearchRouter({ searchProvider, llm: provider, dataDir: DATA_DIR }));
+app.use('/api/research', require('./src/research/routes').createResearchRouter({ searchProvider: researchSearchProvider, llm: provider, dataDir: DATA_DIR }));
 
 // ============ AGENT CONTROLS (dashboard, pause switches, cost limits, stop) ============
 app.use('/api/controls', require('./src/agentControls/routes').createControlsRouter({ dataDir: DATA_DIR }));
 
 // ============ MEETING PREP (calendar + web research → prep briefs) ============
-app.use('/api/meetings', require('./src/meetings/routes').createMeetingsRouter({ dataDir: DATA_DIR, llm: provider, searchProvider }));
+app.use('/api/meetings', require('./src/meetings/routes').createMeetingsRouter({ dataDir: DATA_DIR, llm: provider, searchProvider: researchSearchProvider }));
 
 // ============ DATA ANALYST (ask questions of an uploaded spreadsheet) ============
 app.use('/api/data', require('./src/data/routes').createDataRouter({ llm: provider }));
 
 // ============ SALES DEVELOPMENT REP (account research + outreach drafting) ============
-app.use('/api/sdr', require('./src/sdr/routes').createSdrRouter({ searchProvider, llm: provider, dataDir: DATA_DIR }));
+app.use('/api/sdr', require('./src/sdr/routes').createSdrRouter({ searchProvider: researchSearchProvider, llm: provider, dataDir: DATA_DIR }));
 
 // ============ MEMORY (what Zara and AI employees remember about each person) ============
 app.use('/api/memory', require('./src/memory/routes').createMemoryRouter({ dataDir: DATA_DIR, llm: provider }));

@@ -1594,7 +1594,17 @@ function learnFromTurn(conv, userText, assistantText) {
 }
 
 /* ---------- Web research in the Zara panel (Phase 04.4 Stage C) ---------- */
-const NEEDS_WEB_RE = /\b(search( the web| online| for)?|look up|google it|browse|find online|on the (web|internet)|latest|currently|current|today|tonight|yesterday|this (week|month|year)|right now|recent(ly)?|news|breaking|score|weather|forecast|stock price|share price|exchange rate|price of|released?|launch(ed)?)\b|\b20(2[5-9]|3\d)\b/i;
+// Kept in sync with NEEDS_WEB in src/research/deepResearch.js.
+const NEEDS_WEB_RE = new RegExp([
+  '\\b(search|look ?up|google|browse|find online|on the (web|internet)|web search)\\b',
+  '\\b(latest|current(ly)?|today|tonight|yesterday|this (week|month|year)|right now|recent(ly)?|up ?to ?date|news|breaking|trend(ing|s)?)\\b',
+  '\\b(weather|forecast|score|fixture|result|stock price|share price|market cap|exchange rate)\\b',
+  '\\b(price|pricing|cost|cheapest|how much (is|are|does|do)|release date|released?|launch(ed|ing)?|availab)\\b',
+  '\\b(who (is|was|are|were|won|owns|runs|founded)|where (is|are|was|can)|when (is|was|did|does|will)|how (many|much|old|tall|far|big))\\b',
+  '\\b(ceo|founder|co-?founder|headquarter|revenue|valuation|net worth|funding|population|capital of|located|address|phone number|contact details|website of|reviews?|rating|ratings)\\b',
+  '\\b(compare|comparison|versus|\\bvs\\b|alternatives? to|competitors?|best .* (for|in|under|to)|top \\d+)\\b',
+  '\\b20(2[5-9]|3\\d)\\b',
+].join('|'), 'i');
 /** Time-sensitive or explicitly "search" questions (the server has the same rule). */
 function needsWebResearch(text) {
   const t = String(text || '');

@@ -121,9 +121,11 @@ const DDG = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=
     assert.strictEqual(ranked.filter((r) => r.url.startsWith('https://a.com')).length, 2);
     assert.ok(ranked.findIndex((r) => r.url.includes('rbi.org.in')) < 3);
   });
-  await test('needsWeb: time-sensitive or "search" questions only', () => {
-    for (const t of ['What is the latest iPhone?', 'search the web for Zoho pricing', 'Chennai weather today', 'Who won IPL 2026?']) assert.strictEqual(needsWeb(t), true, t);
-    for (const t of ['Write a polite email to a client', 'Explain what a repo rate is', 'hi there']) assert.strictEqual(needsWeb(t), false, t);
+  await test('needsWeb: time-sensitive, factual-lookup or "search" questions', () => {
+    for (const t of ['What is the latest iPhone?', 'search the web for Zoho pricing', 'Chennai weather today', 'Who won IPL 2026?',
+      'Who is the CEO of Globex?', 'how much does Zoho CRM cost', 'compare HubSpot vs Salesforce', 'best CRM for small business',
+      'what are the reviews of the iPhone 18', 'where is Acme Robotics headquartered']) assert.strictEqual(needsWeb(t), true, t);
+    for (const t of ['Write a polite email to a client', 'Explain what a repo rate is', 'hi there', 'fix this JavaScript function', 'summarise the attached notes']) assert.strictEqual(needsWeb(t), false, t);
   });
   await test('citation mapping drops unknown numbers and renumbers', () => {
     const m = mapCitations('A [3] B [1] C [9] D [3].', [{ url: 'u1', title: 'one' }, { url: 'u2' }, { url: 'u3', title: 'three' }]);

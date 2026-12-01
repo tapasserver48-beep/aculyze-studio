@@ -274,13 +274,22 @@ async function deepResearch(question, { searchProvider, llm, history = [], signa
 }
 
 /** Does this message need fresh information from the web? (used when the Web toggle is off) */
+// Questions the model can't answer reliably from training — fetch the web.
+// Kept in sync with NEEDS_WEB_RE in public/js/aculyze-studio.js.
+const NEEDS_WEB = new RegExp([
+  '\\b(search|look ?up|google|browse|find online|on the (web|internet)|web search)\\b',
+  '\\b(latest|current(ly)?|today|tonight|yesterday|this (week|month|year)|right now|recent(ly)?|up ?to ?date|news|breaking|trend(ing|s)?)\\b',
+  '\\b(weather|forecast|score|fixture|result|stock price|share price|market cap|exchange rate)\\b',
+  '\\b(price|pricing|cost|cheapest|how much (is|are|does|do)|release date|released?|launch(ed|ing)?|availab)\\b',
+  '\\b(who (is|was|are|were|won|owns|runs|founded)|where (is|are|was|can)|when (is|was|did|does|will)|how (many|much|old|tall|far|big))\\b',
+  '\\b(ceo|founder|co-?founder|headquarter|revenue|valuation|net worth|funding|population|capital of|located|address|phone number|contact details|website of|reviews?|rating|ratings)\\b',
+  '\\b(compare|comparison|versus|\\bvs\\b|alternatives? to|competitors?|best .* (for|in|under|to)|top \\d+)\\b',
+  '\\b20(2[5-9]|3\\d)\\b',
+].join('|'), 'i');
+
 function needsWeb(text) {
-  const t = String(text || '').toLowerCase();
-  if (t.length < 8) return false;
-  if (/\b(search|look up|google|browse|find online|on the (web|internet)|web search)\b/.test(t)) return true;
-  if (/\b(latest|current(ly)?|today|tonight|yesterday|this (week|month|year)|right now|recent(ly)?|news|breaking|score|weather|forecast|stock price|share price|exchange rate|price of|how much (is|does|are) .* cost|released?|launch(ed)?|who (is|won) (the )?(current|new|latest)?)\b/.test(t)) return true;
-  if (/\b20(2[5-9]|3\d)\b/.test(t)) return true;
-  return false;
+  const t = String(text || '').trim();
+  return t.length >= 8 && NEEDS_WEB.test(t);
 }
 
 module.exports = { deepResearch, planQueries, rankResults, mapCitations, needsWeb, NO_ANSWER };
