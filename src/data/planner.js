@@ -5,13 +5,11 @@
  */
 
 const { normalizePlan, runPlan, suggestQuestions } = require('./engine');
+const { extractJson } = require('../services/ai/structured');
 
+/** Parse JSON from a model reply (shared repair), returning null on failure. */
 function parseJson(raw) {
-  const s = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '');
-  const a = s.indexOf('{');
-  const b = s.lastIndexOf('}');
-  if (a === -1 || b <= a) return null;
-  try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
+  try { return extractJson(raw); } catch { return null; }
 }
 
 /** Compact schema the planner reasons over (column types + stats + a few sample rows). */

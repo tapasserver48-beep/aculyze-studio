@@ -11,38 +11,28 @@
  */
 
 const { deepResearch } = require('../research/deepResearch');
+const { extractJson, coerce, generateJson } = require('../services/ai/structured');
 
 function clamp(s, n) { return String(s || '').trim().slice(0, n); }
 
-/** Unescape a JSON string body (the model often puts real newlines inside it). */
-function unescapeJsonString(v) {
-  return String(v || '')
-    .replace(/\\n/g, '\n').replace(/\\r/g, '').replace(/\\t/g, '\t')
-    .replace(/\\"/g, '"').replace(/\\\\/g, '\\').replace(/\\\//g, '/');
-}
+/** Email fields the model must return, with lengths enforced by the schema layer. */
+const EMAIL_SCHEMA = { fields: {
+  subject: { type: 'string', maxLen: 200, default: '' },
+  body: { type: 'string', maxLen: 4000, required: true },
+} };
 
 /**
- * Model output → { subject, body }. Handles strict JSON, JSON with literal
- * newlines inside the strings (which JSON.parse rejects), and a plain
- * "Subject: …" fallback. Never lets raw JSON leak into the body.
+ * Model output → { subject, body }. Uses the shared structured-output layer
+ * (strips think/code-fence wrappers, repairs real newlines inside the JSON
+ * strings that JSON.parse rejects), then falls back to a plain "Subject: …"
+ * reply. Never lets raw JSON leak into the body.
  */
 function parseEmail(raw) {
+  try {
+    const o = coerce(extractJson(raw), EMAIL_SCHEMA).value;
+    if (o.subject || o.body) return { subject: o.subject || '', body: o.body || '' };
+  } catch { /* fall through to the plain-text parse */ }
   const s = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '').trim();
-  const a = s.indexOf('{');
-  const b = s.lastIndexOf('}');
-  if (a !== -1 && b > a) {
-    try {
-      const o = JSON.parse(s.slice(a, b + 1));
-      if (o && (o.subject || o.body)) return { subject: clamp(o.subject, 200), body: clamp(o.body, 4000) };
-    } catch { /* fall through to tolerant extraction */ }
-    // Tolerant field extraction: a JSON string value runs to the next unescaped
-    // quote, and a char class lets it include real newlines the model emitted.
-    const subjM = s.match(/"subject"\s*:\s*"((?:[^"\\]|\\.)*)"/i);
-    const bodyM = s.match(/"body"\s*:\s*"((?:[^"\\]|\\.)*)"/i);
-    if (subjM || bodyM) {
-      return { subject: clamp(unescapeJsonString(subjM ? subjM[1] : ''), 200), body: clamp(unescapeJsonString(bodyM ? bodyM[1] : ''), 4000) };
-    }
-  }
   // Plain "Subject: ...\n\n<body>"
   const m = s.match(/^\s*subject\s*:\s*(.+)$/im);
   const subject = m ? clamp(m[1], 200) : '';
@@ -88,18 +78,21 @@ async function composeOutreach({ company, person, role, goal, context, tone, fro
   onProgress({ stage: 'draft', text: 'Drafting the outreach email…' });
   const brief = research.grounded ? research.answer : '';
   const sys = `${emailPrompt({ company: co, person, role, goal, context, tone, fromName })}\n\nAccount brief:\n${brief || '(no solid research found — write a careful, generic but honest intro and do not state specifics about the company)'}`;
-  let raw = '';
+  let email;
   try {
-    const out = await llm.sendMessage({
-      messages: [{ role: 'system', content: sys }, { role: 'user', content: `Write the outreach email to ${co}.` }],
-      temperature: 0.4, max_tokens: 500, thinking: false, timeoutMs: 45000, signal,
+    // generateJson validates the {subject,body} shape and retries once, feeding
+    // the problem back, if the model's first reply isn't clean JSON.
+    const out = await generateJson({
+      llm, system: sys, user: `Write the outreach email to ${co}.`,
+      schema: EMAIL_SCHEMA, temperature: 0.4, max_tokens: 500, thinking: false, timeoutMs: 45000, signal,
     });
-    raw = String((out && out.content) || '');
+    email = { subject: out.value.subject || '', body: out.value.body || '' };
+    // Last-ditch: if validation never produced a body, salvage from the raw text.
+    if (!email.body) email = parseEmail(out.raw);
   } catch (err) {
     if (signal && signal.aborted) throw err;
     throw new Error(`The AI model could not draft the email: ${err.message}`);
   }
-  const email = parseEmail(raw);
   if (onToken && email.body) onToken(email.body);
   if (!email.subject) email.subject = `Quick idea for ${co}`;
 

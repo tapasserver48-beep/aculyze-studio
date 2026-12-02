@@ -18,6 +18,7 @@
  */
 
 const { buildIndex, search: searchPassages, tokenize } = require('../customerExecutive/retrieval');
+const { extractJson } = require('../services/ai/structured');
 
 const MAX_QUERIES = 4;
 const RESULTS_PER_QUERY = 6;
@@ -33,12 +34,9 @@ const LOW = /(pinterest\.|quora\.com|facebook\.com|instagram\.com|tiktok\.com|yo
 
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
 
+/** Parse JSON from a model reply (shared repair), returning null on failure. */
 function parseJson(raw) {
-  const s = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '');
-  const a = s.indexOf('{');
-  const b = s.lastIndexOf('}');
-  if (a === -1 || b <= a) return null;
-  try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
+  try { return extractJson(raw); } catch { return null; }
 }
 
 async function planQueries(question, history, llm, signal) {

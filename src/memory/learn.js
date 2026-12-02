@@ -12,6 +12,7 @@
  */
 
 const store = require('./store');
+const { extractJson } = require('../services/ai/structured');
 
 const COOLDOWN_MS = 15000;
 const lastRun = new Map(); // userId → timestamp
@@ -27,12 +28,9 @@ function worthLearning(userText) {
   return PERSONAL_RE.test(t) && SIGNAL_RE.test(t);
 }
 
+/** Parse JSON from a model reply (shared repair), returning null on failure. */
 function parseJson(raw) {
-  const s = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '').trim();
-  const start = s.indexOf('{');
-  const end = s.lastIndexOf('}');
-  if (start === -1 || end <= start) return null;
-  try { return JSON.parse(s.slice(start, end + 1)); } catch { return null; }
+  try { return extractJson(raw); } catch { return null; }
 }
 
 const LEARN_PROMPT = `You maintain a short memory about ONE person who uses a business AI assistant.
