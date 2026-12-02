@@ -27,9 +27,14 @@ function check(name, cond, extra = '') {
   else { failures += 1; console.log(`FAIL ${name}${extra ? ' — ' + extra : ''}`); }
 }
 
-// Monday 2026-11-23 in UTC
-const at = (hm) => Date.UTC(2026, 10, 23, Number(hm.slice(0, 2)), Number(hm.slice(3)));
-const DATE = '2026-11-23';
+// The fake clock rides TODAY (in UTC, matching APP_TIMEZONE above). The
+// dashboard's "last 7 days" window and the /ask "already asked today" check use
+// the real wall clock, so a hardcoded past date would fall outside the window
+// once more than a week went by. Deriving it from now keeps the test stable.
+const _n = new Date();
+const _p = (x) => String(x).padStart(2, '0');
+const at = (hm) => Date.UTC(_n.getUTCFullYear(), _n.getUTCMonth(), _n.getUTCDate(), Number(hm.slice(0, 2)), Number(hm.slice(3)));
+const DATE = `${_n.getUTCFullYear()}-${_p(_n.getUTCMonth() + 1)}-${_p(_n.getUTCDate())}`;
 
 async function thread(dir, userId, peerId) {
   const { messages } = await inbox.listMessages(dir, `usr-${userId}`, peerId, 0);
