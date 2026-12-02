@@ -52,8 +52,11 @@ const SYSTEM_PROMPT =
   'You are Zara AI, a helpful assistant by Aculyze. Answer clearly and concisely using markdown when it helps readability.';
 
 const router = createRouterFromEnv(process.env);
-const provider = router.active;
 const observability = createObservability(process.env);
+// Instrument the active provider once: every feature receives this as `llm`, so
+// all model calls (chat + the 7 AI employees + research/SDR/memory/…) are traced
+// when Langfuse is enabled, and untouched when it isn't.
+const provider = observability.instrument(router.active);
 
 // Search router: SEARCH_PROVIDER=playwright (keyless headless browser,
 // default), duckduckgo (direct API, keyless), or google (Custom Search API
@@ -353,14 +356,9 @@ app.post('/api/chat', async (req, res) => {
   }
 
   const useStream = stream !== false; // default to streaming
-  const startedAt = Date.now();
-  const traceBase = {
-    conversationId: conversationId || undefined,
-    provider: router.providerName,
-    messages,
-    temperature: temp,
-    maxTokens: tokens,
-  };
+  // Group a conversation's model calls in Langfuse; the instrumented provider
+  // reads _trace and strips it before the request reaches the model API.
+  const traceCtx = { sessionId: conversationId || undefined };
 
   if (!useStream) {
     try {
@@ -370,26 +368,12 @@ app.post('/api/chat', async (req, res) => {
           model,
           temperature: temp,
           max_tokens: tokens,
+          _trace: traceCtx,
         })
       );
-      observability.traceChat({
-        ...traceBase,
-        model: result.model || model,
-        output: result.content,
-        streamed: false,
-        latencyMs: Date.now() - startedAt,
-      });
       return res.json({ conversationId: conversationId || null, content: result.content, model: result.model });
     } catch (err) {
       const detail = String(err.message || err).slice(0, 300);
-      observability.traceChat({
-        ...traceBase,
-        model: model,
-        output: '',
-        streamed: false,
-        latencyMs: Date.now() - startedAt,
-        error: detail,
-      });
       return res.status(502).json({
         error: 'Something went wrong.',
         hint: hintFor(detail) || "LM Studio isn't connected. Start the local model server and try again.",
@@ -438,6 +422,7 @@ app.post('/api/chat', async (req, res) => {
         signal: abort.signal,
         onToken: sendToken,
         onReasoningToken: sendReasoning,
+        _trace: traceCtx,
       })
     );
     if (!clientClosed) {
@@ -449,13 +434,6 @@ app.post('/api/chat', async (req, res) => {
       res.write(`data: ${JSON.stringify({ model: result.model || model || '' })}\n\n`);
       res.write('data: [DONE]\n\n');
     }
-    observability.traceChat({
-      ...traceBase,
-      model: result.model || model,
-      output: result.content,
-      streamed: true,
-      latencyMs: Date.now() - startedAt,
-    });
   } catch (err) {
     if (!clientClosed) {
       let msg = "LM Studio isn't connected. Start the local model server and try again.";
@@ -468,16 +446,6 @@ app.post('/api/chat', async (req, res) => {
       }
       res.write(`data: ${JSON.stringify({ error: msg })}\n\n`);
       res.write('data: [DONE]\n\n');
-      if (err && err.name !== 'AbortError') {
-        observability.traceChat({
-          ...traceBase,
-          model: model,
-          output: '',
-          streamed: true,
-          latencyMs: Date.now() - startedAt,
-          error: msg,
-        });
-      }
     }
   } finally {
     res.end();
