@@ -1,0 +1,12 @@
+# Never commit the signing key or password.
+android.keystore
+*.keystore
+.keystore-password.txt
+# Build output.
+app/build/
+build/
+.gradle/
+*.apk
+*.aab
+*.idsig
+*.log

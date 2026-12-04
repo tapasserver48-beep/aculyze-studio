@@ -1,0 +1,49 @@
+{
+  "packageId": "app.zarapex.twa",
+  "host": "aculyze-studio.vercel.app",
+  "name": "Zara Pex",
+  "launcherName": "Zara Pex",
+  "display": "standalone",
+  "themeColor": "#C96442",
+  "themeColorDark": "#1F1D1A",
+  "navigationColor": "#1F1D1A",
+  "navigationColorDark": "#1F1D1A",
+  "navigationDividerColor": "#1F1D1A",
+  "navigationDividerColorDark": "#1F1D1A",
+  "backgroundColor": "#FAF9F5",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://aculyze-studio.vercel.app/icons/icon-512.png",
+  "maskableIconUrl": "https://aculyze-studio.vercel.app/icons/maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "zarapex"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 2,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://aculyze-studio.vercel.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://aculyze-studio.vercel.app/",
+  "minSdkVersion": 24,
+  "orientation": "default",
+  "fingerprints": [
+    {
+      "name": "zarapex",
+      "value": "F7:BF:2A:B1:66:71:73:54:BC:F0:14:7C:A8:3A:FF:BA:FD:85:99:BB:CD:65:57:BD:BE:3B:37:D7:1B:1A:F4:0A"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "displayOverride": [],
+  "appVersion": "1.0.0"
+}
