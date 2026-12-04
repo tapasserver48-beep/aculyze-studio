@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.zarapex.twa",
+      "sha256_cert_fingerprints": [
+        "F7:BF:2A:B1:66:71:73:54:BC:F0:14:7C:A8:3A:FF:BA:FD:85:99:BB:CD:65:57:BD:BE:3B:37:D7:1B:1A:F4:0A"
+      ]
+    }
+  }
+]

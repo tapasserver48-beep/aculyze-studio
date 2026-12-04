@@ -1,0 +1,4 @@
+# Vercel does not pull Git LFS, so keep these PWA icons as regular git blobs
+# (not LFS) — otherwise the deploy serves tiny LFS pointer files instead of the
+# real PNGs.
+*.png -filter -diff -merge -text
