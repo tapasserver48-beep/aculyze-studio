@@ -1252,6 +1252,9 @@ app.use('/api/data', require('./src/data/routes').createDataRouter({ llm: provid
 // ============ SALES DEVELOPMENT REP (account research + outreach drafting) ============
 app.use('/api/sdr', require('./src/sdr/routes').createSdrRouter({ searchProvider: researchSearchProvider, llm: provider, dataDir: DATA_DIR }));
 
+// ============ DECK DESIGNER (brief → themed, editable PowerPoint) ============
+app.use('/api/deck', require('./src/deck/routes').createDeckRouter({ llm: provider, dataDir: DATA_DIR }));
+
 // ============ MEMORY (what Zara and AI employees remember about each person) ============
 app.use('/api/memory', require('./src/memory/routes').createMemoryRouter({ dataDir: DATA_DIR, llm: provider }));
 

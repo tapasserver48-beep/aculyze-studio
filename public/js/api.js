@@ -1376,6 +1376,67 @@ export const sdrOutreachGet = (id) => agentJson(`/api/sdr/outreach/${encodeURICo
 export const sdrOutreachUpdate = (id, patch) => agentJson(`/api/sdr/outreach/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
 export const sdrOutreachDelete = (id) => agentJson(`/api/sdr/outreach/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
+/* ---------------- Deck Designer (Phase 05.1) ---------------- */
+export const deckThemes = () => agentJson('/api/deck/themes');
+export const deckList = () => agentJson('/api/deck/decks');
+export const deckGet = (id) => agentJson(`/api/deck/decks/${encodeURIComponent(id)}`);
+export const deckUpdate = (id, patch) => agentJson(`/api/deck/decks/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+export const deckDelete = (id) => agentJson(`/api/deck/decks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export async function deckDraft(body, { signal, onProgress } = {}) {
+  let res;
+  try {
+    res = await fetch('/api/deck/draft', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      credentials: 'include', body: JSON.stringify(body), signal,
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw new Error('Could not reach the server.');
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || (res.status === 404 ? 'Deck Designer is not available on this server yet. Restart or redeploy it.' : `Design failed (HTTP ${res.status}).`));
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let result = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const raw of events) {
+      const lines = raw.split('\n');
+      const type = (lines.find((l) => l.startsWith('event:')) || '').slice(6).trim();
+      const payload = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+      if (!payload) continue;
+      let data;
+      try { data = JSON.parse(payload); } catch { continue; }
+      if (type === 'progress' && onProgress) onProgress(data);
+      else if (type === 'result') result = data;
+      else if (type === 'error') throw new Error(data.error || 'Design failed.');
+    }
+  }
+  if (!result) throw new Error('Designing ended without a result.');
+  return result;
+}
+
+/** Render a saved deck (by id) or an inline spec → a .pptx Blob for download. */
+export async function deckRender(body) {
+  const res = await fetch('/api/deck/render', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    credentials: 'include', body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Render failed (HTTP ${res.status}).`);
+  }
+  return res.blob();
+}
+
 /* ---------------- Memory (what Zara + AI employees remember about you) ---------------- */
 const memorySend = (method, url, body) => agentJson(`/api/memory${url}`, {
   method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,

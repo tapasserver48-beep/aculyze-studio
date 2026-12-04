@@ -25,6 +25,7 @@ const EMPLOYEE_CODES = {
   SALES_DEV: 'AI-SALES-001',
   DATA_ANALYST: 'AI-DATA-001',
   MEETING_PREP: 'AI-MEETING-001',
+  DECK_DESIGNER: 'AI-DECK-001',
 };
 
 const EMPLOYEE_TEMPLATES = {
@@ -103,6 +104,17 @@ const EMPLOYEE_TEMPLATES = {
     system_instructions: 'You are the Aculyze Meeting Prep AI. Given a meeting (from the calendar or entered by hand), research the other company on the web and write a concise, well-structured prep brief: what the meeting is, what the company does, recent developments, talking points, questions to ask, and a short checklist. Ground every company fact in the cited research. Never invent news, figures, or personal details about attendees.',
     capabilities: ['planning', 'web_research', 'reporting'],
     permissions: { home: true, meetings: true, tasks: true, apps: true },
+    status: 'active',
+  },
+  [EMPLOYEE_CODES.DECK_DESIGNER]: {
+    name: 'Deck Designer',
+    employee_code: EMPLOYEE_CODES.DECK_DESIGNER,
+    designation: 'Deck Designer',
+    employee_type: 'ai',
+    description: 'Turns a brief (and your source material) into a themed, editable PowerPoint with layouts and native charts.',
+    system_instructions: 'You are the Aculyze Deck Designer AI. Given a topic, audience and tone, design a clear slide deck as a JSON specification: a title slide, well-chosen layouts (content, two-column, cards, agenda, quote, chart, section, closing) and short, readable slides. Ground every claim and number in the source material the user provides — never invent figures, names, dates or quotes. Keep one idea per slide and bullets short. A separate engine renders your spec to a real PowerPoint file with the chosen theme and native charts.',
+    capabilities: ['deck_design', 'reporting'],
+    permissions: { home: true, deck: true, tasks: true, apps: true },
     status: 'active',
   },
 };

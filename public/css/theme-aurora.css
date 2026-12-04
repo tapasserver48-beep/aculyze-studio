@@ -55,6 +55,7 @@
   --agent-sdr: #059669;
   --agent-data: #c026d3;
   --agent-meetings: #0891b2;
+  --agent-deck: #d97706;
   --on-agent: #ffffff;
 
   --glass: rgba(255, 255, 255, 0.72);
@@ -106,6 +107,7 @@
   --agent-sdr: #34d399;
   --agent-data: #e879f9;
   --agent-meetings: #22d3ee;
+  --agent-deck: #fbbf24;
   --on-agent: #0e1630;
 
   --glass: rgba(14, 22, 48, 0.72);
@@ -221,6 +223,7 @@ html[data-theme] .page-header {
 [data-agent="sdr"] { --agent: var(--agent-sdr); }
 [data-agent="data"] { --agent: var(--agent-data); }
 [data-agent="meetings"] { --agent: var(--agent-meetings); }
+[data-agent="deck"] { --agent: var(--agent-deck); }
 
 /* Avatars: people are quiet grey, AI employees wear their colour. */
 .inbox-who, .inbox-detail-avatar, .chat-person-ava {
@@ -463,3 +466,52 @@ html[data-theme] .inbox-messages { background: color-mix(in srgb, var(--surface)
 @media (display-mode: standalone) {
   body { overscroll-behavior-y: none; }
 }
+
+/* ============ Deck Designer (Phase 05.1) ============ */
+#view-deck { --agent: var(--agent-deck); }
+.deck-form { display: flex; flex-direction: column; gap: 12px; max-width: 820px; }
+.deck-label { font-weight: 600; font-size: 0.9rem; color: var(--text, #1f2937); }
+.deck-form textarea, .deck-form input[type="text"], .deck-form input[type="number"] {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: 10px;
+  background: var(--surface, #fff); color: var(--text, #111); font: inherit; resize: vertical;
+}
+.deck-form textarea:focus, .deck-form input:focus { outline: none; border-color: var(--agent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent) 22%, transparent); }
+.deck-row { display: grid; grid-template-columns: 1fr 1fr 90px; gap: 10px; }
+.deck-row label { display: block; font-size: 0.78rem; color: var(--muted, #6b7280); margin-bottom: 4px; }
+.deck-source summary { cursor: pointer; font-size: 0.85rem; color: var(--muted, #6b7280); padding: 4px 0; }
+.deck-source textarea { margin-top: 8px; }
+.deck-theme-wrap { display: flex; flex-direction: column; gap: 8px; }
+.deck-themes { display: flex; flex-wrap: wrap; gap: 8px; }
+.deck-theme { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1.5px solid var(--border, #e5e7eb); border-radius: 999px; background: var(--surface, #fff); cursor: pointer; font-size: 0.82rem; color: var(--text, #111); }
+.deck-theme[aria-checked="true"] { border-color: var(--agent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--agent) 30%, transparent); }
+.deck-theme-sw { width: 30px; height: 20px; border-radius: 5px; position: relative; overflow: hidden; display: inline-flex; border: 1px solid rgba(0,0,0,.12); }
+.deck-theme-sw i { position: absolute; bottom: 0; width: 50%; height: 60%; }
+.deck-theme-sw i:first-child { left: 0; } .deck-theme-sw i:last-child { right: 0; }
+.deck-theme-auto { display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--agent) 18%, transparent); font-size: 12px; }
+.deck-trail { margin-top: 18px; max-width: 820px; padding: 12px 14px; border: 1px solid var(--border, #e5e7eb); border-radius: 12px; background: var(--surface, #fff); }
+.deck-trail.is-failed { border-color: #ef4444; }
+.deck-steps { margin: 8px 0 0; padding-left: 18px; color: var(--muted, #6b7280); font-size: 0.86rem; display: flex; flex-direction: column; gap: 3px; }
+.deck-steps .is-done { color: var(--agent); font-weight: 600; } .deck-steps .is-error { color: #ef4444; }
+.deck-result { margin-top: 18px; max-width: 820px; }
+.deck-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.deck-result-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.deck-result-title h3 { margin: 0; }
+.deck-theme-chip { font-size: 0.72rem; text-transform: capitalize; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--agent) 16%, transparent); color: var(--agent); font-weight: 600; }
+.deck-warnings { margin: 12px 0 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: color-mix(in srgb, #f59e0b 12%, transparent); color: #92400e; font-size: 0.84rem; }
+.deck-outline { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.deck-slide { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: 10px; background: var(--surface, #fff); }
+.deck-slide-n { width: 22px; height: 22px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: color-mix(in srgb, var(--agent) 16%, transparent); color: var(--agent); font-size: 0.74rem; font-weight: 700; }
+.deck-slide-badge { font-size: 0.68rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted, #6b7280); flex: none; min-width: 72px; }
+.deck-slide-title { font-size: 0.9rem; color: var(--text, #111); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-saved { margin-top: 26px; max-width: 820px; }
+.deck-saved h3 { margin: 0 0 10px; font-size: 1rem; }
+.deck-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.deck-card { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border, #e5e7eb); border-radius: 12px; background: var(--surface, #fff); padding: 4px 8px 4px 4px; }
+.deck-card-open { flex: 1; text-align: left; background: none; border: 0; cursor: pointer; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; border-radius: 9px; color: inherit; }
+.deck-card-open:hover { background: color-mix(in srgb, var(--agent) 8%, transparent); }
+.deck-card-title { font-weight: 600; font-size: 0.92rem; color: var(--text, #111); }
+.deck-card-meta { font-size: 0.76rem; color: var(--muted, #6b7280); text-transform: capitalize; }
+.deck-card-actions { display: flex; gap: 4px; }
+.deck-card-actions .utility-ghost { width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); color: var(--muted, #6b7280); cursor: pointer; font-size: 0.95rem; line-height: 1; }
+.deck-card-actions .utility-ghost:hover { border-color: var(--agent); color: var(--agent); background: color-mix(in srgb, var(--agent) 10%, transparent); }
+@media (max-width: 640px) { .deck-row { grid-template-columns: 1fr; } }
