@@ -13,18 +13,36 @@ function apiKey() {
   return k;
 }
 
+// Context-window management: keep the system message(s) plus the most recent
+// turns within a character budget (~6k tokens) so long chats never overflow the
+// model's context.
+function trimMessages(messages, maxChars = 24000) {
+  if (!Array.isArray(messages)) return messages;
+  const sys = messages.filter((m) => m.role === 'system');
+  const rest = messages.filter((m) => m.role !== 'system');
+  let total = sys.reduce((n, m) => n + ((m.content || '').length), 0);
+  const kept = [];
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const len = (rest[i].content || '').length;
+    if (total + len > maxChars && kept.length) break;
+    total += len; kept.unshift(rest[i]);
+  }
+  return [...sys, ...kept];
+}
+
 function buildBody({ messages, temperature = 0.7, maxTokens = 1200, thinking = false, stream = false }) {
   const body = {
     model: MODEL,
-    messages,
+    messages: trimMessages(messages),
     temperature,
     top_p: 1,
     max_tokens: Math.max(Number(maxTokens) || 1200, 512),
     stream,
   };
-  // Nemotron: turn off hidden reasoning for structured/short answers so the
-  // token budget isn't eaten by thinking.
+  // Nemotron: turn hidden reasoning off for structured/short answers; on (with a
+  // visible "Thinking" stream) for chat. thinking === false disables it.
   if (thinking === false) body.chat_template_kwargs = { enable_thinking: false };
+  if (stream) body.stream_options = { include_usage: true }; // final chunk carries token usage
   return body;
 }
 
@@ -41,7 +59,11 @@ export async function chat(opts) {
   return String(data?.choices?.[0]?.message?.content || '');
 }
 
-/** Streaming chat. Calls onToken(delta) for each text chunk; returns full text. */
+/**
+ * Streaming chat. Calls onToken(delta) for answer chunks, onReason(delta) for
+ * reasoning chunks (when thinking is on), and onUsage(usage) once at the end.
+ * Returns the full answer text.
+ */
 export async function streamChat(opts) {
   const res = await fetch(`${BASE}/chat/completions`, {
     method: 'POST',
@@ -66,8 +88,10 @@ export async function streamChat(opts) {
       const payload = line.slice(5).trim();
       if (!payload || payload === '[DONE]') continue;
       let j; try { j = JSON.parse(payload); } catch { continue; }
-      const delta = j?.choices?.[0]?.delta?.content || '';
-      if (delta) { full += delta; if (opts.onToken) opts.onToken(delta); }
+      const delta = j?.choices?.[0]?.delta || {};
+      if (delta.reasoning_content && opts.onReason) opts.onReason(delta.reasoning_content);
+      if (delta.content) { full += delta.content; if (opts.onToken) opts.onToken(delta.content); }
+      if (j.usage && opts.onUsage) opts.onUsage(j.usage);
     }
   }
   return full;
@@ -112,7 +136,7 @@ async function pollImage(reqId, headers, signal, deadline) {
  * fast so the UI never hangs when NVIDIA's image endpoint is unresponsive. */
 export async function generateImage({ prompt, width = 1024, height = 1024, signal }) {
   const headers = { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json', Accept: 'application/json' };
-  const timeoutMs = Number(process.env.NVIDIA_IMAGE_TIMEOUT_MS || 45000);
+  const timeoutMs = Number(process.env.NVIDIA_IMAGE_TIMEOUT_MS || 90000);
   const deadline = Date.now() + timeoutMs;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);

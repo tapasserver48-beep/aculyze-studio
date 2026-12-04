@@ -14,6 +14,12 @@ export async function POST(req) {
   if (!message || !String(message).trim()) return Response.json({ error: 'A message is required.' }, { status: 400 });
   const messages = [{ role: 'system', content: SYSTEM }, ...(Array.isArray(history) ? history.slice(-8) : []), { role: 'user', content: String(message) }];
   return ndjsonStream(async (send) => {
-    await streamChat({ messages, temperature: 0.7, maxTokens: 1600, thinking: false, onToken: (t) => send({ t: 'token', v: t }) });
+    // thinking: true streams the model's real reasoning as `reason` events,
+    // which the client shows in a collapsible "Thinking" block.
+    await streamChat({
+      messages, temperature: 0.7, maxTokens: 1800, thinking: true,
+      onReason: (t) => send({ t: 'reason', v: t }),
+      onToken: (t) => send({ t: 'token', v: t }),
+    });
   });
 }

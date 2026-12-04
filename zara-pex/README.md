@@ -41,18 +41,22 @@ npm run dev        # http://localhost:4100
 never commit them. Set a fixed `AUTH_SECRET` in production so sessions survive
 redeploys.
 
-## Accounts, rate limiting &amp; caching
-- **Sign up / sign in** gates the app. Sessions use a signed, httpOnly cookie
-  that lasts **90 days** — you stay signed in across refreshes and restarts, and
-  are only logged out when you click **Log out**. Users are stored in
-  `data/users.json` (passwords are scrypt-hashed).
-- **Rate limiting** is per-user, per-feature (in-memory): chat 30/min, plan &amp;
-  mail 20/min, research 10/min, image 8/min, auth ~10/min. Exceeding it returns
-  `429`.
-- **Caching** (in-memory, 1h TTL) returns identical **research** answers and
-  **image** results instantly instead of recomputing.
-- These are per-instance (single Node process). For multiple instances, back the
-  store with a database and the rate-limiter/cache with Redis.
+## Device-only — the server stores nothing
+By design there are **no accounts and no server-side storage** (no funds for a
+database). The server is a pure, stateless API in front of NVIDIA.
+- **Your data lives on your device.** Profile, chat history, theme, and the daily
+  token count are all kept in the browser's local storage. Nothing is uploaded.
+- **Daily token budget:** **220,000 tokens per device per day** (resets at
+  midnight), tracked and enforced on the device. See it in the profile panel.
+- **Reasoning:** Chat streams the model's real step-by-step thinking into a
+  collapsible **Thinking** block above the answer.
+- **Context window:** history is trimmed to the most recent turns server-side so
+  long chats never overflow the model.
+- **Rate limiting:** in-memory, per-IP, per-feature (chat 30/min, plan &amp; mail
+  20/min, research 10/min, image 8/min) to protect the API — ephemeral RAM, not
+  stored. Returns `429` when exceeded.
+- **Caching:** in-memory, 1h TTL for identical **research** and **image**
+  requests (ephemeral RAM).
 
 ## Deploy
 Any Node host. On Render: new Web Service, root `zara-pex`, build `npm install && npm run build`, start `npm start` (serves on `$PORT`/4100), and set `NVIDIA_API_KEY`.

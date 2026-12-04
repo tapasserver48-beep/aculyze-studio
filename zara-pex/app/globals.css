@@ -201,3 +201,43 @@ a { color: var(--accent); }
 .doc p, .doc li { color: var(--text); }
 .doc ul { padding-left: 22px; } .doc li { margin: 6px 0; }
 .doc .muted { color: var(--muted); }
+
+/* ---------- Sidebar user as a button ---------- */
+.sb-user { width: calc(100% - 20px); border: 0; background: transparent; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.sb-user .cog { color: var(--faint); font-size: 14px; flex: none; }
+.sb-user:hover .cog { color: var(--accent); }
+
+/* ---------- Thinking (reasoning) ---------- */
+.thinkbox { border: 1px solid var(--border); background: var(--code-bg); border-radius: 11px; margin-bottom: 12px; overflow: hidden; }
+.thinkhead { width: 100%; text-align: left; border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 9px 12px; display: flex; align-items: center; gap: 7px; }
+.thinkhead:hover { color: var(--text); }
+.thinkhead .chev { color: var(--accent); }
+.thinktext { padding: 0 13px 11px; color: var(--muted); font-size: 13px; line-height: 1.55; white-space: pre-wrap; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); padding-top: 10px; }
+
+/* copy under user bubble */
+.ubub { position: relative; }
+.ucopy { margin-top: 7px; opacity: .55; }
+.ubub:hover .ucopy { opacity: 1; }
+.toolbtn:disabled { opacity: .4; cursor: default; }
+
+/* ---------- Profile modal ---------- */
+.modal-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.4); display: grid; place-items: center; padding: 20px; }
+.modal-card { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 24px 24px 20px; box-shadow: 0 14px 40px rgba(0,0,0,.2); }
+.modal-card h3 { font-family: var(--serif); font-weight: 600; margin: 0 0 3px; font-size: 20px; }
+.modal-sub { color: var(--muted); font-size: 12.5px; margin: 0 0 18px; }
+.modal-card label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
+.modal-card input { width: 100%; padding: 11px 13px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--bg); color: var(--text); font: inherit; }
+.modal-card input:focus { outline: none; border-color: var(--accent); }
+.usage { margin: 18px 0 20px; }
+.usage-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 7px; }
+.usagebar { height: 8px; border-radius: 6px; background: var(--border); overflow: hidden; }
+.usagebar i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+.usage small { color: var(--muted); font-size: 11.5px; display: block; margin-top: 7px; }
+.modal-actions { display: flex; align-items: center; gap: 8px; }
+.modal-actions .sp { flex: 1; }
+.modal-actions .ghost { border: 1px solid var(--border-strong); background: transparent; color: var(--text); border-radius: 10px; padding: 9px 14px; font-size: 13.5px; font-weight: 600; }
+.modal-actions .ghost:hover { border-color: var(--accent); }
+.modal-actions .ghost.danger { color: #c0392b; border-color: transparent; padding-left: 0; }
+.modal-actions .ghost.danger:hover { text-decoration: underline; }
+.modal-actions .primary { border: 0; background: var(--accent); color: #fff; border-radius: 10px; padding: 10px 16px; font-size: 13.5px; font-weight: 600; }
+.modal-actions .primary:hover { background: var(--accent-hover); }
