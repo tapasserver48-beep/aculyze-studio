@@ -1,0 +1,20 @@
+{
+  "name": "zara-pex",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zara Pex Chat — a ChatGPT-style chat with research, planning, mail drafting and image generation. Standalone; does not depend on the aculyze-studio app.",
+  "scripts": {
+    "dev": "next dev -p 4100",
+    "build": "next build",
+    "start": "next start -p 4100",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "14.2.15",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "engines": {
+    "node": ">=18.18"
+  }
+}

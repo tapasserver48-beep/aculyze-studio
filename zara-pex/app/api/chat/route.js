@@ -1,0 +1,16 @@
+import { streamChat } from '../../../lib/nvidia';
+import { ndjsonStream } from '../../../lib/stream';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const SYSTEM = 'You are Zara Pex, a helpful, concise assistant. Use Markdown. Be direct and accurate; if you are unsure or a fact may be out of date, say so rather than guessing.';
+
+export async function POST(req) {
+  const { message, history = [] } = await req.json().catch(() => ({}));
+  if (!message || !String(message).trim()) return Response.json({ error: 'A message is required.' }, { status: 400 });
+  const messages = [{ role: 'system', content: SYSTEM }, ...(Array.isArray(history) ? history.slice(-8) : []), { role: 'user', content: String(message) }];
+  return ndjsonStream(async (send) => {
+    await streamChat({ messages, temperature: 0.7, maxTokens: 1600, thinking: false, onToken: (t) => send({ t: 'token', v: t }) });
+  });
+}
