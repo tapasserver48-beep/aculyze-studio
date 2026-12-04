@@ -34,6 +34,8 @@ npm run dev        # http://localhost:4100
 | `NVIDIA_IMAGE_TIMEOUT_MS` | no | `45000` |
 | `AUTH_SECRET` | no | generated &amp; stored in `data/secret` |
 | `ZPEX_DATA_DIR` | no | `./data` |
+| `REPLICATE_API_TOKEN` | no | — (enables Replicate for Image) |
+| `REPLICATE_MODEL` | no | `black-forest-labs/flux-schnell` |
 
 `.env.local` and the `data/` folder (users, signing secret) are git-ignored —
 never commit them. Set a fixed `AUTH_SECRET` in production so sessions survive
@@ -55,10 +57,13 @@ redeploys.
 ## Deploy
 Any Node host. On Render: new Web Service, root `zara-pex`, build `npm install && npm run build`, start `npm start` (serves on `$PORT`/4100), and set `NVIDIA_API_KEY`.
 
-## Note on image generation
-Chat, Research, Plan and Mail work on NVIDIA out of the box. **Image** depends on
-NVIDIA's hosted image models (`ai.api.nvidia.com`), which are gated per account
-and were unresponsive during initial testing for this key. If images time out,
-either the account needs an image-model (FLUX / SDXL) enabled, or swap the
-provider — `lib/nvidia.js#generateImage` is the only place to change, and the
-model is `NVIDIA_IMAGE_MODEL`. (Replicate or OpenAI are easy drop-ins.)
+## Image generation (NVIDIA or Replicate)
+Chat, Research, Plan and Mail run on NVIDIA out of the box. For **Image**, the
+provider is chosen automatically in `lib/image.js`:
+
+- **Replicate (recommended, reliable).** Set `REPLICATE_API_TOKEN` (free from
+  <https://replicate.com/account/api-tokens>) in `.env.local` and restart. It
+  runs FLUX (`black-forest-labs/flux-schnell` by default; override with
+  `REPLICATE_MODEL`) and returns an image URL — no per-account gating.
+- **NVIDIA (fallback).** Used when no Replicate token is set. NVIDIA's hosted
+  image endpoint is gated per account and may be unresponsive for some keys.

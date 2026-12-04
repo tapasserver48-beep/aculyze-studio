@@ -1,4 +1,4 @@
-import { generateImage } from '../../../lib/nvidia';
+import { generateImage } from '../../../lib/image';
 import { gate } from '../../../lib/guard';
 import { cacheGet, cacheSet, cacheKey } from '../../../lib/cache';
 
