@@ -31,6 +31,14 @@ function decode(s) {
 }
 const text = (html) => decode(String(html || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 
+// Domains that must never enter the research pipeline — adult content, piracy,
+// and malware/SEO junk. Scraped search engines surface these for commercial
+// "best X" queries; they are dropped before ranking or reading. Matched against
+// the hostname, with specific tokens to avoid false positives.
+const BLOCKED = /(porn|xvideos|xnxx|xhamster|redtube|youporn|hentai|chaturbate|camsoda|onlyfans|escort|sexcam|brazzers|\bxxx\b|\.xxx$|123movies|movierulz|torrent|warez|keygen|crackz|freemp3)/i;
+const hostOf = (u) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return ''; } };
+function isBlocked(url) { return BLOCKED.test(hostOf(url)); }
+
 /** Bing wraps result links as /ck/a?…&u=a1<base64url>. */
 function unwrapBing(href) {
   try {
@@ -118,7 +126,11 @@ class WebSearchProvider extends SearchProvider {
   engines() {
     const list = [];
     if (this.googleKey && this.googleCx) list.push('google');
-    list.push('bing', 'duckduckgo', 'wikipedia');
+    // DuckDuckGo before Bing: Bing's HTML endpoint serves bot traffic largely
+    // irrelevant / spam results (dictionary pages, adult, unrelated forums),
+    // while DuckDuckGo returns relevant organic results. Bing stays as a
+    // fallback only. Google (when keyed) is best and goes first.
+    list.push('duckduckgo', 'bing', 'wikipedia');
     return list;
   }
 
@@ -178,7 +190,7 @@ class WebSearchProvider extends SearchProvider {
       try {
         const seen = new Set();
         const results = (await this._engine(name, q, count, signal))
-          .filter((r) => r.url && !seen.has(r.url) && seen.add(r.url))
+          .filter((r) => r.url && !isBlocked(r.url) && !seen.has(r.url) && seen.add(r.url))
           .slice(0, Math.min(count, 10));
         if (results.length) {
           this.misses.set(name, 0);
@@ -208,6 +220,7 @@ class WebSearchProvider extends SearchProvider {
     const { fetchPage, extractPage } = require('../../customerExecutive/siteCrawler');
     let parsed;
     try { parsed = new URL(String(url)); } catch { throw new Error('Invalid URL.'); }
+    if (isBlocked(parsed.href)) throw new Error('Blocked domain.'); // never read adult/malware/piracy
     if (parsed.protocol === 'http:') parsed.protocol = 'https:'; // the safe fetcher is HTTPS-only
     if (signal && signal.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
     const r = await fetchPage(parsed.href, { sameSite: false, timeoutMs: this.timeoutMs, maxBytes: 1500000 });
@@ -220,4 +233,4 @@ class WebSearchProvider extends SearchProvider {
   }
 }
 
-module.exports = { WebSearchProvider, parseBing, parseDdg, unwrapBing, unwrapDdg, dropMenus };
+module.exports = { WebSearchProvider, parseBing, parseDdg, unwrapBing, unwrapDdg, dropMenus, isBlocked };

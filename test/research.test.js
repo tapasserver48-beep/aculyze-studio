@@ -7,7 +7,7 @@
  */
 const assert = require('assert');
 const express = require('express');
-const { WebSearchProvider, parseBing, parseDdg, unwrapBing, dropMenus } = require('../src/services/search/web');
+const { WebSearchProvider, parseBing, parseDdg, unwrapBing, dropMenus, isBlocked } = require('../src/services/search/web');
 const { deepResearch, rankResults, needsWeb, mapCitations, NO_ANSWER } = require('../src/research/deepResearch');
 const { createResearchRouter } = require('../src/research/routes');
 
@@ -33,20 +33,22 @@ const DDG = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=
   });
   await test('falls back to the next engine, rests a blocked one, caches results', async () => {
     const calls = [];
+    // Engine order is duckduckgo → bing → wikipedia. Here DuckDuckGo is blocked
+    // so search falls through to Bing.
     const fetchImpl = async (url) => {
       calls.push(new URL(url).hostname);
-      if (url.includes('bing.com')) return { status: 429, text: async () => 'blocked' };
-      if (url.includes('duckduckgo')) return { status: 200, text: async () => DDG };
+      if (url.includes('duckduckgo')) return { status: 429, text: async () => 'blocked' };
+      if (url.includes('bing.com')) return { status: 200, text: async () => BING };
       return { status: 200, text: async () => '{}' };
     };
     const p = new WebSearchProvider({ fetchImpl });
     const r1 = await p.search('alpha', { count: 3 });
-    assert.strictEqual(r1[0].url, 'https://example.org/x');
-    assert.strictEqual(p.lastEngine, 'duckduckgo');
-    await p.search('beta', { count: 3 }); // Bing fails a 2nd time → rested
-    const before = calls.filter((h) => h.includes('bing')).length;
+    assert.strictEqual(r1[0].url, 'https://rbi.org.in/repo');
+    assert.strictEqual(p.lastEngine, 'bing');
+    await p.search('beta', { count: 3 }); // DuckDuckGo fails a 2nd time → rested
+    const before = calls.filter((h) => h.includes('duckduckgo')).length;
     await p.search('gamma', { count: 3 });
-    assert.strictEqual(calls.filter((h) => h.includes('bing')).length, before, 'rested engine skipped');
+    assert.strictEqual(calls.filter((h) => h.includes('duckduckgo')).length, before, 'rested engine skipped');
     const n = calls.length;
     await p.search('alpha', { count: 3 });
     assert.strictEqual(calls.length, n, 'cached');
@@ -54,6 +56,17 @@ const DDG = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=
   await test('every engine failing is reported, not hidden', async () => {
     const p = new WebSearchProvider({ fetchImpl: async () => ({ status: 503, text: async () => '' }) });
     await assert.rejects(p.search('x'), /Web search is unavailable/);
+  });
+  await test('adult / malware / piracy domains are blocked from results and never fetched', async () => {
+    assert.ok(isBlocked('https://xhamster19.com/x') && isBlocked('https://foo.movierulz.to') && isBlocked('https://a.xxx/b'));
+    assert.ok(!isBlocked('https://g2.com/erp') && !isBlocked('https://en.wikipedia.org/wiki/ERP') && !isBlocked('https://essex.gov.uk'));
+    const ddgBlocked = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fxhamster19.com%2Ferp">spam</a><a class="result__snippet" href="#">junk</a>'
+      + '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.capterra.com%2Ferp">Capterra ERP</a><a class="result__snippet" href="#">best ERP</a>';
+    const p = new WebSearchProvider({ fetchImpl: async () => ({ status: 200, text: async () => ddgBlocked }) });
+    const r = await p.search('best erp software', { count: 5 });
+    assert.ok(r.every((x) => !/xhamster/.test(x.url)), 'adult domain filtered out of results');
+    assert.ok(r.some((x) => /capterra/.test(x.url)), 'the real source survives');
+    await assert.rejects(p.fetchPage('https://xhamster19.com/x'), /Blocked domain/);
   });
   await test('menus (runs of short link lines) are dropped from page text', () => {
     const out = dropMenus(['Intro sentence about repo rates.', '• Home', '• Loans', '• Cards', '• Insurance', 'The current repo rate is 5.50%.', '• One', 'Next point.']);
@@ -120,6 +133,22 @@ const DDG = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=
     assert.strictEqual(ranked[ranked.length - 1].url, 'https://youtube.com/watch?v=1');
     assert.strictEqual(ranked.filter((r) => r.url.startsWith('https://a.com')).length, 2);
     assert.ok(ranked.findIndex((r) => r.url.includes('rbi.org.in')) < 3);
+  });
+  await test('ranking: coupon/deals/shopping spam sinks below software-review authorities', () => {
+    // Regression: "top 5 ERP systems" was answered from coupondekho / dealsshutter /
+    // bestbuy instead of G2 / Capterra, so the writer found no real ranking.
+    const ranked = rankResults([
+      [{ url: 'https://coupondekho.co.in/erp', title: 'Best ERP software India', snippet: 'top ERP software India list' },
+       { url: 'https://dealsshutter.com/erp', title: 'Top ERP systems deals', snippet: 'best ERP systems' },
+       { url: 'https://www.g2.com/categories/erp', title: 'Best ERP Software 2026', snippet: 'top ERP software ranking' }],
+      [{ url: 'https://coupondekho.co.in/erp', title: 'Best ERP software India', snippet: 'top ERP software India list' },
+       { url: 'https://www.bestbuy.com/erp', title: 'ERP', snippet: 'ERP software' },
+       { url: 'https://www.capterra.com/erp-software', title: 'ERP Software ranking', snippet: 'best ERP software' }],
+    ], 'best ERP software India');
+    const idx = (frag) => ranked.findIndex((r) => r.url.includes(frag));
+    assert.ok(idx('g2.com') < idx('coupondekho'), 'G2 ranks above coupon spam');
+    assert.ok(idx('capterra') < idx('bestbuy'), 'Capterra ranks above a retailer');
+    assert.ok(idx('g2.com') <= 1 && idx('capterra') <= 1, 'authorities lead the list');
   });
   await test('needsWeb: time-sensitive, factual-lookup or "search" questions', () => {
     for (const t of ['What is the latest iPhone?', 'search the web for Zoho pricing', 'Chennai weather today', 'Who won IPL 2026?',

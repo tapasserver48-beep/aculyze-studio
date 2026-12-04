@@ -29,8 +29,11 @@ const CONTEXT_CHARS = 9000;
 const NO_ANSWER = 'NO_ANSWER';
 
 // Sources that are usually authoritative get a small ranking boost.
-const TRUSTED = /(\.gov(\.[a-z]{2})?|\.gov\.in|\.nic\.in|\.edu|\.ac\.in|rbi\.org\.in|who\.int|un\.org|europa\.eu|wikipedia\.org|reuters\.com|apnews\.com|bbc\.(com|co\.uk)|thehindu\.com|livemint\.com|economictimes\.indiatimes\.com|apple\.com|microsoft\.com|google\.com\/(?!maps)|developer\.mozilla\.org|github\.com)$/i;
+const TRUSTED = /(\.gov(\.[a-z]{2})?|\.gov\.in|\.nic\.in|\.edu|\.ac\.in|rbi\.org\.in|who\.int|un\.org|europa\.eu|wikipedia\.org|reuters\.com|apnews\.com|bbc\.(com|co\.uk)|thehindu\.com|livemint\.com|economictimes\.indiatimes\.com|apple\.com|microsoft\.com|google\.com\/(?!maps)|developer\.mozilla\.org|github\.com|g2\.com|capterra\.com|getapp\.com|softwareadvice\.com|trustradius\.com|gartner\.com|forrester\.com|forbes\.com|techradar\.com|pcmag\.com|zdnet\.com|cnet\.com|cio\.com|techcrunch\.com|investopedia\.com)$/i;
 const LOW = /(pinterest\.|quora\.com|facebook\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|x\.com|twitter\.com|linkedin\.com\/posts|dictionary|merriam-webster|maps\.google)/i;
+// Coupon / deals / affiliate / shopping spam that keyword-stuffs "best/top X"
+// listicles but carries no real information — heavily penalised in ranking.
+const JUNK = /(coupon|cashback|promo|dealsshutter|deals?\.|\bdeals\b|discount|offers?\.|shopping|bestbuy|snapdeal|grabon|bazaar|loot|sale\b)/i;
 
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
 
@@ -48,7 +51,9 @@ async function planQueries(question, history, llm, signal) {
       messages: [
         { role: 'system', content: `You plan web searches. Today is ${today}. Given the user's question (and recent chat for context), write 2 to ${MAX_QUERIES} short, different search-engine queries that together find the answer.
 - Do NOT put your own guesses into the queries (model names, version numbers, winners, years of past events): your knowledge may be out of date. For "latest/current/most recent" questions use words like "latest" plus the current year ${today.slice(0, 4)}.
-- Keep queries close to the user's wording; one query may target an official source.
+- Keep queries close to the user's wording and natural (how a person types into a search box). Do NOT add filler like "official", "website" or "list".
+- For "best / top / compare X" questions, phrases like "best X 2026 comparison" or "X reviews" find good roundups.
+- Split a question that covers two things (two regions, two products) into one query each.
 Reply with JSON only: {"queries":["...","..."]}` },
         ...history.slice(-4),
         { role: 'user', content: question },
@@ -89,8 +94,9 @@ function rankResults(perQuery, question) {
     const h = host(r.url);
     const overlap = tokenize(`${r.title} ${r.snippet}`).filter((t) => qTerms.has(t)).length;
     let score = r.hits * 3 + (6 - Math.min(r.best, 6)) + overlap;
-    if (TRUSTED.test(h)) score += 3;
+    if (TRUSTED.test(h)) score += 5;
     if (LOW.test(r.url)) score -= 6;
+    if (JUNK.test(h)) score -= 9; // coupon/deals/shopping farms sink below real sources
     return { ...r, score };
   }).sort((a, b) => b.score - a.score);
   // At most 2 pages per site, so one site can't fill the reading list.
@@ -109,7 +115,8 @@ function writerPrompt(today, style = 'answer') {
 - For time-sensitive facts (prices, rates, versions, office holders, scores), say how recent the source is when it states a date, and prefer the most recent passage.
 - If passages disagree, say so briefly and cite both.
 - Never use outside knowledge for facts, never invent sources or numbers.
-- If the passages do not answer the question at all, reply with exactly: ${NO_ANSWER}`;
+- Answer with whatever the passages DO support, even when they cover only part of the question (e.g. one of two regions, or 3 of 5 items) — give that part and note briefly what the sources did not cover. A multi-part question can be answered part by part.
+- Reply with exactly ${NO_ANSWER} (alone, nothing else) ONLY when the passages are unrelated to the question and support no part of an answer.`;
   if (style === 'report') {
     return `You are the Aculyze Research Analyst. Today is ${today}.
 Write a structured research report answering the brief using ONLY the numbered web passages below.
