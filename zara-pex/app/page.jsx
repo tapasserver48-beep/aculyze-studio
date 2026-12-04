@@ -31,6 +31,8 @@ export default function Page() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [hydrated, setHydrated] = useState(false);
+  const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const threadRef = useRef(null);
   const taRef = useRef(null);
   const abortRef = useRef(null);
@@ -45,6 +47,14 @@ export default function Page() {
     setSbOpen(window.innerWidth > 820);
     setHydrated(true);
   }, []);
+
+  // Check the session once. The cookie lasts 90 days, so a returning user is
+  // still signed in — they're never logged out without clicking Log out.
+  useEffect(() => {
+    fetch('/api/auth/me').then((r) => r.json()).then((d) => setUser(d.user || null)).catch(() => {}).finally(() => setAuthChecked(true));
+  }, []);
+
+  async function logout() { try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {} setUser(null); }
 
   // Persist conversations (strip heavy image data; keep it light).
   useEffect(() => {
@@ -99,11 +109,13 @@ export default function Page() {
     try {
       if (m === 'image') {
         const res = await fetch('/api/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: content }), signal: abort.signal });
+        if (res.status === 401) { setUser(null); throw new Error('Your session ended — please sign in again.'); }
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Image generation failed.');
         patchMsg(convoId, aiId, { image: data.image, streaming: false });
       } else {
         const res = await fetch(`/api/${m}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: content, history: prior }), signal: abort.signal });
+        if (res.status === 401) { setUser(null); throw new Error('Your session ended — please sign in again.'); }
         if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Request failed (HTTP ${res.status}).`); }
         await readStream(res.body, convoId, aiId);
         patchMsg(convoId, aiId, { streaming: false });
@@ -139,6 +151,9 @@ export default function Page() {
   function stop() { if (abortRef.current) abortRef.current.abort(); }
   const activeMode = MODES.find((x) => x.id === mode) || MODES[0];
 
+  if (!authChecked) return <div className="auth"><div className="auth-card auth-loading">Loading…</div></div>;
+  if (!user) return <AuthScreen onAuthed={(u) => { setUser(u); setAuthChecked(true); }} />;
+
   return (
     <div className="app" data-sb={sbOpen ? 'open' : 'closed'}>
       <div className="scrim" onClick={() => setSbOpen(false)} />
@@ -156,6 +171,11 @@ export default function Page() {
               <button className="del" title="Delete" onClick={(e) => deleteConvo(c.id, e)}>✕</button>
             </div>
           ))}
+        </div>
+        <div className="sb-user">
+          <div className="sb-user-av">{(user.name || user.email || '?').slice(0, 1).toUpperCase()}</div>
+          <div className="sb-user-info"><span className="nm">{user.name}</span><span className="em">{user.email}</span></div>
+          <button className="logout" title="Log out" onClick={logout}>⎋</button>
         </div>
         <div className="sb-foot">
           <Link href="/privacy">Privacy</Link>
@@ -238,6 +258,52 @@ function Tools({ text }) {
   return (
     <div className="rowtools">
       <button className="toolbtn" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch {} }}>{done ? '✓ Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+function AuthScreen({ onAuthed }) {
+  const [tab, setTab] = useState('signup');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function submit(e) {
+    e.preventDefault();
+    setErr(''); setBusy(true);
+    try {
+      const url = tab === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const body = tab === 'signup' ? { name, email, password } : { email, password };
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+      onAuthed(data.user);
+    } catch (ex) { setErr(ex.message || 'Something went wrong.'); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="auth">
+      <div className="auth-card">
+        <div className="auth-logo"><span className="spark">✦</span><b>Zara Pex</b></div>
+        <h2>{tab === 'signup' ? 'Create your account' : 'Welcome back'}</h2>
+        <p className="sub">{tab === 'signup' ? 'Sign up to start chatting, researching and planning.' : 'Sign in to continue.'}</p>
+        <form onSubmit={submit}>
+          {tab === 'signup' && (<><label htmlFor="nm">Name</label><input id="nm" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Your name" /></>)}
+          <label htmlFor="em">Email</label>
+          <input id="em" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" required />
+          <label htmlFor="pw">Password</label>
+          <input id="pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={tab === 'signup' ? 'new-password' : 'current-password'} placeholder={tab === 'signup' ? 'At least 8 characters' : 'Your password'} required />
+          {err && <div className="err">{err}</div>}
+          <button className="primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : (tab === 'signup' ? 'Create account' : 'Sign in')}</button>
+        </form>
+        <div className="toggle">
+          {tab === 'signup' ? 'Already have an account? ' : 'New here? '}
+          <button type="button" onClick={() => { setTab(tab === 'signup' ? 'login' : 'signup'); setErr(''); }}>{tab === 'signup' ? 'Sign in' : 'Create one'}</button>
+        </div>
+        <div className="foot"><Link href="/privacy">Privacy Policy</Link> · You stay signed in until you log out.</div>
+      </div>
     </div>
   );
 }

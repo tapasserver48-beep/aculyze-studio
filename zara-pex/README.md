@@ -32,8 +32,25 @@ npm run dev        # http://localhost:4100
 | `NVIDIA_IMAGE_MODEL` | no | `black-forest-labs/flux.1-schnell` |
 | `NVIDIA_IMAGE_BASE_URL` | no | `https://ai.api.nvidia.com/v1/genai` |
 | `NVIDIA_IMAGE_TIMEOUT_MS` | no | `45000` |
+| `AUTH_SECRET` | no | generated &amp; stored in `data/secret` |
+| `ZPEX_DATA_DIR` | no | `./data` |
 
-`.env.local` is git-ignored — never commit your key.
+`.env.local` and the `data/` folder (users, signing secret) are git-ignored —
+never commit them. Set a fixed `AUTH_SECRET` in production so sessions survive
+redeploys.
+
+## Accounts, rate limiting &amp; caching
+- **Sign up / sign in** gates the app. Sessions use a signed, httpOnly cookie
+  that lasts **90 days** — you stay signed in across refreshes and restarts, and
+  are only logged out when you click **Log out**. Users are stored in
+  `data/users.json` (passwords are scrypt-hashed).
+- **Rate limiting** is per-user, per-feature (in-memory): chat 30/min, plan &amp;
+  mail 20/min, research 10/min, image 8/min, auth ~10/min. Exceeding it returns
+  `429`.
+- **Caching** (in-memory, 1h TTL) returns identical **research** answers and
+  **image** results instantly instead of recomputing.
+- These are per-instance (single Node process). For multiple instances, back the
+  store with a database and the rate-limiter/cache with Redis.
 
 ## Deploy
 Any Node host. On Render: new Web Service, root `zara-pex`, build `npm install && npm run build`, start `npm start` (serves on `$PORT`/4100), and set `NVIDIA_API_KEY`.

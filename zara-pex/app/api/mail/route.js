@@ -1,5 +1,6 @@
 import { streamChat } from '../../../lib/nvidia';
 import { ndjsonStream } from '../../../lib/stream';
+import { gate } from '../../../lib/guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,8 @@ const SYSTEM = `You are Zara Pex's email writer. Draft or polish an email from t
 - End with a natural sign-off; use [Your name] if the sender isn't given.`;
 
 export async function POST(req) {
+  const g = gate(req, { bucket: 'mail', limit: 20, windowMs: 60000 });
+  if (g.res) return g.res;
   const { message, history = [] } = await req.json().catch(() => ({}));
   if (!message || !String(message).trim()) return Response.json({ error: 'Describe the email to draft.' }, { status: 400 });
   const messages = [{ role: 'system', content: SYSTEM }, ...(Array.isArray(history) ? history.slice(-6) : []), { role: 'user', content: String(message) }];
