@@ -9,10 +9,11 @@ const OVERRIDES = [
   { id: 'chat', label: '💬 Chat' },
   { id: 'research', label: '🔎 Research' },
   { id: 'image', label: '🖼️ Image' },
+  { id: 'pptx', label: '📊 PPT' },
   { id: 'plan', label: '🗂️ Plan' },
   { id: 'mail', label: '✉️ Mail' },
 ];
-const INTENT_LABEL = { chat: 'Chat', research: 'Research', image: 'Image', plan: 'Plan', mail: 'Mail' };
+const INTENT_LABEL = { chat: 'Chat', research: 'Research', image: 'Image', pptx: 'PPT', plan: 'Plan', mail: 'Mail' };
 const SUGGESTS = [
   { t: 'Research the best open-weight image models in 2026', d: 'auto → research' },
   { t: 'Make a 3-day launch plan for a mobile app', d: 'auto → plan' },
@@ -27,6 +28,7 @@ function detectIntent(text) {
   if (/^(draw|sketch|paint|render)\b/.test(t)
     || /\b(generate|create|make|design|draw|give me)\b[^.!?]*\b(image|picture|photo|logo|poster|wallpaper|illustration|icon|artwork|avatar|drawing)\b/.test(t)
     || /\b(image|picture|photo|illustration|drawing) of\b/.test(t)) return 'image';
+  if (/\b(ppt|pptx|power\s?point|slide deck|slides|presentation|deck)\b/.test(t) || /\bmake (me )?(a |an )?(slide|deck|presentation)/.test(t)) return 'pptx';
   if (/\b(e-?mail|mail)\b/.test(t) && /\b(draft|write|compose|reply|send|follow[- ]?up|outreach)\b/.test(t)) return 'mail';
   if (/^(plan|roadmap)\b/.test(t) || /\b(step[- ]by[- ]step|action plan|project plan|make a plan|create a plan|plan (a|an|my|the|for))\b/.test(t)) return 'plan';
   if (/^(search|research|find out|look up|google)\b/.test(t)
@@ -61,6 +63,21 @@ function resizeImage(file, max = 1024) {
   });
 }
 const fileToB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function postDownload(body, fallbackName) {
+  const res = await fetch('/api/doc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Export failed.'); }
+  const blob = await res.blob();
+  const cd = res.headers.get('content-disposition') || '';
+  const m = cd.match(/filename="([^"]+)"/);
+  downloadBlob(blob, m ? m[1] : fallbackName);
+}
 
 export default function Page() {
   const [convos, setConvos] = useState([]);
@@ -196,7 +213,14 @@ export default function Page() {
         } catch { /* skip unreadable file */ }
       }
 
-      if (intent === 'image') {
+      if (intent === 'pptx') {
+        appendField(cid, aiId, 'trail', 'Designing your slides…');
+        const res = await fetch('/api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: augmented }), signal: abort.signal });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not build the deck.');
+        patchMsg(cid, aiId, { deck: data.spec, outline: data.outline || [], streaming: false });
+        addTokens(estTokens(augmented) + 400);
+      } else if (intent === 'image') {
         const startedAt = Date.now();
         patchMsg(cid, aiId, { imgStart: startedAt });
         const tick = setInterval(() => patchMsg(cid, aiId, { imgElapsed: Math.round((Date.now() - startedAt) / 1000) }), 1000);
@@ -213,9 +237,8 @@ export default function Page() {
         if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Request failed (HTTP ${res.status}).`); }
         await readStream(res.body, cid, aiId, acc);
         patchMsg(cid, aiId, { streaming: false });
+        addTokens(estTokens(augmented) + estTokens(acc.reason) + estTokens(acc.answer) + 2);
       }
-      // Images don't consume the text token budget.
-      if (intent !== 'image') addTokens(estTokens(augmented) + estTokens(acc.reason) + estTokens(acc.answer) + 2);
     } catch (ex) {
       if (ex.name === 'AbortError') patchMsg(cid, aiId, { streaming: false, imgStart: null });
       else { patchMsg(cid, aiId, { streaming: false, imgStart: null }); setError(ex.message || 'Something went wrong.'); }
@@ -392,14 +415,16 @@ function Turn({ msg, onRegenerate, busy }) {
             {msg.trail && msg.trail.length > 0 && <div className="trail">{msg.trail.map((t, i) => <span key={i} className={i === msg.trail.length - 1 && !msg.streaming ? 'done' : ''}>{t}</span>)}</div>}
             {msg.imgStart && !msg.image && <ImageProgress elapsed={msg.imgElapsed || 0} />}
             {msg.image && <div className="imgcard"><img src={msg.image} alt={msg.content || 'Generated image'} /><a className="dl" href={msg.image} download="zara-pex-image.png" target="_blank" rel="noopener noreferrer">Open / download</a></div>}
+            {msg.deck && <DeckCard spec={msg.deck} outline={msg.outline} />}
             {msg.content && <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }} />}
-            {msg.streaming && !msg.content && !msg.image && !msg.reason && !msg.imgStart && <span className="cursor" />}
+            {msg.streaming && !msg.content && !msg.image && !msg.reason && !msg.imgStart && !msg.deck && <span className="cursor" />}
             {msg.sources && msg.sources.length > 0 && (
               <div className="sources"><strong>Sources</strong><ol>{msg.sources.map((s) => <li key={s.n}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title || s.site || s.url}</a></li>)}</ol></div>
             )}
-            {!msg.streaming && (msg.content || msg.image) && (
+            {!msg.streaming && (msg.content || msg.image || msg.deck) && (
               <div className="rowtools">
                 {msg.content && <Copy text={msg.content} />}
+                {msg.content && <ExportBtns text={msg.content} />}
                 <button className="toolbtn" disabled={busy} onClick={() => onRegenerate(msg)}>↻ Regenerate</button>
               </div>
             )}
@@ -420,6 +445,30 @@ function ImageProgress({ elapsed }) {
       <div className="imgprog-bar"><i style={{ width: `${pct}%` }} /></div>
     </div>
   );
+}
+
+function DeckCard({ spec, outline }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const slides = (outline && outline.length ? outline : (spec.slides || []).map((s) => ({ layout: s.layout, title: s.title })));
+  return (
+    <div className="deckcard">
+      <div className="deckcard-head">📊 <b>{spec.title}</b> · {slides.length} slides</div>
+      <ol className="deckcard-list">{slides.map((s, i) => <li key={i}><span className="dl-badge">{s.layout}</span><span className="dl-title">{s.title || '—'}</span></li>)}</ol>
+      {err && <div className="err">{err}</div>}
+      <button className="deckcard-dl" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { await postDownload({ format: 'pptx', spec }, 'deck.pptx'); } catch (e) { setErr(e.message || 'Could not export.'); } finally { setBusy(false); } }}>{busy ? 'Preparing…' : '⬇ Download .pptx'}</button>
+    </div>
+  );
+}
+
+function ExportBtns({ text }) {
+  const [b, setB] = useState('');
+  const title = (text.match(/^#\s+(.+)$/m) || [])[1] || text.replace(/[#*`>-]/g, '').trim().split('\n')[0].slice(0, 50) || 'Zara Pex';
+  const run = async (fmt) => { setB(fmt); try { await postDownload({ format: fmt, markdown: text, title }, `zara-pex.${fmt}`); } catch { /* shown via alert-free */ } finally { setB(''); } };
+  return (<>
+    <button className="toolbtn" disabled={!!b} onClick={() => run('pdf')}>{b === 'pdf' ? '…' : '⬇ PDF'}</button>
+    <button className="toolbtn" disabled={!!b} onClick={() => run('docx')}>{b === 'docx' ? '…' : '⬇ DOCX'}</button>
+  </>);
 }
 
 function ThinkBlock({ text, streaming }) {

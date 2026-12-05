@@ -1,12 +1,20 @@
 # Zara Pex Chat
 
-A standalone, mobile-first, ChatGPT-style app with five modes:
+A standalone, mobile-first, ChatGPT-style app. Just type — it **auto-detects**
+what you want (a "＋" menu can force a mode). Attach files/images, paste from the
+clipboard, or use the 🎤 mic.
 
-- 💬 **Chat** — streaming AI chat
+- 💬 **Chat** — streaming AI chat with visible step-by-step reasoning; **sees
+  attached images** (vision) and **reads attached PDF/DOCX/TXT/CSV**
 - 🔎 **Research** — web research with cited sources (DuckDuckGo-first, spam/adult blocklist, authority-aware ranking)
 - 🗂️ **Plan** — turns a goal into a structured step-by-step checklist
 - ✉️ **Mail** — drafts/polishes an email (**draft only — nothing is sent**)
-- 🖼️ **Image** — image generation via NVIDIA
+- 🖼️ **Image** — image generation via NVIDIA (live progress; no daily-token cost)
+- 📊 **PPT** — "make a deck about X" → outline + download **.pptx**
+- 📄 **Export** — turn any answer into **PDF** or **DOCX** (one click)
+
+Documents are generated server-side with pure-JS libraries (pdf-lib, docx,
+pptxgenjs) and streamed to your device — nothing is stored.
 
 It is **completely independent** of the `aculyze-studio` app in the parent folder — its own Next.js project, its own dependencies, its own deploy.
 
