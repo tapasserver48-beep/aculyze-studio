@@ -10,9 +10,14 @@ const SYSTEM = 'You are Zara Pex, a helpful, concise assistant. Use Markdown. Be
 export async function POST(req) {
   const g = gate(req, { bucket: 'chat', limit: 30, windowMs: 60000 });
   if (g.res) return g.res;
-  const { message, history = [] } = await req.json().catch(() => ({}));
-  if (!message || !String(message).trim()) return Response.json({ error: 'A message is required.' }, { status: 400 });
-  const messages = [{ role: 'system', content: SYSTEM }, ...(Array.isArray(history) ? history.slice(-8) : []), { role: 'user', content: String(message) }];
+  const { message, history = [], images = [] } = await req.json().catch(() => ({}));
+  const hasImages = Array.isArray(images) && images.length > 0;
+  if ((!message || !String(message).trim()) && !hasImages) return Response.json({ error: 'A message is required.' }, { status: 400 });
+  // When images are attached, send multimodal content to the vision model.
+  const userContent = hasImages
+    ? [{ type: 'text', text: String(message || 'Describe / use the attached image(s).') }, ...images.slice(0, 4).map((url) => ({ type: 'image_url', image_url: { url } }))]
+    : String(message);
+  const messages = [{ role: 'system', content: SYSTEM }, ...(Array.isArray(history) ? history.slice(-8) : []), { role: 'user', content: userContent }];
   return ndjsonStream(async (send) => {
     // thinking: true streams the model's real reasoning as `reason` events,
     // which the client shows in a collapsible "Thinking" block.

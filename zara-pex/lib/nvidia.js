@@ -13,18 +13,26 @@ function apiKey() {
   return k;
 }
 
+// Length of a message's TEXT only (ignores attached image bytes, which must not
+// be counted against — or trimmed by — the text budget).
+function msgLen(m) {
+  if (typeof m.content === 'string') return m.content.length;
+  if (Array.isArray(m.content)) return m.content.reduce((n, p) => n + (p && p.type === 'text' ? (p.text || '').length : 0), 0);
+  return 0;
+}
+
 // Context-window management: keep the system message(s) plus the most recent
 // turns within a character budget (~6k tokens) so long chats never overflow the
-// model's context.
+// model's context. The most recent turn is always kept (it may carry an image).
 function trimMessages(messages, maxChars = 24000) {
   if (!Array.isArray(messages)) return messages;
   const sys = messages.filter((m) => m.role === 'system');
   const rest = messages.filter((m) => m.role !== 'system');
-  let total = sys.reduce((n, m) => n + ((m.content || '').length), 0);
+  let total = sys.reduce((n, m) => n + msgLen(m), 0);
   const kept = [];
   for (let i = rest.length - 1; i >= 0; i--) {
-    const len = (rest[i].content || '').length;
-    if (total + len > maxChars && kept.length) break;
+    const len = msgLen(rest[i]);
+    if (i !== rest.length - 1 && total + len > maxChars && kept.length) break;
     total += len; kept.unshift(rest[i]);
   }
   return [...sys, ...kept];
