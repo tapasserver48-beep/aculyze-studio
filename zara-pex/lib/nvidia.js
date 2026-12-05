@@ -4,7 +4,10 @@
 const BASE = (process.env.NVIDIA_API_BASE_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
 const MODEL = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 const IMAGE_BASE = (process.env.NVIDIA_IMAGE_BASE_URL || 'https://ai.api.nvidia.com/v1/genai').replace(/\/$/, '');
-const IMAGE_MODEL = process.env.NVIDIA_IMAGE_MODEL || 'black-forest-labs/flux.1-schnell';
+// Tried in order; first that returns an image wins. flux.2-klein-4b is fast
+// (~8s) and reliable; flux.1-schnell is a fallback.
+const IMAGE_MODELS = (process.env.NVIDIA_IMAGE_MODELS || 'black-forest-labs/flux.2-klein-4b,black-forest-labs/flux.1-schnell')
+  .split(',').map((s) => s.trim()).filter(Boolean);
 const STATUS_BASE = 'https://api.nvcf.nvidia.com/v2/nvcf/pexec/status';
 
 function apiKey() {
@@ -105,16 +108,12 @@ export async function streamChat(opts) {
   return full;
 }
 
-/** Build the request body for the active image model family. */
-function imageBody(prompt, { width, height }) {
+/** Build the request body for a given image model family. */
+function imageBody(model, prompt, { width, height }) {
   const text = String(prompt || '').slice(0, 1500);
-  if (/flux/i.test(IMAGE_MODEL)) {
-    const schnell = /schnell/i.test(IMAGE_MODEL);
-    const body = { prompt: text, width, height, steps: schnell ? 4 : 30, cfg_scale: schnell ? 0 : 3.5 };
-    if (!schnell) body.mode = 'base';
-    return body;
-  }
-  // Stability-style
+  if (/flux\.2/i.test(model)) return { prompt: text, width, height }; // flux.2: cfg_scale must be <=1; its defaults are good
+  if (/schnell/i.test(model)) return { prompt: text, width, height, steps: 4, cfg_scale: 0 };
+  if (/flux/i.test(model)) return { prompt: text, width, height, steps: 30, cfg_scale: 3.5, mode: 'base' };
   return { text_prompts: [{ text, weight: 1 }], cfg_scale: 5, width, height, steps: 30, samples: 1 };
 }
 
@@ -140,33 +139,41 @@ async function pollImage(reqId, headers, signal, deadline) {
   throw new Error('Image generation timed out.');
 }
 
-/** Generate an image → a data: URL (PNG). Handles sync + async (202). Fails
- * fast so the UI never hangs when NVIDIA's image endpoint is unresponsive. */
+/** Generate an image → a data: URL (PNG). Tries each model in IMAGE_MODELS and
+ * returns the first that succeeds, within a shared deadline (fits Vercel's
+ * serverless cap). Handles sync + async (202). */
 export async function generateImage({ prompt, width = 1024, height = 1024, signal }) {
   const headers = { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json', Accept: 'application/json' };
-  const timeoutMs = Number(process.env.NVIDIA_IMAGE_TIMEOUT_MS || 90000);
-  const deadline = Date.now() + timeoutMs;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeoutMs);
-  if (signal) signal.addEventListener('abort', () => ctl.abort(), { once: true });
-  try {
-    const res = await fetch(`${IMAGE_BASE}/${IMAGE_MODEL}`, { method: 'POST', headers, body: JSON.stringify(imageBody(prompt, { width, height })), signal: ctl.signal });
-    if (res.status === 202) {
-      const reqId = res.headers.get('nvcf-reqid') || res.headers.get('NVCF-REQID');
-      if (reqId) return await pollImage(reqId, headers, ctl.signal, deadline);
+  const deadline = Date.now() + Number(process.env.NVIDIA_IMAGE_TIMEOUT_MS || 55000);
+  let lastErr = 'no models available';
+  for (const model of IMAGE_MODELS) {
+    const remaining = deadline - Date.now();
+    if (remaining < 4000) break;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), remaining);
+    const onAbort = () => ctl.abort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      const res = await fetch(`${IMAGE_BASE}/${model}`, { method: 'POST', headers, body: JSON.stringify(imageBody(model, prompt, { width, height })), signal: ctl.signal });
+      if (res.status === 202) {
+        const reqId = res.headers.get('nvcf-reqid') || res.headers.get('NVCF-REQID');
+        if (reqId) { const img = await pollImage(reqId, headers, ctl.signal, deadline); if (img) return img; }
+      } else if (res.ok) {
+        const img = imageFromData(await res.json());
+        if (img) return img;
+        lastErr = `${model}: returned no image`;
+      } else {
+        lastErr = `${model}: HTTP ${res.status} ${(await res.text().catch(() => '')).slice(0, 100)}`;
+      }
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+      lastErr = e && e.name === 'AbortError' ? `${model}: timed out` : `${model}: ${e.message}`;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
     }
-    if (res.ok) {
-      const img = imageFromData(await res.json());
-      if (img) return img;
-      throw new Error('the model returned no image');
-    }
-    throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 140)}`);
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw new Error(`NVIDIA's image service did not respond in ${Math.round(timeoutMs / 1000)}s (${IMAGE_MODEL}). It may be unavailable for this key — try again, or switch the image provider.`);
-    throw new Error(`Image generation failed (${String((e && e.message) || e).slice(0, 160)}).`);
-  } finally {
-    clearTimeout(timer);
   }
+  throw new Error(`Image generation failed (${lastErr}).`);
 }
 
-export { MODEL, IMAGE_MODEL };
+export { MODEL, IMAGE_MODELS };

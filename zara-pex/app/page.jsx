@@ -79,6 +79,14 @@ async function postDownload(body, fallbackName) {
   downloadBlob(blob, m ? m[1] : fallbackName);
 }
 
+/* ---------- flat line icons (Lucide-style) ---------- */
+const svgProps = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+const IcPlus = () => (<svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>);
+const IcClip = () => (<svg {...svgProps}><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>);
+const IcMic = () => (<svg {...svgProps}><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="22.5" /><line x1="8" y1="22.5" x2="16" y2="22.5" /></svg>);
+const IcSend = () => (<svg {...svgProps}><path d="M12 19V5M5 12l7-7 7 7" /></svg>);
+const IcStop = () => (<svg {...svgProps} fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>);
+
 export default function Page() {
   const [convos, setConvos] = useState([]);
   const [currentId, setCurrentId] = useState('');
@@ -358,7 +366,7 @@ export default function Page() {
             )}
             <div className="inputwrap" onPaste={onPaste}>
               <div className="plus-wrap">
-                <button className="tool" title="Mode" onClick={() => setShowPlus((v) => !v)}>＋</button>
+                <button className="tool" title="Mode" aria-label="Mode" onClick={() => setShowPlus((v) => !v)}><IcPlus /></button>
                 {showPlus && (
                   <div className="plusmenu" onMouseLeave={() => setShowPlus(false)}>
                     {OVERRIDES.map((o) => (
@@ -367,14 +375,14 @@ export default function Page() {
                   </div>
                 )}
               </div>
-              <button className="tool" title="Attach file or image" onClick={() => fileRef.current?.click()}>📎</button>
-              {micSupported && <button className={`tool${recording ? ' rec' : ''}`} title="Voice input" onClick={toggleMic}>🎤</button>}
+              <button className="tool" title="Attach file or image" aria-label="Attach" onClick={() => fileRef.current?.click()}><IcClip /></button>
+              {micSupported && <button className={`tool${recording ? ' rec' : ''}`} title="Voice input" aria-label="Voice input" onClick={toggleMic}><IcMic /></button>}
               <input ref={fileRef} type="file" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.docx" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
               <textarea ref={taRef} value={input} rows={1} placeholder={override === 'auto' ? 'Ask anything, or attach a file…' : `${INTENT_LABEL[override] || 'Chat'} mode — type here…`}
                 onChange={(e) => { setInput(e.target.value); autoGrow(); }}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
-              {busy ? <button className="send" onClick={stop} title="Stop">■</button>
-                : <button className="send" onClick={() => send()} disabled={!input.trim() && attachments.length === 0} title="Send">↑</button>}
+              {busy ? <button className="send" onClick={stop} title="Stop" aria-label="Stop"><IcStop /></button>
+                : <button className="send" onClick={() => send()} disabled={!input.trim() && attachments.length === 0} title="Send" aria-label="Send"><IcSend /></button>}
             </div>
             <p className="hint">
               {override !== 'auto' ? <span className="ov">Forced: {INTENT_LABEL[override] || 'Chat'} · </span> : null}
