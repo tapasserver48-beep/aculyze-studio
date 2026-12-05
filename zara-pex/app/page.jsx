@@ -86,6 +86,13 @@ const IcClip = () => (<svg {...svgProps}><path d="M21.44 11.05l-9.19 9.19a6 6 0 
 const IcMic = () => (<svg {...svgProps}><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="22.5" /><line x1="8" y1="22.5" x2="16" y2="22.5" /></svg>);
 const IcSend = () => (<svg {...svgProps}><path d="M12 19V5M5 12l7-7 7 7" /></svg>);
 const IcStop = () => (<svg {...svgProps} fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>);
+const IcCopy = () => (<svg {...svgProps}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>);
+const IcCheck = () => (<svg {...svgProps}><path d="M20 6 9 17l-5-5" /></svg>);
+const IcSpeak = () => (<svg {...svgProps}><path d="M11 5 6 9H2v6h4l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M18.5 6a9 9 0 0 1 0 12" /></svg>);
+const IcUp = () => (<svg {...svgProps}><path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /></svg>);
+const IcDown = () => (<svg {...svgProps}><path d="M17 14V2" /><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" /></svg>);
+const IcRefresh = () => (<svg {...svgProps}><path d="M21 2v6h-6" /><path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M3 22v-6h6" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /></svg>);
+const IcFile = () => (<svg {...svgProps}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M12 11v6" /><path d="M9 14l3 3 3-3" /></svg>);
 
 export default function Page() {
   const [convos, setConvos] = useState([]);
@@ -297,6 +304,7 @@ export default function Page() {
     runGeneration(currentId, msg.id, userMsg.content, intent, prior, []);
   }
 
+  function vote(msg, dir) { patchMsg(currentId, msg.id, { vote: msg.vote === dir ? null : dir }); }
   function stop() { if (abortRef.current) abortRef.current.abort(); }
 
   return (
@@ -348,7 +356,7 @@ export default function Page() {
                 </div>
               </div>
             </div>
-          ) : messages.map((msg) => <Turn key={msg.id} msg={msg} onRegenerate={regenerate} busy={busy} />)}
+          ) : messages.map((msg) => <Turn key={msg.id} msg={msg} onRegenerate={regenerate} onVote={vote} busy={busy} />)}
         </div>
 
         <div className="composer">
@@ -397,7 +405,7 @@ export default function Page() {
   );
 }
 
-function Turn({ msg, onRegenerate, busy }) {
+function Turn({ msg, onRegenerate, onVote, busy }) {
   if (msg.role === 'user') {
     return (
       <div className="turn user">
@@ -407,7 +415,7 @@ function Turn({ msg, onRegenerate, busy }) {
               <div className="ubub-atts">{msg.atts.map((a, i) => a.kind === 'image' && a.dataUrl ? <img key={i} src={a.dataUrl} alt={a.name} /> : <span key={i} className="att-doc">📄 {a.name}</span>)}</div>
             )}
             {msg.content && <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }} />}
-            <Copy text={msg.content} className="ucopy" />
+            {msg.content && <div className="ucopy"><CopyIcon text={msg.content} /></div>}
           </div>
         </div>
       </div>
@@ -430,10 +438,15 @@ function Turn({ msg, onRegenerate, busy }) {
               <div className="sources"><strong>Sources</strong><ol>{msg.sources.map((s) => <li key={s.n}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title || s.site || s.url}</a></li>)}</ol></div>
             )}
             {!msg.streaming && (msg.content || msg.image || msg.deck) && (
-              <div className="rowtools">
-                {msg.content && <Copy text={msg.content} />}
-                {msg.content && <ExportBtns text={msg.content} />}
-                <button className="toolbtn" disabled={busy} onClick={() => onRegenerate(msg)}>↻ Regenerate</button>
+              <div className="actbar">
+                {msg.content && <CopyIcon text={msg.content} />}
+                {msg.content && <ReadAloud text={msg.content} />}
+                <button className={`actbtn${msg.vote === 'up' ? ' on' : ''}`} title="Good response" aria-label="Good response" onClick={() => onVote(msg, 'up')}><IcUp /></button>
+                <button className={`actbtn${msg.vote === 'down' ? ' on' : ''}`} title="Bad response" aria-label="Bad response" onClick={() => onVote(msg, 'down')}><IcDown /></button>
+                <button className="actbtn" title="Regenerate" aria-label="Regenerate" disabled={busy} onClick={() => onRegenerate(msg)}><IcRefresh /></button>
+                {msg.content && <span className="actsep" />}
+                {msg.content && <ActExport text={msg.content} fmt="pdf" label="PDF" />}
+                {msg.content && <ActExport text={msg.content} fmt="docx" label="DOCX" />}
               </div>
             )}
           </div>
@@ -469,14 +482,15 @@ function DeckCard({ spec, outline }) {
   );
 }
 
-function ExportBtns({ text }) {
-  const [b, setB] = useState('');
-  const title = (text.match(/^#\s+(.+)$/m) || [])[1] || text.replace(/[#*`>-]/g, '').trim().split('\n')[0].slice(0, 50) || 'Zara Pex';
-  const run = async (fmt) => { setB(fmt); try { await postDownload({ format: fmt, markdown: text, title }, `zara-pex.${fmt}`); } catch { /* shown via alert-free */ } finally { setB(''); } };
-  return (<>
-    <button className="toolbtn" disabled={!!b} onClick={() => run('pdf')}>{b === 'pdf' ? '…' : '⬇ PDF'}</button>
-    <button className="toolbtn" disabled={!!b} onClick={() => run('docx')}>{b === 'docx' ? '…' : '⬇ DOCX'}</button>
-  </>);
+function ActExport({ text, fmt, label }) {
+  const [b, setB] = useState(false);
+  const title = (text.match(/^#\s+(.+)$/m) || [])[1] || String(text).replace(/[#*`>-]/g, '').trim().split('\n')[0].slice(0, 50) || 'Zara Pex';
+  return (
+    <button className="actbtn labeled" disabled={b} title={`Download ${label}`} aria-label={`Download ${label}`}
+      onClick={async () => { setB(true); try { await postDownload({ format: fmt, markdown: text, title }, `zara-pex.${fmt}`); } catch {} finally { setB(false); } }}>
+      <IcFile /><span className="actlabel">{b ? '…' : label}</span>
+    </button>
+  );
 }
 
 function ThinkBlock({ text, streaming }) {
@@ -490,11 +504,31 @@ function ThinkBlock({ text, streaming }) {
   );
 }
 
-function Copy({ text, className = '' }) {
+function CopyIcon({ text }) {
   const [done, setDone] = useState(false);
   return (
-    <button className={`toolbtn ${className}`} title="Copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400); } catch {} }}>{done ? '✓ Copied' : 'Copy'}</button>
+    <button className={`actbtn${done ? ' on' : ''}`} title={done ? 'Copied' : 'Copy'} aria-label="Copy"
+      onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400); } catch {} }}>
+      {done ? <IcCheck /> : <IcCopy />}
+    </button>
   );
+}
+
+function ReadAloud({ text }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => () => { try { window.speechSynthesis.cancel(); } catch {} }, []);
+  const toggle = () => {
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth) return;
+      if (on) { synth.cancel(); setOn(false); return; }
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(String(text).replace(/[#*`>_~[\]()]/g, '').slice(0, 4000));
+      u.onend = () => setOn(false); u.onerror = () => setOn(false);
+      synth.speak(u); setOn(true);
+    } catch { setOn(false); }
+  };
+  return <button className={`actbtn${on ? ' on' : ''}`} title={on ? 'Stop' : 'Read aloud'} aria-label="Read aloud" onClick={toggle}><IcSpeak /></button>;
 }
 
 function ProfileModal({ profile, onSave, onClose, used, limit, onClearAll }) {

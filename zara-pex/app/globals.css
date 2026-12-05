@@ -289,3 +289,16 @@ a { color: var(--accent); }
 /* flat icons in the composer */
 .tool svg, .send svg { width: 20px; height: 20px; display: block; }
 .tool { font-size: 0; }
+
+/* ---------- Answer action bar (flat icons) ---------- */
+.actbar { display: flex; align-items: center; gap: 1px; margin-top: 10px; flex-wrap: wrap; }
+.actbtn { height: 30px; min-width: 30px; padding: 0 6px; border: 0; background: transparent; border-radius: 8px; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.actbtn:hover { background: var(--sidebar-hover); color: var(--text); }
+.actbtn.on { color: var(--accent); }
+.actbtn:disabled { opacity: .5; cursor: default; }
+.actbtn svg { width: 17px; height: 17px; }
+.actbtn.labeled { padding: 0 9px; }
+.actlabel { font-size: 11.5px; font-weight: 600; }
+.actsep { width: 1px; height: 18px; background: var(--border); margin: 0 5px; }
+.ucopy { margin-top: 4px; opacity: .55; }
+.ubub:hover .ucopy { opacity: 1; }
