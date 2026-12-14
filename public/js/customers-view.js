@@ -12,6 +12,8 @@
 import {
   customerInboxList, customerInboxMessages, customerInboxSend, customerInboxUpdate,
   customerInboxRead, customerInboxAssignees, customerInboxUnread, customerInboxDraft,
+  customerInboxCrm, customerInboxAddContact, customerContactUpdate, customerContactsSearch, customerContactMerge,
+  customerContactAddTag, customerContactRemoveTag, customerTagDelete, customerQuickReplySave, customerQuickReplyDelete,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
@@ -33,6 +35,13 @@ function displayName(c) {
 
 function textHtml(s) {
   return esc(s).replace(/\n/g, '<br>');
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+function tagChip(t, removable = false) {
+  const color = HEX.test(t.color || '') ? t.color : '#64748b';
+  return `<span class="cinbox-ctag" style="--tag:${color}">${esc(t.name)}${removable
+    ? `<button type="button" class="cinbox-ctag-x" data-side-act="tag-remove" data-tag="${esc(t.id)}" aria-label="Remove tag ${esc(t.name)}">×</button>` : ''}</span>`;
 }
 
 /** One line on what the AI is doing in this chat. */
@@ -76,6 +85,20 @@ export function initCustomersView({ toast }) {
     drafting: false,
     draftSources: [],
     mobileThread: false,
+    // stage C
+    tagFilter: '',
+    tags: [],
+    crm: null, // contact panel data for the open chat
+    sideOpen: false, // narrow layouts: contact panel as an overlay
+    contactForm: false, // add/edit contact form open
+    contactError: '',
+    duplicateId: null,
+    tagFormOpen: false,
+    mergeOpen: false,
+    mergeResults: [],
+    qrManageOpen: false,
+    qrEditId: null,
+    qr: { open: false, items: [], index: 0 },
     listTimer: null,
     threadTimer: null,
     badgeTimer: null,
@@ -87,8 +110,10 @@ export function initCustomersView({ toast }) {
       <div class="cinbox-filters" role="tablist" aria-label="Filter customer chats"></div>
       <div class="cinbox-search">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
-        <input type="search" placeholder="Search name, email, message" aria-label="Search customer chats" autocomplete="off">
+        <input type="search" placeholder="Search name, email, message, tag" aria-label="Search customer chats" autocomplete="off">
       </div>
+      <label class="cinbox-select cinbox-tagfilter" hidden><span class="sr-only">Filter by tag</span>
+        <select aria-label="Filter by tag"></select></label>
     </div>
     <div class="cinbox-body">
       <div class="cinbox-list" aria-label="Customer conversations"></div>
@@ -101,6 +126,8 @@ export function initCustomersView({ toast }) {
   const threadEl = $('.cinbox-thread');
   const sideEl = $('.cinbox-side');
   const searchEl = $('.cinbox-search input');
+  const tagFilterWrap = $('.cinbox-tagfilter');
+  const tagFilterEl = $('.cinbox-tagfilter select');
 
   /* ---------- list ---------- */
   function renderFilters() {
@@ -114,7 +141,7 @@ export function initCustomersView({ toast }) {
 
   function renderList() {
     if (!state.list.length) {
-      const empty = state.q
+      const empty = state.q || state.tagFilter
         ? 'No chats match your search.'
         : state.filter === 'all'
           ? 'No customer chats yet. When visitors use your website chat widget, their conversations appear here.'
@@ -138,13 +165,25 @@ export function initCustomersView({ toast }) {
           </span>
           <span class="cinbox-item-preview">${esc(c.preview || 'No messages yet')}</span>
           <span class="cinbox-item-meta">
-            <span class="cinbox-item-bot">${esc(c.chatbotName)}${c.assignedName ? ` · ${esc(c.assignedName)}` : ''}</span>
+            <span class="cinbox-item-bot">${esc(c.contact && c.contact.company ? `${c.contact.company} · ` : '')}${esc(c.chatbotName)}${c.assignedName ? ` · ${esc(c.assignedName)}` : ''}</span>
             ${chips.join('')}
+            ${((c.contact && c.contact.tags) || []).slice(0, 2).map((t) => tagChip(t)).join('')}
             ${c.unread ? `<span class="cinbox-unread" aria-label="${c.unread} unread">${c.unread}</span>` : ''}
           </span>
         </span>
       </button>`;
     }).join('');
+  }
+
+  function renderTagFilter() {
+    const seen = new Set();
+    const tags = state.tags.filter((t) => !seen.has(t.id) && seen.add(t.id));
+    tagFilterWrap.hidden = !tags.length && !state.tagFilter;
+    const sig = JSON.stringify([state.tagFilter, tags.map((t) => [t.id, t.name])]);
+    if (tagFilterEl.dataset.sig === sig) return; // don't disturb an open dropdown
+    tagFilterEl.dataset.sig = sig;
+    tagFilterEl.innerHTML = '<option value="">All tags</option>' + tags.map((t) =>
+      `<option value="${esc(t.id)}"${t.id === state.tagFilter ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
   }
 
   function setBadge(n) {
@@ -157,8 +196,10 @@ export function initCustomersView({ toast }) {
     if (!state.allowed || state.loadingList) return;
     state.loadingList = true;
     try {
-      const d = await customerInboxList({ filter: state.filter, q: state.q });
+      const d = await customerInboxList({ filter: state.filter, q: state.q, tag: state.tagFilter });
       state.list = d.conversations || [];
+      state.tags = d.tags || [];
+      renderTagFilter();
       state.counts = d.counts || {};
       state.me = d.me;
       setBadge(d.unread || 0);
@@ -219,7 +260,11 @@ export function initCustomersView({ toast }) {
         <p>Pick a conversation to read and reply.</p></div>`;
       return;
     }
-    const draft = keepComposer ? (threadEl.querySelector('.cinbox-input') || {}).value || '' : '';
+    const oldInput = threadEl.querySelector('.cinbox-input');
+    const draft = keepComposer && oldInput ? oldInput.value : '';
+    // A poll re-render must not steal the cursor from someone typing.
+    const hadFocus = keepComposer && oldInput && document.activeElement === oldInput;
+    const caret = hadFocus ? [oldInput.selectionStart, oldInput.selectionEnd] : null;
     const name = displayName(c);
     threadEl.innerHTML = `
       <header class="cinbox-thread-head">
@@ -232,6 +277,7 @@ export function initCustomersView({ toast }) {
           <p>${esc([c.contact && (c.contact.email || c.contact.phone), c.chatbotName, 'Website chat'].filter(Boolean).join(' · '))}</p>
         </div>
         <div class="cinbox-thread-actions">
+          <button type="button" class="cinbox-side-btn" data-act="side" aria-expanded="${state.sideOpen}">Contact</button>
           <label class="cinbox-select"><span class="sr-only">Status</span>
             <select data-act="status" aria-label="Status">
               ${Object.entries(STATUS_LABEL).map(([v, l]) => `<option value="${v}"${v === c.status ? ' selected' : ''}>${l}</option>`).join('')}
@@ -253,8 +299,10 @@ export function initCustomersView({ toast }) {
         </div>
         ${state.mode === 'reply' ? `<div class="cinbox-draft-row">
           <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''}>${state.drafting ? 'Drafting…' : '✨ Draft reply'}</button>
+          <button type="button" class="cinbox-draft" data-act="qr" title="Quick replies (type / in the box)">⚡ Quick replies</button>
           ${state.draftSources.length ? `<span class="cinbox-draft-src">Based on: ${state.draftSources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || x.url)}</a>`).join(', ')}</span>` : ''}
         </div>` : ''}
+        <div class="cinbox-qr" role="listbox" aria-label="Quick replies" hidden></div>
         <div class="cinbox-compose-row">
           <textarea class="cinbox-input" rows="2" maxlength="2000" aria-label="${state.mode === 'note' ? 'Internal note' : 'Reply to the customer'}"
             placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : 'Reply to the customer…  (Enter to send, Shift+Enter for a new line)'}">${esc(draft)}</textarea>
@@ -263,20 +311,108 @@ export function initCustomersView({ toast }) {
       </form>`;
     const box = threadEl.querySelector('.cinbox-messages');
     box.scrollTop = box.scrollHeight;
+    if (hadFocus) {
+      const input = threadEl.querySelector('.cinbox-input');
+      input.focus();
+      try { input.setSelectionRange(caret[0], caret[1]); } catch { /* ignore */ }
+    }
+    root.classList.toggle('show-side', !!state.sideOpen);
   }
 
   function renderSide() {
     const c = state.conversation;
     if (!c) { sideEl.innerHTML = ''; return; }
     const row = (label, value) => value ? `<div class="cinbox-field"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>` : '';
-    const contact = c.contact || {};
+    const crm = state.crm && state.crm.convId === c.id ? state.crm : null;
+    const ws = crm && crm.workspace;
+    const manage = !!(ws && ws.canManage);
+    const ct = crm && crm.contact;
+    const close = '<button type="button" class="cinbox-side-close" data-side-act="close" aria-label="Close contact panel">×</button>';
+
+    let contactHtml;
+    if (!crm) {
+      contactHtml = '<p class="cinbox-muted">Loading contact…</p>';
+    } else if (!ws) {
+      contactHtml = '<p class="cinbox-muted">This chatbot isn\'t in a workspace, so contacts aren\'t available.</p>';
+    } else if (state.contactForm) {
+      const v = ct || {};
+      contactHtml = `
+        <form class="cinbox-cform" data-side-form="contact">
+          <label>Name<input name="name" maxlength="120" value="${esc(v.name || '')}" autocomplete="off"></label>
+          <label>Email<input name="email" type="email" maxlength="200" value="${esc(v.email || '')}" autocomplete="off"></label>
+          <label>Phone<input name="phone" maxlength="40" value="${esc(v.phone || '')}" autocomplete="off"></label>
+          <label>Company<input name="company" maxlength="120" value="${esc(v.company || '')}" autocomplete="off"></label>
+          ${ct ? `<label>Notes<textarea name="notes" rows="3" maxlength="2000">${esc(v.notes || '')}</textarea></label>` : ''}
+          ${state.contactError ? `<p class="cinbox-error" role="alert">${esc(state.contactError)}${state.duplicateId && manage
+            ? ` <button type="button" class="cinbox-link" data-side-act="merge-dup">Merge them</button>` : ''}</p>` : ''}
+          <div class="cinbox-cform-actions">
+            <button type="submit" class="cinbox-btn">${ct ? 'Save' : 'Add contact'}</button>
+            <button type="button" class="cinbox-link" data-side-act="cancel">Cancel</button>
+          </div>
+        </form>`;
+    } else if (ct) {
+      contactHtml = `
+        <dl>
+          ${row('Name', ct.name)}
+          ${ct.email ? `<div class="cinbox-field"><dt>Email</dt><dd><a href="mailto:${esc(ct.email)}">${esc(ct.email)}</a></dd></div>` : ''}
+          ${row('Phone', ct.phone)}
+          ${row('Company', ct.company)}
+          ${ct.notes ? `<div class="cinbox-field"><dt>Notes</dt><dd class="cinbox-notes">${esc(ct.notes)}</dd></div>` : ''}
+        </dl>
+        <div class="cinbox-side-actions">
+          <button type="button" class="cinbox-link" data-side-act="edit">Edit contact</button>
+          ${manage ? '<button type="button" class="cinbox-link" data-side-act="merge">Merge a duplicate</button>' : ''}
+        </div>
+        ${state.mergeOpen ? `
+          <div class="cinbox-merge">
+            <input type="search" data-side-input="merge" placeholder="Search contacts to merge in" aria-label="Search contacts to merge" autocomplete="off">
+            <ul>${state.mergeResults.filter((m) => m.id !== ct.id).map((m) => `<li><button type="button" data-side-act="merge-pick" data-id="${esc(m.id)}">
+              <strong>${esc(m.name || m.email || m.phone || 'Unnamed')}</strong><span>${esc([m.email, m.phone].filter(Boolean).join(' · '))}</span></button></li>`).join('')
+              || '<li class="cinbox-muted">Type a name, email or phone.</li>'}</ul>
+          </div>` : ''}
+        <h4>Tags</h4>
+        <div class="cinbox-tags">
+          ${(ct.tags || []).map((t) => tagChip(t, true)).join('')}
+          ${state.tagFormOpen ? `
+            <form class="cinbox-tagform" data-side-form="tag">
+              <input name="tag" list="cinboxTagList" maxlength="40" placeholder="Tag name" aria-label="Tag name" autocomplete="off">
+              <datalist id="cinboxTagList">${(crm.allTags || []).map((t) => `<option value="${esc(t.name)}">`).join('')}</datalist>
+              <button type="submit" class="cinbox-btn">Add</button>
+            </form>` : '<button type="button" class="cinbox-link" data-side-act="tag-add">+ Add tag</button>'}
+        </div>`;
+    } else {
+      contactHtml = `
+        <p class="cinbox-muted">Anonymous visitor. Add their details if they share them in the chat.</p>
+        <button type="button" class="cinbox-link" data-side-act="edit">+ Add contact</button>`;
+    }
+
+    const history = crm && crm.history && crm.history.length ? `
+      <h3>Other chats</h3>
+      <ul class="cinbox-history">${crm.history.map((h) => `<li><button type="button" data-side-act="open" data-id="${esc(h.id)}">
+        <span>${esc(h.preview || 'No messages')}</span><small>${esc(STATUS_LABEL[h.status] || h.status)} · ${h.lastActivity ? relativeTime(h.lastActivity) : ''}</small></button></li>`).join('')}</ul>` : '';
+
+    const consents = crm && crm.consents && crm.consents.length ? `
+      <h3>Contact form</h3>
+      <ul class="cinbox-consents">${crm.consents.map((x) => `<li>${x.consent ? 'Agreed to be contacted' : 'Left details, no consent'} · ${esc(x.chatbotName)}${x.at ? ` · ${new Date(x.at).toLocaleDateString()}` : ''}</li>`).join('')}</ul>` : '';
+
+    const qrs = (crm && crm.quickReplies) || [];
+    const qrManage = manage ? `
+      <h3>Quick replies <button type="button" class="cinbox-link" data-side-act="qr-toggle">${state.qrManageOpen ? 'Done' : 'Manage'}</button></h3>
+      ${state.qrManageOpen ? `
+        <ul class="cinbox-qrlist">${qrs.map((q) => state.qrEditId === q.id ? qrForm(q) : `<li>
+          <code>/${esc(q.shortcut)}</code><span>${esc(q.body)}</span>
+          <span class="cinbox-qr-acts"><button type="button" class="cinbox-link" data-side-act="qr-edit" data-id="${esc(q.id)}">Edit</button>
+          <button type="button" class="cinbox-link danger" data-side-act="qr-del" data-id="${esc(q.id)}">Delete</button></span></li>`).join('')}</ul>
+        ${state.qrEditId === 'new' ? qrForm({}) : '<button type="button" class="cinbox-link" data-side-act="qr-new">+ New quick reply</button>'}
+        <p class="cinbox-muted">Use {{first_name}}, {{name}}, {{company}} or {{agent}} to fill in details.</p>`
+        : `<p class="cinbox-muted">${qrs.length ? `${qrs.length} saved. Type / in the reply box to use them.` : 'None yet. Save answers you send often.'}</p>`}` : '';
+
     sideEl.innerHTML = `
+      ${close}
       <h3>Contact</h3>
-      ${contact.name || contact.email || contact.phone ? `<dl>
-        ${row('Name', contact.name)}
-        ${contact.email ? `<div class="cinbox-field"><dt>Email</dt><dd><a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a></dd></div>` : ''}
-        ${row('Phone', contact.phone)}
-      </dl>` : '<p class="cinbox-muted">Anonymous visitor. If they fill in the contact form, their details show here.</p>'}
+      ${contactHtml}
+      ${history}
+      ${consents}
       <h3>Conversation</h3>
       <dl>
         ${row('Channel', 'Website chat')}
@@ -286,7 +422,104 @@ export function initCustomersView({ toast }) {
         ${row('Assigned to', c.assignedName || 'Nobody')}
         ${row('AI replies', c.autoReply ? `${c.aiReplies} of ${c.replyCap}` : 'Auto-reply is off')}
         ${row('Handed over', c.handoffLabel || '')}
-      </dl>`;
+      </dl>
+      ${qrManage}`;
+  }
+
+  function qrForm(q) {
+    return `<li class="cinbox-qrform-wrap"><form class="cinbox-cform" data-side-form="qr" data-id="${esc(q.id || '')}">
+      <label>Shortcut<input name="shortcut" maxlength="30" value="${esc(q.shortcut || '')}" placeholder="e.g. hours" required autocomplete="off"></label>
+      <label>Message<textarea name="body" rows="3" maxlength="2000" required>${esc(q.body || '')}</textarea></label>
+      <div class="cinbox-cform-actions"><button type="submit" class="cinbox-btn">Save</button>
+      <button type="button" class="cinbox-link" data-side-act="qr-cancel">Cancel</button></div></form></li>`;
+  }
+
+  /** Contact panel data for the open chat. */
+  async function loadCrm() {
+    const id = state.selectedId;
+    if (!id) return;
+    try {
+      const d = await customerInboxCrm(id);
+      if (id !== state.selectedId) return;
+      state.crm = { ...d, convId: id };
+    } catch (e) {
+      if (id !== state.selectedId) return;
+      state.crm = { convId: id, workspace: null, contact: null, allTags: [], history: [], consents: [], quickReplies: [] };
+    }
+    renderSide();
+  }
+
+  /** Run a contact-panel action, then refresh panel + list. */
+  async function crmAction(fn, okText) {
+    try {
+      await fn();
+      if (okText) toast(okText, 'success');
+      await loadCrm();
+      loadList();
+      return true;
+    } catch (e) {
+      toast(e.message || 'Something went wrong', 'error');
+      return false;
+    }
+  }
+
+  /* ---------- quick replies in the composer ---------- */
+  function fillPlaceholders(text) {
+    const ct = (state.crm && state.crm.contact) || {};
+    const name = ct.name || (state.conversation && state.conversation.contact && state.conversation.contact.name) || '';
+    const meRow = (state.assignees || []).find((p) => p.id === state.me);
+    const me = meRow ? meRow.name : '';
+    return String(text)
+      .replace(/\{\{\s*first_name\s*\}\}/gi, name ? name.split(/\s+/)[0] : 'there')
+      .replace(/\{\{\s*name\s*\}\}/gi, name || 'there')
+      .replace(/\{\{\s*company\s*\}\}/gi, ct.company || '')
+      .replace(/\{\{\s*agent\s*\}\}/gi, me);
+  }
+
+  /** The "/word" being typed at the caret, if any. */
+  function slashQuery(input) {
+    const upto = input.value.slice(0, input.selectionStart);
+    const m = upto.match(/(?:^|\s)\/([a-z0-9_-]*)$/i);
+    return m ? { query: m[1].toLowerCase(), start: upto.length - m[1].length - 1 } : null;
+  }
+
+  function renderPicker() {
+    const box = threadEl.querySelector('.cinbox-qr');
+    if (!box) return;
+    const { open, items, index } = state.qr;
+    box.hidden = !open;
+    if (!open) { box.innerHTML = ''; return; }
+    box.innerHTML = items.length
+      ? items.map((q, i) => `<button type="button" role="option" class="cinbox-qr-item${i === index ? ' active' : ''}" aria-selected="${i === index}" data-qr="${esc(q.id)}">
+          <code>/${esc(q.shortcut)}</code><span>${esc(q.body)}</span></button>`).join('')
+      : `<p class="cinbox-muted">${(state.crm && state.crm.quickReplies || []).length ? 'No quick reply matches.' : 'No quick replies yet.'}${state.crm && state.crm.workspace && state.crm.workspace.canManage ? ' Add them in the contact panel.' : ''}</p>`;
+  }
+
+  function updatePicker(input, force = false) {
+    const all = (state.crm && state.crm.quickReplies) || [];
+    const sq = slashQuery(input);
+    if (!sq && !force) { if (state.qr.open) { state.qr.open = false; renderPicker(); } return; }
+    const q = sq ? sq.query : '';
+    const items = all.filter((r) => r.shortcut.startsWith(q) || (q && r.body.toLowerCase().includes(q))).slice(0, 8);
+    state.qr = { open: true, items, index: 0, start: sq ? sq.start : null };
+    renderPicker();
+  }
+
+  function insertQuickReply(q) {
+    const input = threadEl.querySelector('.cinbox-input');
+    if (!input || !q) return;
+    const text = fillPlaceholders(q.body);
+    const caret = input.selectionStart;
+    if (state.qr.start != null) {
+      input.value = input.value.slice(0, state.qr.start) + text + input.value.slice(caret);
+      const pos = state.qr.start + text.length;
+      input.setSelectionRange(pos, pos);
+    } else {
+      input.value = input.value ? `${input.value.replace(/\s*$/, '')} ${text}` : text;
+    }
+    state.qr = { open: false, items: [], index: 0 };
+    renderPicker();
+    input.focus();
   }
 
   async function openConversation(id) {
@@ -296,9 +529,13 @@ export function initCustomersView({ toast }) {
     state.conversation = state.list.find((c) => c.id === id) || null;
     state.messages = [];
     state.since = 0;
+    state.contactForm = false; state.contactError = ''; state.duplicateId = null;
+    state.tagFormOpen = false; state.mergeOpen = false; state.mergeResults = [];
+    state.qrEditId = null; state.qr = { open: false, items: [], index: 0 };
     renderList();
     renderThread();
     renderSide();
+    loadCrm();
     await ensureAssignees();
     await loadThread(true);
     customerInboxRead(id).then(() => {
@@ -433,6 +670,25 @@ export function initCustomersView({ toast }) {
       return;
     }
     if (e.target.closest('[data-act="draft"]')) { draftReply(); return; }
+    if (e.target.closest('[data-act="side"]')) {
+      state.sideOpen = !state.sideOpen;
+      root.classList.toggle('show-side', state.sideOpen);
+      e.target.closest('[data-act="side"]').setAttribute('aria-expanded', String(state.sideOpen));
+      return;
+    }
+    if (e.target.closest('[data-act="qr"]')) {
+      const input = threadEl.querySelector('.cinbox-input');
+      if (!input) return;
+      if (state.qr.open) { state.qr.open = false; renderPicker(); return; }
+      input.focus();
+      updatePicker(input, true);
+      return;
+    }
+    const qrItem = e.target.closest('[data-qr]');
+    if (qrItem) {
+      insertQuickReply(state.qr.items.find((q) => q.id === qrItem.dataset.qr));
+      return;
+    }
     if (e.target.closest('[data-act="ai"]') && state.conversation) {
       const pause = !state.conversation.aiPaused;
       update({ aiPaused: pause }, pause ? 'AI paused for this chat' : 'AI is answering this chat again');
@@ -445,11 +701,121 @@ export function initCustomersView({ toast }) {
     if (sel.dataset.act === 'assign') update({ assignedTo: sel.value || null }, sel.value ? 'Assigned' : 'Unassigned');
   });
   threadEl.addEventListener('submit', (e) => { e.preventDefault(); send(); });
+  threadEl.addEventListener('input', (e) => {
+    if (e.target.classList.contains('cinbox-input')) updatePicker(e.target);
+  });
   threadEl.addEventListener('keydown', (e) => {
+    if (e.target.classList.contains('cinbox-input') && state.qr.open) {
+      const n = state.qr.items.length;
+      if (e.key === 'ArrowDown' && n) { e.preventDefault(); state.qr.index = (state.qr.index + 1) % n; renderPicker(); return; }
+      if (e.key === 'ArrowUp' && n) { e.preventDefault(); state.qr.index = (state.qr.index - 1 + n) % n; renderPicker(); return; }
+      if ((e.key === 'Enter' || e.key === 'Tab') && n && !e.isComposing) {
+        e.preventDefault(); insertQuickReply(state.qr.items[state.qr.index]); return;
+      }
+      if (e.key === 'Escape') { e.preventDefault(); state.qr.open = false; renderPicker(); return; }
+    }
     if (e.target.classList.contains('cinbox-input') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       send();
     }
+  });
+
+  tagFilterEl.addEventListener('change', () => { state.tagFilter = tagFilterEl.value; tagFilterEl.dataset.sig = ''; loadList(); });
+
+  /* ---------- contact panel events ---------- */
+  sideEl.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-side-act]');
+    if (!b) return;
+    const act = b.dataset.sideAct;
+    const ct = state.crm && state.crm.contact;
+    if (act === 'close') { state.sideOpen = false; root.classList.remove('show-side'); return; }
+    if (act === 'edit') { state.contactForm = true; state.contactError = ''; state.duplicateId = null; renderSide(); sideEl.querySelector('input[name="name"]')?.focus(); return; }
+    if (act === 'cancel') { state.contactForm = false; state.contactError = ''; state.duplicateId = null; renderSide(); return; }
+    if (act === 'tag-add') { state.tagFormOpen = true; renderSide(); sideEl.querySelector('.cinbox-tagform input')?.focus(); return; }
+    if (act === 'tag-remove' && ct) { crmAction(() => customerContactRemoveTag(ct.id, b.dataset.tag)); return; }
+    if (act === 'merge') { state.mergeOpen = !state.mergeOpen; state.mergeResults = []; renderSide(); sideEl.querySelector('[data-side-input="merge"]')?.focus(); return; }
+    if ((act === 'merge-pick' || act === 'merge-dup') && ct) {
+      const otherId = act === 'merge-dup' ? state.duplicateId : b.dataset.id;
+      const other = state.mergeResults.find((m) => m.id === otherId);
+      const label = other ? (other.name || other.email || other.phone) : 'the other contact';
+      if (!confirm(`Merge ${label} into ${ct.name || ct.email || 'this contact'}? Their chats and tags move here, and the other record is removed.`)) return;
+      const ok = await crmAction(() => customerContactMerge(ct.id, otherId), 'Contacts merged');
+      if (ok) { state.mergeOpen = false; state.contactForm = false; state.contactError = ''; state.duplicateId = null; renderSide(); }
+      return;
+    }
+    if (act === 'open' && b.dataset.id) { openConversation(b.dataset.id); return; }
+    if (act === 'qr-toggle') { state.qrManageOpen = !state.qrManageOpen; state.qrEditId = null; renderSide(); return; }
+    if (act === 'qr-new') { state.qrEditId = 'new'; renderSide(); sideEl.querySelector('[data-side-form="qr"] input')?.focus(); return; }
+    if (act === 'qr-edit') { state.qrEditId = b.dataset.id; renderSide(); return; }
+    if (act === 'qr-cancel') { state.qrEditId = null; renderSide(); return; }
+    if (act === 'qr-del') {
+      if (!confirm('Delete this quick reply?')) return;
+      crmAction(() => customerQuickReplyDelete(b.dataset.id), 'Quick reply deleted');
+    }
+  });
+  let mergeT = null;
+  sideEl.addEventListener('input', (e) => {
+    if (e.target.dataset.sideInput !== 'merge') return;
+    clearTimeout(mergeT);
+    const q = e.target.value.trim();
+    mergeT = setTimeout(async () => {
+      const ws = state.crm && state.crm.workspace;
+      if (!ws || !q) { state.mergeResults = []; } else {
+        try { state.mergeResults = (await customerContactsSearch(ws.id, q)).contacts || []; } catch { state.mergeResults = []; }
+      }
+      // Re-render the list only, so the search box keeps focus.
+      const ul = sideEl.querySelector('.cinbox-merge ul');
+      const ctId = state.crm && state.crm.contact && state.crm.contact.id;
+      if (ul) ul.innerHTML = state.mergeResults.filter((m) => m.id !== ctId).map((m) => `<li><button type="button" data-side-act="merge-pick" data-id="${esc(m.id)}">
+        <strong>${esc(m.name || m.email || m.phone || 'Unnamed')}</strong><span>${esc([m.email, m.phone].filter(Boolean).join(' · '))}</span></button></li>`).join('')
+        || `<li class="cinbox-muted">${q ? 'No other contacts match.' : 'Type a name, email or phone.'}</li>`;
+    }, 250);
+  });
+  sideEl.addEventListener('submit', async (e) => {
+    const form = e.target.closest('[data-side-form]');
+    if (!form) return;
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    const kind = form.dataset.sideForm;
+    const ct = state.crm && state.crm.contact;
+    if (kind === 'contact') {
+      try {
+        let okText = 'Contact saved';
+        if (!ct) {
+          const r = await customerInboxAddContact(state.selectedId, fd);
+          okText = r.linkedExisting ? 'Linked to an existing contact with these details' : 'Contact added';
+        } else await customerContactUpdate(ct.id, fd);
+        state.contactForm = false; state.contactError = ''; state.duplicateId = null;
+        toast(okText, 'success');
+        await loadCrm();
+        loadList();
+        loadThread();
+      } catch (err) {
+        state.contactError = err.message || 'Could not save the contact';
+        state.duplicateId = (err.data && err.data.duplicateId) || null;
+        renderSide();
+        const fresh = sideEl.querySelector('[data-side-form="contact"]');
+        if (fresh) for (const [k, v] of Object.entries(fd)) { const el = fresh.elements[k]; if (el) el.value = v; }
+      }
+      return;
+    }
+    if (kind === 'tag' && ct) {
+      const name = String(fd.tag || '').trim();
+      if (!name) return;
+      const existing = (state.crm.allTags || []).find((t) => t.name.toLowerCase() === name.toLowerCase());
+      const ok = await crmAction(() => customerContactAddTag(ct.id, existing ? { tagId: existing.id } : { name }));
+      if (ok) { state.tagFormOpen = false; renderSide(); }
+      return;
+    }
+    if (kind === 'qr') {
+      const ws = state.crm && state.crm.workspace;
+      const id = form.dataset.id || null;
+      const ok = await crmAction(() => customerQuickReplySave({ id, workspaceId: ws && ws.id, shortcut: fd.shortcut, body: fd.body }), 'Quick reply saved');
+      if (ok) { state.qrEditId = null; renderSide(); }
+    }
+  });
+  sideEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.tagFormOpen && e.target.closest('.cinbox-tagform')) { state.tagFormOpen = false; renderSide(); }
   });
 
   /* ---------- lifecycle ---------- */

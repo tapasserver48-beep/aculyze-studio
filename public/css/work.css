@@ -1308,7 +1308,8 @@ body.work-drawer-open .foppy-wrap { display: none; }
 
 .cinbox-side { overflow-y: auto; padding: 14px 16px; }
 .cinbox-side h3 { margin: 4px 0 8px; font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
-.cinbox-side h3:not(:first-child) { margin-top: 18px; }
+.cinbox-side { position: relative; }
+.cinbox-side h3:not(:first-of-type) { margin-top: 18px; }
 .cinbox-side dl { margin: 0; display: grid; gap: 8px; }
 .cinbox-field dt { font-size: 11.5px; color: var(--text-muted); }
 .cinbox-field dd { margin: 1px 0 0; font-size: 13px; color: var(--text); word-break: break-word; }
@@ -1344,6 +1345,82 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .cinbox-draft:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
 .cinbox-draft-src { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .cinbox-draft-src a { color: inherit; }
+/* 05.2 C: contacts, tags, quick replies */
+.cinbox-body { position: relative; }
+.cinbox-ctag {
+  --tag: #64748b;
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  background: color-mix(in srgb, var(--tag) 16%, var(--surface)); color: var(--text); border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+  max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cinbox-ctag-x { border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; padding: 0 0 0 2px; }
+.cinbox-ctag-x:hover { color: var(--text); }
+.cinbox-ctag-x:focus-visible { outline: 2px solid var(--agent); border-radius: 4px; }
+.cinbox-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cinbox-tags .cinbox-ctag { font-size: 12px; padding: 2px 9px; max-width: 100%; }
+.cinbox-side .cinbox-link { margin-left: 0; padding: 2px 0; }
+.cinbox-side .cinbox-link.danger { color: #dc2626; }
+[data-theme="dark"] .cinbox-side .cinbox-link.danger { color: #fca5a5; }
+.cinbox-side h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cinbox-side h3 .cinbox-link { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.cinbox-side h4 { margin: 14px 0 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 650; }
+.cinbox-side-actions { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.cinbox-notes { white-space: pre-wrap; }
+.cinbox-side-close { display: none; position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font-size: 20px; cursor: pointer; }
+.cinbox-side-close:hover { background: var(--surface-2); color: var(--text); }
+.cinbox-side-btn { display: none; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+.cinbox-side-btn[aria-expanded="true"] { border-color: var(--agent); }
+.cinbox-side-btn:focus-visible, .cinbox-side-close:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.cinbox-cform { display: grid; gap: 8px; }
+.cinbox-cform label { display: grid; gap: 3px; font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+.cinbox-cform input, .cinbox-cform textarea, .cinbox-tagform input, .cinbox-merge input {
+  width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: 13px; resize: vertical;
+}
+.cinbox-cform input:focus, .cinbox-cform textarea:focus, .cinbox-tagform input:focus, .cinbox-merge input:focus { outline: none; border-color: var(--agent); }
+.cinbox-cform-actions { display: flex; align-items: center; gap: 12px; }
+.cinbox-btn { height: 30px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--agent); color: var(--on-agent); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.cinbox-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.cinbox-error { margin: 0; font-size: 12.5px; color: #dc2626; line-height: 1.45; }
+[data-theme="dark"] .cinbox-error { color: #fca5a5; }
+.cinbox-tagform { display: flex; gap: 6px; width: 100%; }
+.cinbox-merge { margin-top: 10px; display: grid; gap: 6px; }
+.cinbox-merge ul, .cinbox-history, .cinbox-consents, .cinbox-qrlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.cinbox-merge li button, .cinbox-history li button {
+  width: 100%; text-align: left; display: grid; gap: 1px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.cinbox-merge li button:hover, .cinbox-history li button:hover { border-color: var(--agent); }
+.cinbox-merge li span, .cinbox-history small { color: var(--text-muted); font-size: 11.5px; }
+.cinbox-history span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cinbox-consents li { font-size: 12.5px; color: var(--text); }
+.cinbox-qrlist li { display: grid; gap: 2px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.cinbox-qrlist li > span:not(.cinbox-qr-acts) { color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cinbox-qr-acts { display: flex; gap: 12px; }
+.cinbox-qrlist + .cinbox-link, .cinbox-qrlist + .cinbox-qrform-wrap { margin-top: 8px; }
+.cinbox-qrform-wrap { list-style: none; }
+.cinbox-composer { position: relative; }
+.cinbox-qr {
+  position: absolute; left: 12px; right: 12px; bottom: calc(100% - 4px); z-index: 5; max-height: 260px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; padding: 6px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+}
+.cinbox-qr .cinbox-muted { padding: 8px; }
+.cinbox-qr-item {
+  width: 100%; display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 7px 9px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.cinbox-qr-item span { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cinbox-qr-item.active, .cinbox-qr-item:hover { background: color-mix(in srgb, var(--agent) 12%, var(--surface)); }
+.cinbox-qr-item code, .cinbox-qrlist code { font-size: 12px; font-weight: 700; color: var(--text); flex: 0 0 auto; }
+@container cinbox (max-width: 1100px) {
+  .cinbox-side-btn { display: inline-flex; align-items: center; }
+  .cinbox.show-side .cinbox-side {
+    display: block; position: absolute; top: 0; right: 0; bottom: 0; width: min(320px, 92%); z-index: 6;
+    box-shadow: -12px 0 30px rgba(15, 23, 42, 0.18);
+  }
+  .cinbox-side-close { display: block; }
+}
 .ce-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer; }
 .ce-check input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--agent, var(--accent)); flex: 0 0 auto; }
 .ce-check .ex-hint { display: block; font-size: 12.5px; margin-top: 2px; }

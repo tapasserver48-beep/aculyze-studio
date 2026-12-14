@@ -655,6 +655,7 @@ async function authRequest(url, { method = 'GET', body } = {}) {
     const err = new Error(data.error || 'Request failed.');
     err.code = data.code || '';
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -1638,9 +1639,10 @@ export function chiefFollowups(actions) {
 /* ---------- Customer Inbox (Phase 05.2 A): website chats as a staff queue ---------- */
 
 /** GET conversations ? { conversations, counts, unread, me }. */
-export async function customerInboxList({ filter = 'all', q = '' } = {}) {
+export async function customerInboxList({ filter = 'all', q = '', tag = '' } = {}) {
   const p = new URLSearchParams({ filter });
   if (q) p.set('q', q);
+  if (tag) p.set('tag', tag);
   return authRequest(`/api/customer-inbox/conversations?${p}`);
 }
 
@@ -1675,3 +1677,23 @@ export async function customerInboxUnread() {
 export async function customerInboxDraft(id) {
   return authRequest(`/api/customer-inbox/conversations/${encodeURIComponent(id)}/draft`, { method: 'POST', body: {} });
 }
+
+/* ---------- Customer Inbox stage C: contacts, tags, quick replies ---------- */
+const ci = (p) => `/api/customer-inbox${p}`;
+const enc = encodeURIComponent;
+/** Contact panel data for one chat. */
+export async function customerInboxCrm(convId) { return authRequest(ci(`/conversations/${enc(convId)}/crm`)); }
+export async function customerInboxAddContact(convId, fields) { return authRequest(ci(`/conversations/${enc(convId)}/contact`), { method: 'POST', body: fields }); }
+export async function customerContactUpdate(id, patch) { return authRequest(ci(`/contacts/${enc(id)}`), { method: 'PATCH', body: patch }); }
+export async function customerContactsSearch(workspaceId, q) { return authRequest(ci(`/contacts?workspaceId=${enc(workspaceId)}&q=${enc(q || '')}`)); }
+export async function customerContactMerge(id, otherId) { return authRequest(ci(`/contacts/${enc(id)}/merge`), { method: 'POST', body: { otherId } }); }
+/** { tagId } or { name, color } (creates the tag if new). */
+export async function customerContactAddTag(id, tag) { return authRequest(ci(`/contacts/${enc(id)}/tags`), { method: 'POST', body: tag }); }
+export async function customerContactRemoveTag(id, tagId) { return authRequest(ci(`/contacts/${enc(id)}/tags/${enc(tagId)}`), { method: 'DELETE' }); }
+export async function customerTagDelete(tagId) { return authRequest(ci(`/tags/${enc(tagId)}`), { method: 'DELETE' }); }
+export async function customerQuickReplySave({ id, workspaceId, shortcut, body }) {
+  return id
+    ? authRequest(ci(`/quick-replies/${enc(id)}`), { method: 'PATCH', body: { shortcut, body } })
+    : authRequest(ci('/quick-replies'), { method: 'POST', body: { workspaceId, shortcut, body } });
+}
+export async function customerQuickReplyDelete(id) { return authRequest(ci(`/quick-replies/${enc(id)}`), { method: 'DELETE' }); }

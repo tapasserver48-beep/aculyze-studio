@@ -144,6 +144,31 @@ async function main() {
     const cbUpd = await chatbots.updateChatbot(dir, ws.id, cb.id, { auto_reply: false, reply_cap: 3 });
     const listed = (await chatbots.listChatbots(dir, ws.id)).find((x) => x.id === cb.id);
     check('stage B: chatbot auto_reply / reply_cap update + listed', cbUpd && cbUpd.auto_reply === false && Number(cbUpd.reply_cap) === 3 && listed && listed.auto_reply === false && chatbots.replySettings(listed).replyCap === 3, JSON.stringify(listed));
+    // Stage C: CRM store on Postgres
+    const crm = require('../src/customerInbox/crm');
+    const r1 = await crm.resolveContact(dir, ws.id, { name: 'Dana', email: 'Dana@X.test', phone: '+1 555 010 0000' });
+    const r2 = await crm.resolveContact(dir, ws.id, { email: 'dana@x.test', company: 'Lee Co' });
+    const r3 = await crm.resolveContact(dir, ws.id, { phone: '+15550100000' });
+    check('stage C: resolveContact matches by email then phone, fills blanks', r1.created && !r2.created && r2.contact.id === r1.contact.id && r2.contact.company === 'Lee Co' && r3.contact.id === r1.contact.id, JSON.stringify([r1, r2, r3]).slice(0, 300));
+    const dup = await crm.createContact(dir, ws.id, { name: 'Dana dup', email: 'dana@work.test', notes: 'work' });
+    const t1 = await crm.createTag(dir, ws.id, { name: 'VIP' });
+    const t1b = await crm.createTag(dir, ws.id, { name: 'vip' });
+    await crm.addTag(dir, dup.id, t1.tag.id);
+    await crm.addTag(dir, dup.id, t1.tag.id);
+    const tmap = await crm.tagsForContacts(dir, [r1.contact.id, dup.id]);
+    check('stage C: tags reuse by name, no double link, IN-list lookup', t1b.tag.id === t1.tag.id && tmap.get(dup.id).length === 1 && tmap.get(r1.contact.id).length === 0, JSON.stringify([...tmap]));
+    await conversations.updateConversation(dir, c2.id, { contact_id: dup.id });
+    const m = await crm.mergeContacts(dir, r1.contact.id, dup.id, { reassignConversations: (f, t) => conversations.reassignContact(dir, f, t) });
+    const moved = await conversations.listByContact(dir, r1.contact.id);
+    const mt = await crm.tagsForContact(dir, r1.contact.id);
+    check('stage C: merge moves chats + tags, removes duplicate', m.contact && m.contact.notes === 'work' && moved.length === 1 && moved[0].id === c2.id && mt.length === 1 && (await crm.getContact(dir, dup.id)) === null, JSON.stringify(m).slice(0, 200));
+    const q1 = await crm.saveQuickReply(dir, ws.id, { shortcut: 'Hours', body: 'Open 9-6' });
+    const q2 = await crm.saveQuickReply(dir, ws.id, { shortcut: 'hours', body: 'x' });
+    const q3 = await crm.saveQuickReply(dir, ws.id, { shortcut: 'hours', body: 'Open 9-7' }, { id: q1.reply.id });
+    check('stage C: quick replies save, reject duplicate shortcut, update', q1.reply && q2.error && q3.reply.body === 'Open 9-7' && (await crm.listQuickReplies(dir, ws.id)).length === 1, JSON.stringify([q1, q2, q3]).slice(0, 200));
+    const upd = await crm.updateContact(dir, r1.contact.id, { name: 'Dana Lee', workspace_id: 'hack', 'id = id; --': 1 });
+    check('stage C: contact update whitelists columns', upd.name === 'Dana Lee' && upd.workspace_id === ws.id, JSON.stringify(upd));
+    await conversations.updateConversation(dir, c2.id, { contact_id: null });
     check('listInboxConversations: assigned / by chatbot / none / all', mine.length === 1 && byBot.length === 2 && none.length === 0 && all.length === 2,
       JSON.stringify([mine.length, byBot.length, none.length, all.length]));
 

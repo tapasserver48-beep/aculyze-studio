@@ -18,11 +18,24 @@
  *   PATCH /conversations/:id               { status, assignedTo, aiPaused }
  *   GET   /assignees                       people who can be assigned
  *   GET   /unread                          { unread } for the tab badge
+ *
+ * Stage C — contacts, tags, quick replies (per Customer Executive workspace):
+ *   GET   /conversations/:id/crm           contact panel: contact, tags, history, consent, quick replies
+ *   POST  /conversations/:id/contact       { name, email, phone, company } add/link a contact
+ *   PATCH /contacts/:id                    edit name/email/phone/company/notes
+ *   GET   /contacts?workspaceId=&q=        search (merge picker)
+ *   POST  /contacts/:id/merge              { otherId }  (owner/admin)
+ *   POST  /contacts/:id/tags               { tagId } or { name, color } (creates the tag)
+ *   DELETE /contacts/:id/tags/:tagId
+ *   DELETE /tags/:id                       (owner/admin)
+ *   GET   /quick-replies?workspaceId=      POST /quick-replies   PATCH|DELETE /quick-replies/:id
  */
 const express = require('express');
 const { requirePage } = require('../auth/authorize');
 const conversations = require('../customerExecutive/conversations');
-const { listWorkspaces } = require('../customerExecutive/store');
+const { listWorkspaces, getWorkspace } = require('../customerExecutive/store');
+const { listLeads } = require('../customerExecutive/leads');
+const crm = require('./crm');
 const { listChatbots, getChatbotById, replySettings } = require('../customerExecutive/chatbots');
 const { listUsers } = require('../auth/store');
 const { answerVisitor } = require('../customerExecutive/answer');
@@ -70,10 +83,46 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     const map = new Map();
     for (const w of workspaces) {
       for (const b of await listChatbots(dataDir, w.id)) {
-        map.set(String(b.id), { name: b.name || 'Website chat', ...replySettings(b) });
+        map.set(String(b.id), { name: b.name || 'Website chat', workspaceId: w.id, owned: true, ...replySettings(b) });
       }
     }
     return map;
+  }
+
+  /** Chats assigned to me from chatbots I don't own still need their chatbot's details. */
+  async function fillBots(bots, list) {
+    for (const c of list) {
+      const id = String(c.chatbot_id);
+      if (bots.has(id)) continue;
+      const b = await getChatbotById(dataDir, id);
+      bots.set(id, b ? { name: b.name || 'Website chat', workspaceId: b.workspace_id, owned: false, ...replySettings(b) }
+        : { name: 'Website chat', workspaceId: null, owned: false, autoReply: true, replyCap: 8 });
+    }
+    return bots;
+  }
+
+  /** Contacts + their tags for a set of chats, for the list and thread. */
+  async function crmMapsFor(list) {
+    const ids = list.map((c) => c.contact_id).filter(Boolean);
+    const [contacts, tags] = await Promise.all([crm.getContactsByIds(dataDir, ids), crm.tagsForContacts(dataDir, ids)]);
+    return { contacts: new Map(contacts.map((c) => [c.id, c])), tags };
+  }
+
+  /**
+   * What may this user do in a workspace?
+   *   manage: founder/admin or the workspace creator (merge, delete tags, edit quick replies)
+   *   use:    also anyone with a chat from that workspace assigned to them
+   */
+  async function workspaceAccess(user, workspaceId) {
+    const ws = workspaceId ? await getWorkspace(dataDir, workspaceId) : null;
+    if (!ws) return null;
+    if (isAdmin(user) || ws.creator_id === user.id) return { ws, manage: true };
+    const mine = await conversations.listInboxConversations(dataDir, { chatbotIds: [], userId: String(user.id) });
+    for (const c of mine) {
+      const b = await getChatbotById(dataDir, c.chatbot_id);
+      if (b && b.workspace_id === ws.id) return { ws, manage: false };
+    }
+    return null;
   }
   const botName = (bots, id) => (bots.get(String(id)) || {}).name || 'Website chat';
 
@@ -91,6 +140,7 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     const list = await conversations.listInboxConversations(dataDir, {
       all: isAdmin(user), chatbotIds: [...bots.keys()], userId: String(user.id),
     });
+    await fillBots(bots, list);
     return { list: list.map(normalize), bots };
   }
 
@@ -101,6 +151,15 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     if (isAdmin(user) || conv.assigned_to === String(user.id)) return normalize(conv);
     const bots = await myChatbots(user);
     return bots.has(String(conv.chatbot_id)) ? normalize(conv) : null;
+  }
+
+  /** A chat this user may open, plus its workspace and whether they manage it. */
+  async function loadChatContext(user, id) {
+    const conv = await loadOwned(user, id);
+    if (!conv) return null;
+    const bot = await getChatbotById(dataDir, conv.chatbot_id);
+    const ws = bot ? await getWorkspace(dataDir, bot.workspace_id) : null;
+    return { conv, bot, ws, manage: !!ws && (isAdmin(user) || ws.creator_id === user.id) };
   }
 
   /** Rows written before 05.2 have no inbox columns: give them sane defaults. */
@@ -117,7 +176,16 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     };
   }
 
-  function toWire(c, bots, names) {
+  function wireContact(c, maps) {
+    const rec = c.contact_id && maps ? maps.contacts.get(c.contact_id) : null;
+    if (rec) {
+      return { id: rec.id, name: rec.name || null, email: rec.email || null, phone: rec.phone || null, company: rec.company || null,
+        tags: maps.tags.get(rec.id) || [] };
+    }
+    return { id: null, name: c.contact_name || null, email: c.contact_email || null, phone: c.contact_phone || null, company: null, tags: [] };
+  }
+
+  function toWire(c, bots, names, maps) {
     const bot = bots.get(String(c.chatbot_id)) || { autoReply: true, replyCap: 8 };
     return {
       id: c.id,
@@ -140,7 +208,8 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       lastActivity: Number(c.last_activity) || Number(c.started_at) || null,
       startedAt: Number(c.started_at) || null,
       preview: c.last_message_text || '',
-      contact: { name: c.contact_name || null, email: c.contact_email || null, phone: c.contact_phone || null },
+      workspaceId: bot.workspaceId || null,
+      contact: wireContact(c, maps),
     };
   }
 
@@ -164,19 +233,33 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     const me = String(req.user.id);
     const filter = FILTERS.includes(req.query.filter) ? req.query.filter : 'all';
     const q = String(req.query.q || '').trim().toLowerCase().slice(0, 100);
+    const tagId = String(req.query.tag || '').slice(0, 60);
     const [{ list, bots }, names] = await Promise.all([visibleConversations(req.user), userNames()]);
+    const maps = await crmMapsFor(list);
 
     // Counts are over everything visible, so every filter chip can show one.
     const counts = {};
     for (const f of FILTERS) counts[f] = applyFilter(list, f, me).length;
 
     let rows = applyFilter(list, filter, me);
-    if (q) {
-      rows = rows.filter((c) => [c.contact_name, c.contact_email, c.contact_phone, c.last_message_text, botName(bots, c.chatbot_id)]
-        .some((v) => v && String(v).toLowerCase().includes(q)));
+    if (tagId) {
+      const withTag = await crm.contactIdsWithTag(dataDir, tagId);
+      rows = rows.filter((c) => c.contact_id && withTag.has(c.contact_id));
     }
+    if (q) {
+      rows = rows.filter((c) => {
+        const ct = wireContact(c, maps);
+        return [ct.name, ct.email, ct.phone, ct.company, c.contact_name, c.contact_email, c.last_message_text, botName(bots, c.chatbot_id),
+          ...ct.tags.map((t) => t.name)].some((v) => v && String(v).toLowerCase().includes(q));
+      });
+    }
+    // Tags of every workspace in view, for the tag filter.
+    const wsIds = [...new Set([...bots.values()].map((b) => b.workspaceId).filter(Boolean))];
+    const tags = [];
+    for (const w of wsIds) for (const t of await crm.listTags(dataDir, w)) tags.push({ id: t.id, name: t.name, color: t.color, workspaceId: w });
     res.json({
-      conversations: rows.slice(0, 200).map((c) => toWire(c, bots, names)),
+      tags,
+      conversations: rows.slice(0, 200).map((c) => toWire(c, bots, names, maps)),
       counts,
       unread: list.reduce((n, c) => n + (c.status === 'closed' ? 0 : c.unread_count), 0),
       me,
@@ -203,7 +286,8 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     const since = Math.max(0, Number(req.query.since) || 0);
     const msgs = await conversations.listMessages(dataDir, conv.id, { since, includeNotes: true });
     const [bots, names] = await Promise.all([myChatbots(req.user), userNames()]);
-    res.json({ conversation: toWire(conv, bots, names), messages: msgs.map(wireMessage) });
+    await fillBots(bots, [conv]);
+    res.json({ conversation: toWire(conv, bots, names, await crmMapsFor([conv])), messages: msgs.map(wireMessage) });
   }));
 
   router.post('/conversations/:id/messages', wrap(async (req, res) => {
@@ -328,6 +412,191 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       });
     }
     res.json({ ok: true, changed: true });
+  }));
+
+  /* ================= Stage C — contacts, tags, quick replies ================= */
+
+  const wireContactRecord = (c, tags) => ({
+    id: c.id, workspaceId: c.workspace_id, name: c.name || null, email: c.email || null, phone: c.phone || null,
+    company: c.company || null, notes: c.notes || '', tags: tags || [], createdAt: Number(c.created_at) || null,
+  });
+
+  /** Consent records from this workspace's lead forms that match the contact. */
+  async function consentsFor(contact) {
+    if (!contact || (!contact.email && !contact.phone)) return [];
+    const out = [];
+    for (const b of await listChatbots(dataDir, contact.workspace_id)) {
+      for (const l of await listLeads(dataDir, b.id)) {
+        const hit = (contact.email && crm.normEmail(l.email) === contact.email) || (contact.phone && crm.normPhone(l.phone) === contact.phone);
+        if (hit) out.push({ at: Number(l.created_at) || null, consent: l.consent === true || l.consent === 'true', chatbotName: b.name || 'Website chat' });
+      }
+    }
+    return out.sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 10);
+  }
+
+  /** Contact this user may work with (its workspace must be usable). */
+  async function loadContact(user, id) {
+    const contact = await crm.getContact(dataDir, String(id || ''));
+    if (!contact) return null;
+    const access = await workspaceAccess(user, contact.workspace_id);
+    return access ? { contact, ...access } : null;
+  }
+
+  // Everything the contact panel needs for one chat.
+  router.get('/conversations/:id/crm', wrap(async (req, res) => {
+    const ctx = await loadChatContext(req.user, req.params.id);
+    if (!ctx) return res.status(404).json({ error: 'Conversation not found' });
+    let { conv } = ctx;
+    if (!ctx.ws) return res.json({ workspace: null, contact: null, allTags: [], history: [], consents: [], quickReplies: [] });
+
+    // Chats from before contacts existed: link them now from what the visitor gave.
+    if (!conv.contact_id && (conv.contact_email || conv.contact_phone)) {
+      const r = await crm.resolveContact(dataDir, ctx.ws.id, { name: conv.contact_name, email: conv.contact_email, phone: conv.contact_phone });
+      if (r.contact) {
+        await conversations.updateConversation(dataDir, conv.id, { contact_id: r.contact.id });
+        conv = { ...conv, contact_id: r.contact.id };
+      }
+    }
+    const contact = conv.contact_id ? await crm.getContact(dataDir, conv.contact_id) : null;
+    const [tags, allTags, quickReplies] = await Promise.all([
+      contact ? crm.tagsForContact(dataDir, contact.id) : [],
+      crm.listTags(dataDir, ctx.ws.id),
+      crm.listQuickReplies(dataDir, ctx.ws.id),
+    ]);
+    const history = contact
+      ? (await conversations.listByContact(dataDir, contact.id)).filter((c) => c.id !== conv.id).slice(0, 10).map((c) => ({
+        id: c.id, lastActivity: Number(c.last_activity) || null, preview: c.last_message_text || '', status: c.status || 'open',
+      }))
+      : [];
+    res.json({
+      workspace: { id: ctx.ws.id, name: ctx.ws.name, canManage: ctx.manage },
+      contact: contact ? wireContactRecord(contact, tags) : null,
+      allTags: allTags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+      history,
+      consents: await consentsFor(contact),
+      quickReplies: quickReplies.map((q) => ({ id: q.id, shortcut: q.shortcut, body: q.body })),
+    });
+  }));
+
+  // Staff add details for an anonymous visitor (or link the chat to an existing contact).
+  router.post('/conversations/:id/contact', wrap(async (req, res) => {
+    const ctx = await loadChatContext(req.user, req.params.id);
+    if (!ctx || !ctx.ws) return res.status(404).json({ error: 'Conversation not found' });
+    if (ctx.conv.contact_id) return res.status(409).json({ error: 'This chat already has a contact. Edit it instead.' });
+    const b = req.body || {};
+    const r = await crm.resolveContact(dataDir, ctx.ws.id, { name: b.name, email: b.email, phone: b.phone, company: b.company });
+    if (r.error) return res.status(400).json({ error: r.error });
+    await conversations.updateConversation(dataDir, ctx.conv.id, { contact_id: r.contact.id });
+    res.status(r.created ? 201 : 200).json({ contact: wireContactRecord(r.contact, await crm.tagsForContact(dataDir, r.contact.id)), linkedExisting: !r.created });
+  }));
+
+  router.patch('/contacts/:id', wrap(async (req, res) => {
+    const found = await loadContact(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Contact not found' });
+    const { fields, error } = crm.cleanContactFields(req.body || {});
+    if (error) return res.status(400).json({ error });
+    // Another contact already has this email/phone → suggest merging instead.
+    for (const key of ['email', 'phone']) {
+      if (!fields[key] || fields[key] === found.contact[key]) continue;
+      const other = await crm.findContact(dataDir, found.contact.workspace_id, { [key]: fields[key] });
+      if (other && other.id !== found.contact.id) {
+        return res.status(409).json({ error: `${other.name || 'Another contact'} already has this ${key}. Merge the two contacts instead.`, duplicateId: other.id });
+      }
+    }
+    const updated = await crm.updateContact(dataDir, found.contact.id, fields);
+    res.json({ contact: wireContactRecord(updated, await crm.tagsForContact(dataDir, updated.id)) });
+  }));
+
+  router.get('/contacts', wrap(async (req, res) => {
+    const access = await workspaceAccess(req.user, String(req.query.workspaceId || ''));
+    if (!access) return res.status(404).json({ error: 'Workspace not found' });
+    const list = await crm.listContacts(dataDir, access.ws.id, { q: req.query.q, limit: 20 });
+    res.json({ contacts: list.map((c) => wireContactRecord(c)) });
+  }));
+
+  router.post('/contacts/:id/merge', wrap(async (req, res) => {
+    const found = await loadContact(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Contact not found' });
+    if (!found.manage) return res.status(403).json({ error: 'Only the workspace owner or an admin can merge contacts.' });
+    const otherId = String((req.body && req.body.otherId) || '');
+    const r = await crm.mergeContacts(dataDir, found.contact.id, otherId, {
+      reassignConversations: (from, to) => conversations.reassignContact(dataDir, from, to),
+    });
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.json({ contact: wireContactRecord(r.contact, await crm.tagsForContact(dataDir, r.contact.id)) });
+  }));
+
+  router.post('/contacts/:id/tags', wrap(async (req, res) => {
+    const found = await loadContact(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Contact not found' });
+    const b = req.body || {};
+    let tag;
+    if (b.tagId) {
+      tag = await crm.getTag(dataDir, String(b.tagId));
+      if (!tag || tag.workspace_id !== found.contact.workspace_id) return res.status(404).json({ error: 'Tag not found' });
+    } else {
+      const r = await crm.createTag(dataDir, found.contact.workspace_id, { name: b.name, color: b.color });
+      if (r.error) return res.status(400).json({ error: r.error });
+      tag = r.tag;
+    }
+    await crm.addTag(dataDir, found.contact.id, tag.id);
+    res.json({ tags: await crm.tagsForContact(dataDir, found.contact.id), tag: { id: tag.id, name: tag.name, color: tag.color } });
+  }));
+
+  router.delete('/contacts/:id/tags/:tagId', wrap(async (req, res) => {
+    const found = await loadContact(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Contact not found' });
+    await crm.removeTag(dataDir, found.contact.id, String(req.params.tagId));
+    res.json({ tags: await crm.tagsForContact(dataDir, found.contact.id) });
+  }));
+
+  router.delete('/tags/:id', wrap(async (req, res) => {
+    const tag = await crm.getTag(dataDir, String(req.params.id));
+    const access = tag ? await workspaceAccess(req.user, tag.workspace_id) : null;
+    if (!access) return res.status(404).json({ error: 'Tag not found' });
+    if (!access.manage) return res.status(403).json({ error: 'Only the workspace owner or an admin can delete tags.' });
+    await crm.deleteTag(dataDir, tag.id);
+    res.json({ ok: true });
+  }));
+
+  router.get('/quick-replies', wrap(async (req, res) => {
+    const access = await workspaceAccess(req.user, String(req.query.workspaceId || ''));
+    if (!access) return res.status(404).json({ error: 'Workspace not found' });
+    const list = await crm.listQuickReplies(dataDir, access.ws.id);
+    res.json({ quickReplies: list.map((q) => ({ id: q.id, shortcut: q.shortcut, body: q.body })), canManage: access.manage });
+  }));
+
+  router.post('/quick-replies', wrap(async (req, res) => {
+    const access = await workspaceAccess(req.user, String((req.body && req.body.workspaceId) || ''));
+    if (!access) return res.status(404).json({ error: 'Workspace not found' });
+    if (!access.manage) return res.status(403).json({ error: 'Only the workspace owner or an admin can edit quick replies.' });
+    const r = await crm.saveQuickReply(dataDir, access.ws.id, req.body || {}, { userId: String(req.user.id) });
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.status(201).json({ quickReply: { id: r.reply.id, shortcut: r.reply.shortcut, body: r.reply.body } });
+  }));
+
+  async function loadQuickReply(user, id) {
+    const q = await crm.getQuickReply(dataDir, String(id || ''));
+    const access = q ? await workspaceAccess(user, q.workspace_id) : null;
+    return access ? { q, ...access } : null;
+  }
+
+  router.patch('/quick-replies/:id', wrap(async (req, res) => {
+    const found = await loadQuickReply(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Quick reply not found' });
+    if (!found.manage) return res.status(403).json({ error: 'Only the workspace owner or an admin can edit quick replies.' });
+    const b = req.body || {};
+    const r = await crm.saveQuickReply(dataDir, found.ws.id, { shortcut: b.shortcut ?? found.q.shortcut, body: b.body ?? found.q.body }, { id: found.q.id });
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.json({ quickReply: { id: r.reply.id, shortcut: r.reply.shortcut, body: r.reply.body } });
+  }));
+
+  router.delete('/quick-replies/:id', wrap(async (req, res) => {
+    const found = await loadQuickReply(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Quick reply not found' });
+    if (!found.manage) return res.status(403).json({ error: 'Only the workspace owner or an admin can edit quick replies.' });
+    await crm.deleteQuickReply(dataDir, found.q.id);
+    res.json({ ok: true });
   }));
 
   return router;

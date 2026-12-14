@@ -164,7 +164,7 @@ const CONVERSATION_UPDATABLE = [
   'status', 'assigned_to', 'ai_paused', 'unread_count',
   'last_inbound_at', 'last_reply_at', 'last_message_text',
   'contact_name', 'contact_email', 'contact_phone', 'visitor_token_hash',
-  'ai_reply_count', 'handoff_reason',
+  'ai_reply_count', 'handoff_reason', 'contact_id',
 ];
 
 async function updateConversation(dataDir, conversationId, updates) {
@@ -342,6 +342,31 @@ async function incrementAiReplies(dataDir, conversationId) {
   writeConversations(dataDir, items);
 }
 
+/** Chats of one CRM contact, newest first (stage C). */
+async function listByContact(dataDir, contactId) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query(
+      'SELECT * FROM customer_conversations WHERE contact_id = $1 ORDER BY last_activity DESC LIMIT 50', [contactId]);
+    return rows;
+  }
+  return readConversations(dataDir)
+    .filter((c) => c.contact_id === contactId)
+    .sort((a, b) => (Number(b.last_activity) || 0) - (Number(a.last_activity) || 0))
+    .slice(0, 50);
+}
+
+/** Move every chat of one contact to another (contact merge). */
+async function reassignContact(dataDir, fromId, toId) {
+  if (pg.enabled()) {
+    await pg.query('UPDATE customer_conversations SET contact_id = $1 WHERE contact_id = $2', [toId, fromId]);
+    return;
+  }
+  const items = readConversations(dataDir);
+  let changed = false;
+  for (const c of items) if (c.contact_id === fromId) { c.contact_id = toId; changed = true; }
+  if (changed) writeConversations(dataDir, items);
+}
+
 /**
  * Conversations for the staff inbox.
  *   all: true            — founder/admin: every conversation
@@ -386,6 +411,8 @@ module.exports = {
   recordActivity,
   incrementAiReplies,
   listInboxConversations,
+  listByContact,
+  reassignContact,
   newVisitorToken,
   hashVisitorToken,
   visitorTokenMatches,

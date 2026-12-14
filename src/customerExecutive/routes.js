@@ -335,11 +335,19 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
       // Show who this is in the Customer Inbox.
       if (ownsConv) {
         const clip = (v, n) => (v == null ? '' : String(v).trim().slice(0, n));
-        await updateConversation(dataDir, conv.id, {
+        const patch = {
           contact_name: clip(name, 100) || conv.contact_name || null,
           contact_email: clip(email, 200) || conv.contact_email || null,
           contact_phone: clip(phone, 40) || conv.contact_phone || null,
-        }).catch(() => {});
+        };
+        // Stage C: one CRM contact per person (matched by email, then phone).
+        try {
+          const r = await require('../customerInbox/crm').resolveContact(dataDir, chatbot.workspace_id, { name, email, phone, company });
+          if (r.contact && !conv.contact_id) patch.contact_id = r.contact.id;
+        } catch (err) {
+          console.warn('[customer] contact match failed:', err.message);
+        }
+        await updateConversation(dataDir, conv.id, patch).catch(() => {});
       }
       res.status(201).json({ lead: { id: lead.id, consent: lead.consent } });
     } catch (e) {

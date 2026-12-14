@@ -146,6 +146,8 @@ const TABLES = [
       // Stage B: AI replies so far, and why the AI handed this chat to a person.
       ai_reply_count: 'INTEGER DEFAULT 0',
       handoff_reason: 'TEXT',
+      // Stage C: the CRM contact this chat belongs to.
+      contact_id: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_conversations_chatbot_idx ON customer_conversations (chatbot_id)',
@@ -169,6 +171,62 @@ const TABLES = [
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_messages_conversation_idx ON customer_messages (conversation_id)',
     ],
+  },
+  // ---- Customer Inbox stage C: contacts, tags, quick replies (per workspace) ----
+  {
+    name: 'crm_contacts',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      name: 'TEXT',
+      email: 'TEXT',
+      phone: 'TEXT',
+      company: 'TEXT',
+      notes: 'TEXT',
+      created_at: 'BIGINT NOT NULL',
+      updated_at: 'BIGINT NOT NULL',
+    },
+    indexes: [
+      'CREATE INDEX IF NOT EXISTS crm_contacts_ws_idx ON crm_contacts (workspace_id)',
+      'CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (workspace_id, email)',
+      'CREATE INDEX IF NOT EXISTS crm_contacts_phone_idx ON crm_contacts (workspace_id, phone)',
+    ],
+  },
+  {
+    name: 'crm_tags',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      name: 'TEXT NOT NULL',
+      color: 'TEXT',
+      created_at: 'BIGINT NOT NULL',
+    },
+    indexes: ['CREATE INDEX IF NOT EXISTS crm_tags_ws_idx ON crm_tags (workspace_id)'],
+  },
+  {
+    name: 'crm_contact_tags',
+    columns: {
+      contact_id: 'TEXT NOT NULL',
+      tag_id: 'TEXT NOT NULL',
+      created_at: 'BIGINT NOT NULL',
+    },
+    indexes: [
+      'CREATE UNIQUE INDEX IF NOT EXISTS crm_contact_tags_pk ON crm_contact_tags (contact_id, tag_id)',
+      'CREATE INDEX IF NOT EXISTS crm_contact_tags_tag_idx ON crm_contact_tags (tag_id)',
+    ],
+  },
+  {
+    name: 'crm_quick_replies',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      shortcut: 'TEXT NOT NULL',
+      body: 'TEXT NOT NULL',
+      created_by: 'TEXT',
+      created_at: 'BIGINT NOT NULL',
+      updated_at: 'BIGINT NOT NULL',
+    },
+    indexes: ['CREATE INDEX IF NOT EXISTS crm_quick_replies_ws_idx ON crm_quick_replies (workspace_id)'],
   },
 ];
 
