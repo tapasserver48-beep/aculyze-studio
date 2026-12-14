@@ -1697,3 +1697,18 @@ export async function customerQuickReplySave({ id, workspaceId, shortcut, body }
     : authRequest(ci('/quick-replies'), { method: 'POST', body: { workspaceId, shortcut, body } });
 }
 export async function customerQuickReplyDelete(id) { return authRequest(ci(`/quick-replies/${enc(id)}`), { method: 'DELETE' }); }
+
+// ---- Customer Inbox stage D: WhatsApp ----
+export async function customerInboxTemplates(convId) { return authRequest(ci(`/conversations/${enc(convId)}/templates`)); }
+export async function customerInboxSendTemplate(convId, templateId, params) {
+  return authRequest(ci(`/conversations/${enc(convId)}/template`), { method: 'POST', body: { templateId, params } });
+}
+/** { name, mime, data (base64), caption } */
+export async function customerInboxAttach(convId, file) { return authRequest(ci(`/conversations/${enc(convId)}/attachment`), { method: 'POST', body: file }); }
+const wa = (p) => `/api/whatsapp${p}`;
+export async function waSetup() { return authRequest(wa('/setup')); }
+export async function waSaveAccount(workspaceId, fields) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/account`), { method: 'PUT', body: fields }); }
+export async function waDeleteAccount(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/account`), { method: 'DELETE' }); }
+export async function waTestAccount(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/account/test`), { method: 'POST' }); }
+export async function waSyncTemplates(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/templates/sync`), { method: 'POST' }); }
+export async function waTemplates(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/templates`)); }

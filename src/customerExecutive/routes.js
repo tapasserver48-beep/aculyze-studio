@@ -27,13 +27,6 @@
 const express = require('express');
 const crypto = require('crypto');
 const { answerVisitor } = require('./answer');
-const handoff = require('./handoff');
-const { replySettings } = require('./chatbots');
-const usage = require('../services/ai/usage');
-const agentControls = require('../agentControls/store');
-
-/** The Customer Executive AI employee: bills usage and obeys Agent Controls. */
-const CUSTOMER_EMPLOYEE_CODE = 'AI-CUSTOMER-001';
 const crawlJobs = require('./crawlJobs');
 const { requireUser } = require('../auth/authorize');
 const pg = require('../db/pg');
@@ -50,7 +43,7 @@ const {
 const {
   ensureSchema: ensureConversationsSchema,
   createConversation, getConversation, listConversations, updateConversation,
-  addMessage, listMessages, toAiHistory, recordActivity, incrementAiReplies,
+  addMessage, listMessages, toAiHistory, recordActivity,
   newVisitorToken, hashVisitorToken, visitorTokenMatches,
 } = require('./conversations');
 
@@ -66,57 +59,8 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
   ensureSchema();
   ensureConversationsSchema();
 
-  let employeeCache = { at: 0, emp: null };
-  async function customerEmployee() {
-    if (Date.now() - employeeCache.at < 60000) return employeeCache.emp;
-    let emp = null;
-    try { emp = await require('../employees/store').findByCode(dataDir, CUSTOMER_EMPLOYEE_CODE); } catch { emp = null; }
-    employeeCache = { at: Date.now(), emp };
-    return emp;
-  }
-
-  /** Tell the right person in their Inbox: the assignee, else the chatbot owner. */
-  async function alertTeam({ chatbot, conv, reason, lastMessage }) {
-    try {
-      const emp = await customerEmployee();
-      if (!emp) return;
-      let target = conv.assigned_to;
-      if (!target) {
-        const ws = await getWorkspace(dataDir, chatbot.workspace_id);
-        target = ws && ws.creator_id;
-      }
-      if (!target) return;
-      const visitor = conv.contact_name || conv.contact_email || conv.contact_phone || 'Anonymous visitor';
-      await require('../inbox/store').sendMessage(dataDir, {
-        from: emp.id, fromName: emp.name, to: `usr-${target}`, toName: '',
-        peerRole: emp.designation || 'Customer Executive',
-        body: handoff.alertText({ reason, visitor, chatbotName: chatbot.name || 'Website chat', lastMessage }),
-        generated: true,
-      });
-    } catch (e) {
-      console.warn('[customer] handoff alert failed:', e.message);
-    }
-  }
-
-  /**
-   * Hand a chat to the team: tag the reason, pause the AI when the reason
-   * calls for it, leave a note in the thread, and alert someone — once per
-   * handoff (an "AI didn't know" flag that later becomes "asked for a
-   * person" alerts again, because now the AI has stopped).
-   */
-  async function handOff({ chatbot, conv, reason, lastMessage }) {
-    const def = handoff.REASONS[reason];
-    const prev = conv.handoff_reason && handoff.REASONS[conv.handoff_reason];
-    if (prev && !def.pause) return; // already flagged; don't repeat
-    const patch = { handoff_reason: reason };
-    if (def.pause) patch.ai_paused = true;
-    await updateConversation(dataDir, conv.id, patch);
-    await addMessage(dataDir, {
-      conversationId: conv.id, role: 'note', senderId: 'system', senderName: 'Customer Executive',
-      content: handoff.handoffNote({ reason, replyCount: conv.ai_reply_count, lastMessage }),
-    });
-    if (!prev || (def.pause && !prev.pause)) alertTeam({ chatbot, conv, reason, lastMessage });
-  }
+  // The AI gate (stage B) is shared with WhatsApp: ./aiTurn.js
+  const aiTurn = require('./aiTurn').createAiTurn({ dataDir, llm });
 
   // ---- Public Visitor Endpoints (no sign-in) ----
   // Registered BEFORE requireUser: website visitors are anonymous. (They used
@@ -192,57 +136,23 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
       const inbound = await addMessage(dataDir, { conversationId, role: 'user', content: message });
       await recordActivity(dataDir, conversationId, { kind: 'inbound', text: message, at: inbound.created_at });
 
+      const turn = await aiTurn.respond({ chatbot, conv, message, history });
+      const token = issuedToken ? { visitorToken: issuedToken } : {};
       // A person from the team is handling this chat: the AI stays quiet and
       // the visitor's message simply waits in the Customer Inbox.
-      if (conv.ai_paused === true || conv.ai_paused === 'true') {
+      if (turn.kind === 'paused') {
         return res.json({
           response: null, handedOff: true, sources: [], sourceDetails: [], grounded: false,
-          offerContact: false, conversationId, at: Number(inbound.created_at),
-          ...(issuedToken ? { visitorToken: issuedToken } : {}),
+          offerContact: false, conversationId, at: Number(inbound.created_at), ...token,
         });
       }
-
-      // Should the AI answer this one, or is it a person's turn?
-      const settings = replySettings(chatbot);
-      let reason = null;
-      if (!settings.autoReply) reason = 'auto_reply_off';
-      else if (handoff.wantsHuman(message)) reason = 'asked_for_person';
-      else if ((Number(conv.ai_reply_count) || 0) >= settings.replyCap) reason = 'reply_cap';
-      else {
-        const emp = await customerEmployee();
-        if (emp && !agentControls.canRun(dataDir, emp).allowed) reason = 'ai_unavailable';
-      }
-      if (reason) {
-        await handOff({ chatbot, conv, reason, lastMessage: message });
-        const hasContact = !!(conv.contact_email || conv.contact_phone);
-        const text = handoff.visitorText(reason, { hasContact });
-        // Saved so staff see what the visitor saw. Not counted as a reply:
-        // the chat stays "waiting" until a person answers.
-        const said = await addMessage(dataDir, { conversationId, role: 'assistant', content: text });
+      if (turn.kind === 'handoff') {
         return res.json({
-          response: text, handedOff: true, sources: [], sourceDetails: [], grounded: false,
-          offerContact: !hasContact, conversationId, at: Number(said.created_at),
-          ...(issuedToken ? { visitorToken: issuedToken } : {}),
+          response: turn.text, handedOff: true, sources: [], sourceDetails: [], grounded: false,
+          offerContact: turn.offerContact, conversationId, at: Number(turn.saved.created_at), ...token,
         });
       }
-
-      const result = await usage.withSource(`emp:${CUSTOMER_EMPLOYEE_CODE}`,
-        () => answerVisitor({ dataDir, chatbot, message, history, llm }));
-      const reply = await addMessage(dataDir, {
-        conversationId,
-        role: 'assistant',
-        content: result.answer,
-        sourceRefs: result.sources.map((s) => ({ knowledgeId: s.knowledgeId, url: s.url })),
-        tokens: result.answer.split(/\s+/).length,
-      });
-      await recordActivity(dataDir, conversationId, { kind: 'reply', text: result.answer, at: reply.created_at }).catch(() => {});
-      await incrementAiReplies(dataDir, conversationId).catch(() => {});
-      // Not in the knowledge: flag it for a person, the AI keeps answering.
-      if (!result.grounded) {
-        const counted = { ...conv, ai_reply_count: (Number(conv.ai_reply_count) || 0) + 1 };
-        await handOff({ chatbot, conv: counted, reason: 'ai_unsure', lastMessage: message }).catch(() => {});
-      }
-
+      const { result } = turn;
       res.json({
         response: result.answer,
         sources: result.sources.map((s) => s.url),
@@ -250,8 +160,8 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
         grounded: result.grounded,
         offerContact: !result.grounded,
         conversationId,
-        at: Number(reply.created_at),
-        ...(issuedToken ? { visitorToken: issuedToken } : {}),
+        at: Number(turn.saved.created_at),
+        ...token,
       });
     } catch (e) {
       console.error('[customer] converse failed:', e.message);

@@ -148,10 +148,14 @@ const TABLES = [
       handoff_reason: 'TEXT',
       // Stage C: the CRM contact this chat belongs to.
       contact_id: 'TEXT',
+      // Stage D: WhatsApp chats — which connected number, and the customer's WhatsApp id (digits).
+      wa_account_id: 'TEXT',
+      external_user_id: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_conversations_chatbot_idx ON customer_conversations (chatbot_id)',
       'CREATE INDEX IF NOT EXISTS customer_conversations_assigned_idx ON customer_conversations (assigned_to)',
+      'CREATE INDEX IF NOT EXISTS customer_conversations_wa_idx ON customer_conversations (wa_account_id, external_user_id)',
     ],
   },
   {
@@ -167,9 +171,16 @@ const TABLES = [
       // role: 'user' (customer) | 'assistant' (AI) | 'agent' (human staff) | 'note' (internal, never sent)
       sender_id: 'TEXT',
       sender_name: 'TEXT',
+      // Stage D (WhatsApp): Meta's message id (wamid), delivery ticks, media.
+      external_id: 'TEXT',
+      status: 'TEXT', // sent | delivered | read | failed (outbound WhatsApp only)
+      kind: 'TEXT', // text | image | document | audio | video | sticker | location | template | unsupported
+      media: 'JSONB', // { id, mime, filename, caption } — the file itself stays at Meta
+      error_text: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_messages_conversation_idx ON customer_messages (conversation_id)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS customer_messages_external_idx ON customer_messages (external_id)',
     ],
   },
   // ---- Customer Inbox stage C: contacts, tags, quick replies (per workspace) ----
@@ -228,6 +239,44 @@ const TABLES = [
     },
     indexes: ['CREATE INDEX IF NOT EXISTS crm_quick_replies_ws_idx ON crm_quick_replies (workspace_id)'],
   },
+  // ---- Customer Inbox stage D: WhatsApp (Meta Cloud API) ----
+  {
+    name: 'wa_accounts',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      chatbot_id: 'TEXT NOT NULL', // whose knowledge + reply settings answer this number
+      phone_number_id: 'TEXT NOT NULL',
+      waba_id: 'TEXT',
+      display_phone: 'TEXT',
+      verified_name: 'TEXT',
+      token_enc: 'TEXT NOT NULL', // AES-256-GCM (integrations key); never sent to the browser
+      created_by: 'TEXT',
+      created_at: 'BIGINT NOT NULL',
+      updated_at: 'BIGINT NOT NULL',
+      last_webhook_at: 'BIGINT',
+      templates_synced_at: 'BIGINT',
+    },
+    indexes: [
+      'CREATE UNIQUE INDEX IF NOT EXISTS wa_accounts_phone_idx ON wa_accounts (phone_number_id)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS wa_accounts_ws_idx ON wa_accounts (workspace_id)',
+    ],
+  },
+  {
+    name: 'wa_templates',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      account_id: 'TEXT NOT NULL',
+      name: 'TEXT NOT NULL',
+      language: 'TEXT NOT NULL',
+      category: 'TEXT',
+      status: 'TEXT',
+      body: 'TEXT', // body text with {{1}}… placeholders
+      components: 'JSONB',
+      synced_at: 'BIGINT NOT NULL',
+    },
+    indexes: ['CREATE UNIQUE INDEX IF NOT EXISTS wa_templates_key_idx ON wa_templates (account_id, name, language)'],
+  },
 ];
 
 /** Column type without constraints, for ALTER TABLE ADD COLUMN on an existing table. */
@@ -268,7 +317,10 @@ async function repair(t, log) {
     }
   }
   for (const c of cols) {
-    if (!t.columns[c.column_name] && c.is_nullable === 'NO') {
+    // Required in the old design but optional now (or unknown to the code):
+    // e.g. publish_key, which a WhatsApp chat (05.2 D) doesn't have.
+    const want = t.columns[c.column_name];
+    if (c.is_nullable === 'NO' && (!want || !/NOT NULL|PRIMARY KEY/i.test(want))) {
       await pg.query(`ALTER TABLE ${t.name} ALTER COLUMN ${c.column_name} DROP NOT NULL`);
       log.push(`${t.name}: ${c.column_name} no longer required`);
     }

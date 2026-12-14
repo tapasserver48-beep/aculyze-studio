@@ -10,6 +10,7 @@
  * One assistant per business keeps it simple; the API supports more.
  */
 
+import { initWhatsAppSettings } from './whatsapp-settings.js';
 import {
   customerWorkspaces, customerCreateWorkspace, customerOverview, customerStartCrawl, customerCrawlStatus,
   customerCancelCrawl, customerDeletePage, customerCreateChatbot, customerUpdateChatbot, customerApproveChatbot,
@@ -51,6 +52,10 @@ export function initCustomerView({ toast, confirm }) {
     loading: false,
   };
   const bot = () => (state.overview && state.overview.chatbots[0]) || null;
+  // Customer Inbox stage D: connect a WhatsApp number (its own module).
+  const waSettings = initWhatsAppSettings({
+    toast, confirm, getWorkspaceId: () => state.wsId, getChatbotId: () => (bot() || {}).id || null,
+  });
   const siteUrl = () => {
     const ov = state.overview;
     if (!ov) return '';
@@ -70,6 +75,7 @@ export function initCustomerView({ toast, confirm }) {
     root.querySelectorAll('[data-ce-panel]').forEach((p) => { p.hidden = p.dataset.cePanel !== next; });
     if (next === 'leads') loadLeads();
     if (next === 'chats') loadConversations();
+    if (next === 'whatsapp') waSettings.load();
   }
   root.querySelectorAll('[data-ce-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.ceTab)));
   root.querySelector('.cs-tabs')?.addEventListener('keydown', (e) => {
@@ -440,7 +446,11 @@ export function initCustomerView({ toast, confirm }) {
     }
   }
 
-  $('ceWorkspace').addEventListener('change', (e) => { state.wsId = e.target.value; state.chat = []; load({ keepChat: false }); renderChat(); });
+  $('ceWorkspace').addEventListener('change', (e) => {
+    state.wsId = e.target.value; state.chat = [];
+    load({ keepChat: false }).then(() => { if (state.tab === 'whatsapp') waSettings.load(); });
+    renderChat();
+  });
   $('ceRefresh').addEventListener('click', () => load());
 
   return {

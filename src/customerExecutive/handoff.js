@@ -68,9 +68,10 @@ function visitorText(reason, { hasContact = false } = {}) {
 }
 
 /** Inbox alert text for the person who should pick the chat up. */
-function alertText({ reason, visitor, chatbotName, lastMessage }) {
+function alertText({ reason, visitor, chatbotName, lastMessage, channel = 'web' }) {
   const label = (REASONS[reason] || REASONS.ai_unsure).label;
-  return `🙋 A website visitor needs a person (${label}).\n` +
+  const who = channel === 'whatsapp' ? 'A WhatsApp customer' : 'A website visitor';
+  return `🙋 ${who} needs a person (${label}).\n` +
     `Who: ${visitor}\nChatbot: ${chatbotName}\n` +
     `Last message: “${truncate(lastMessage, 200)}”\n\n` +
     'Open Inbox › Customers to reply.';

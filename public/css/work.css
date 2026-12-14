@@ -1345,6 +1345,46 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .cinbox-draft:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
 .cinbox-draft-src { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .cinbox-draft-src a { color: inherit; }
+/* 05.2 D: WhatsApp */
+.cinbox-ch { display: inline-flex; align-items: center; color: #16a34a; margin-right: 4px; vertical-align: -2px; }
+[data-theme="dark"] .cinbox-ch { color: #4ade80; }
+.cinbox-tag.expiring { background: color-mix(in srgb, #f59e0b 22%, var(--surface)); color: var(--text); }
+.cinbox-window .cinbox-ch { flex: 0 0 auto; margin: 0; }
+.cinbox-window { display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 12.5px; border-bottom: 1px solid var(--border); color: var(--text-muted); }
+.cinbox-window.expiring { background: color-mix(in srgb, #f59e0b 12%, var(--surface)); color: var(--text); }
+.cinbox-window.closed { background: color-mix(in srgb, #ef4444 9%, var(--surface)); color: var(--text); }
+.cmsg-tick { margin-left: 4px; font-size: 11px; letter-spacing: -2px; }
+.cmsg-tick.read { color: #38bdf8; letter-spacing: -2px; font-weight: 700; }
+.cmsg.agent .cmsg-tick.read { color: #e0f2fe; }
+.cmsg-tick.failed { letter-spacing: 0; color: #dc2626; font-weight: 650; }
+.cmsg.agent .cmsg-tick.failed { color: #fff; background: #dc2626; border-radius: 6px; padding: 1px 6px; }
+.cmsg-media { display: block; margin: 2px 0 6px; max-width: 100%; }
+a.cmsg-media img { display: block; max-width: min(260px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
+audio.cmsg-media { width: 240px; max-width: 100%; }
+video.cmsg-media { max-width: min(280px, 100%); border-radius: 10px; }
+.cmsg-file { display: inline-block; margin: 2px 0 4px; color: inherit; font-weight: 650; word-break: break-all; }
+.cmsg-kind { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.03em; background: color-mix(in srgb, currentColor 16%, transparent); }
+.cinbox-tpl { display: grid; gap: 8px; }
+.cinbox-tpl .cinbox-select select { max-width: 100%; width: 100%; }
+.cinbox-tpl-vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.cinbox-tpl-vars label { display: grid; gap: 3px; font-size: 11.5px; color: var(--text-muted); font-weight: 650; }
+.cinbox-tpl-vars input { padding: 7px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; }
+.cinbox-tpl-vars input:focus { outline: none; border-color: var(--agent); }
+.cinbox-tpl-preview { padding: 9px 12px; border-radius: 12px; background: var(--surface-2); border: 1px dashed var(--border); font-size: 13px; line-height: 1.5; color: var(--text); }
+.cinbox-tpl .cinbox-send { justify-self: end; }
+.cinbox-tpl-note { padding: 4px 2px !important; }
+.ce-wa-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ce-wa-templates { grid-column: 1 / -1; }
+.ce-wa-number { margin: 0; font-size: 15px; }
+.ce-wa-copy { display: flex; gap: 8px; align-items: center; }
+.ce-wa-copy input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, monospace; font-size: 12.5px; }
+.ce-wa-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.ce-wa-check { display: flex; gap: 8px; align-items: baseline; }
+.ce-wa-check span { flex: 0 0 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; }
+.ce-wa-check.ok span { background: color-mix(in srgb, var(--st-done) 18%, transparent); color: var(--st-done); }
+.ce-wa-check.todo span { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.ce-wa-templates td { vertical-align: top; font-size: 13px; }
+@media (max-width: 900px) { .ce-wa-grid { grid-template-columns: 1fr; } }
 /* 05.2 C: contacts, tags, quick replies */
 .cinbox-body { position: relative; }
 .cinbox-ctag {

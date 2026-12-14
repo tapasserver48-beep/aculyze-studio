@@ -107,6 +107,9 @@ const voiceProvider =
     : null;
 
 app.use(cors());
+// WhatsApp webhooks are signed over the exact bytes Meta sent, so that path
+// keeps its raw body (express.json then skips it). Router: /api/whatsapp below.
+app.use('/api/whatsapp/webhook', express.raw({ type: '*/*', limit: '2mb' }));
 app.use(express.json({ limit: '32mb' })); // image data URLs ride in message content
 
 // Digital Asset Links — proves this site owns the Android app (studio.aculyze.twa)
@@ -1209,6 +1212,8 @@ app.use('/api/automations', require('./src/automations/routes').createAutomation
 app.use('/api/customer', require('./src/customerExecutive/routes').createCustomerExecutiveRouter({ dataDir: DATA_DIR, llm: provider }));
 // Customer Inbox (Phase 05.2 A): staff side of website-widget chats.
 app.use('/api/customer-inbox', require('./src/customerInbox/routes').createCustomerInboxRouter({ dataDir: DATA_DIR, llm: provider }));
+// Phase 05.2 D — WhatsApp (Meta Cloud API): webhook + number settings.
+app.use('/api/whatsapp', require('./src/whatsapp/routes').createWhatsAppRouter({ dataDir: DATA_DIR, llm: provider }));
 // The broadcast hook is filled in once the HTTP server exists (see below).
 let chatBroadcast = null;
 app.use('/api/chat', createChatRouter({ dataDir: DATA_DIR, broadcast: (...a) => chatBroadcast && chatBroadcast(...a) }));

@@ -29,6 +29,13 @@
  *   DELETE /contacts/:id/tags/:tagId
  *   DELETE /tags/:id                       (owner/admin)
  *   GET   /quick-replies?workspaceId=      POST /quick-replies   PATCH|DELETE /quick-replies/:id
+ *
+ * Stage D — WhatsApp chats (channel 'whatsapp'):
+ *   POST  /conversations/:id/messages      replies go out through Meta; only inside the 24h window
+ *   POST  /conversations/:id/attachment    { name, mime, data (base64), caption } photo/file/voice
+ *   GET   /conversations/:id/templates     approved templates of the chat's number
+ *   POST  /conversations/:id/template      { templateId, params[] } (allowed after 24h)
+ *   GET   /messages/:id/media              the customer's photo/file, fetched from Meta
  */
 const express = require('express');
 const { requirePage } = require('../auth/authorize');
@@ -43,10 +50,14 @@ const { REASONS } = require('../customerExecutive/handoff');
 const usage = require('../services/ai/usage');
 const agentControls = require('../agentControls/store');
 
+const waStore = require('../whatsapp/store');
+const waSend = require('../whatsapp/send');
+const graph = require('../whatsapp/graph');
+
 const CUSTOMER_EMPLOYEE_CODE = 'AI-CUSTOMER-001';
 
 const STATUSES = ['open', 'pending', 'closed'];
-const FILTERS = ['all', 'handoff', 'unread', 'waiting', 'unassigned', 'mine', 'open', 'pending', 'closed'];
+const FILTERS = ['all', 'handoff', 'unread', 'waiting', 'expiring', 'unassigned', 'mine', 'open', 'pending', 'closed'];
 const MAX_BODY = 2000;
 
 function isAdmin(user) {
@@ -66,6 +77,10 @@ function applyFilter(list, filter, me) {
     case 'waiting':
       // Longest-waiting first, like a support queue.
       return list.filter(isWaiting).sort((a, b) => Number(a.last_inbound_at) - Number(b.last_inbound_at));
+    case 'expiring':
+      // WhatsApp: the free-reply window closes within 2 hours and the customer is waiting.
+      return list.filter((c) => c.channel === 'whatsapp' && c.status !== 'closed' && isWaiting(c) && waSend.windowExpiring(c))
+        .sort((a, b) => Number(a.last_inbound_at) - Number(b.last_inbound_at));
     case 'unassigned': return list.filter((c) => c.status !== 'closed' && !c.assigned_to);
     case 'mine': return list.filter((c) => c.assigned_to === me && c.status !== 'closed');
     case 'open': case 'pending': case 'closed': return list.filter((c) => c.status === filter);
@@ -210,6 +225,8 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       preview: c.last_message_text || '',
       workspaceId: bot.workspaceId || null,
       contact: wireContact(c, maps),
+      // WhatsApp: free-form replies are allowed until this time (then templates only).
+      windowEndsAt: c.channel === 'whatsapp' ? waSend.windowEndsAt(c) : null,
     };
   }
 
@@ -221,8 +238,34 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       at: Number(m.created_at),
       senderId: m.sender_id || null,
       senderName: m.sender_name || null,
+      kind: m.kind || 'text',
+      status: m.status || null, // WhatsApp delivery: sent | delivered | read | failed
+      error: m.error_text || null,
+      media: m.media && m.media.id
+        ? { url: `/api/customer-inbox/messages/${encodeURIComponent(m.id)}/media`, mime: m.media.mime || null,
+          filename: m.media.filename || null, caption: m.media.caption || null }
+        : null,
     };
   }
+
+  /** The connected number behind a WhatsApp chat, or an error for the staff member. */
+  async function waAccountFor(conv) {
+    if (conv.channel !== 'whatsapp') return { error: 'This is not a WhatsApp chat.', status: 400 };
+    const account = await waStore.getAccount(dataDir, conv.wa_account_id);
+    if (!account) return { error: 'This chat\'s WhatsApp number is no longer connected. Reconnect it on the Customer Executive page.', status: 409 };
+    return { account };
+  }
+
+  /** After staff sent something: the AI steps back and the chat is theirs. */
+  async function afterStaffReply(conv, me, msg, text) {
+    await conversations.recordActivity(dataDir, conv.id, { kind: 'reply', text, at: msg.created_at });
+    const patch = { ai_paused: true, unread_count: 0, handoff_reason: null };
+    if (!conv.assigned_to) patch.assigned_to = me;
+    if (conv.status === 'closed') patch.status = 'open';
+    await conversations.updateConversation(dataDir, conv.id, patch);
+  }
+
+  const WINDOW_CLOSED = 'More than 24 hours have passed since the customer last wrote, so WhatsApp only allows an approved template now.';
 
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
     console.error('[customer-inbox]', e.message);
@@ -262,6 +305,7 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       conversations: rows.slice(0, 200).map((c) => toWire(c, bots, names, maps)),
       counts,
       unread: list.reduce((n, c) => n + (c.status === 'closed' ? 0 : c.unread_count), 0),
+      hasWhatsApp: list.some((c) => c.channel === 'whatsapp'),
       me,
     });
   }));
@@ -299,25 +343,130 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     if (body.length > MAX_BODY) return res.status(400).json({ error: `Messages can be at most ${MAX_BODY} characters.` });
 
     const me = String(req.user.id);
+    // WhatsApp: deliver through Meta first; nothing is saved if Meta refuses,
+    // so the text stays in the composer to try again.
+    let delivery = {};
+    if (!note && conv.channel === 'whatsapp') {
+      const wa = await waAccountFor(conv);
+      if (wa.error) return res.status(wa.status).json({ error: wa.error });
+      if (!waSend.windowOpen(conv)) return res.status(409).json({ error: WINDOW_CLOSED, code: 'window_closed' });
+      try {
+        delivery = { externalId: await waSend.sendText(dataDir, wa.account, conv, body), status: 'sent', kind: 'text' };
+      } catch (e) {
+        return res.status(e.status === 400 ? 400 : 502).json({ error: e.message || 'WhatsApp did not accept the message.' });
+      }
+    }
     const msg = await conversations.addMessage(dataDir, {
       conversationId: conv.id,
       role: note ? 'note' : 'agent',
       content: body,
       senderId: me,
       senderName: req.user.name || req.user.email || 'Team',
+      ...delivery,
     });
     if (note) {
       await conversations.recordActivity(dataDir, conv.id, { kind: 'note', at: msg.created_at });
     } else {
-      await conversations.recordActivity(dataDir, conv.id, { kind: 'reply', text: body, at: msg.created_at });
       // A person answered: the AI steps back, and an unowned chat becomes theirs.
       // The handoff is dealt with, so its "needs you" flag clears.
-      const patch = { ai_paused: true, unread_count: 0, handoff_reason: null };
-      if (!conv.assigned_to) patch.assigned_to = me;
-      if (conv.status === 'closed') patch.status = 'open';
-      await conversations.updateConversation(dataDir, conv.id, patch);
+      await afterStaffReply(conv, me, msg, body);
     }
     res.status(201).json({ message: wireMessage(msg) });
+  }));
+
+  /* ================= Stage D — WhatsApp files, templates, media ================= */
+
+  router.post('/conversations/:id/attachment', wrap(async (req, res) => {
+    const conv = await loadOwned(req.user, req.params.id);
+    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+    const wa = await waAccountFor(conv);
+    if (wa.error) return res.status(wa.status).json({ error: wa.error });
+    if (!waSend.windowOpen(conv)) return res.status(409).json({ error: WINDOW_CLOSED, code: 'window_closed' });
+    const b = req.body || {};
+    const data = String(b.data || '');
+    if (!data || !/^[A-Za-z0-9+/=\s]+$/.test(data)) return res.status(400).json({ error: 'Choose a file to send.' });
+    if (data.length > Math.ceil(graph.MAX_MEDIA_BYTES / 3) * 4 + 8) return res.status(400).json({ error: 'Files can be at most 16 MB on WhatsApp.' });
+    const buffer = Buffer.from(data, 'base64');
+    const filename = String(b.name || 'file').replace(/[\r\n"\\/]/g, '_').slice(0, 120) || 'file';
+    const caption = String(b.caption || '').trim().slice(0, 1024);
+    let sent;
+    try {
+      sent = await waSend.sendFile(dataDir, wa.account, conv, { buffer, mime: String(b.mime || ''), filename, caption });
+    } catch (e) {
+      return res.status(e.status === 400 ? 400 : 502).json({ error: e.message || 'WhatsApp did not accept the file.' });
+    }
+    const label = { image: '📷 Photo', audio: '🎤 Voice message', video: '🎬 Video', document: `📄 ${filename}` }[sent.kind];
+    const me = String(req.user.id);
+    const msg = await conversations.addMessage(dataDir, {
+      conversationId: conv.id, role: 'agent', content: caption || label,
+      senderId: me, senderName: req.user.name || req.user.email || 'Team',
+      externalId: sent.wamid, status: 'sent', kind: sent.kind,
+      media: { id: sent.mediaId, mime: sent.mime, filename: sent.kind === 'document' ? filename : null, caption: caption || null },
+    });
+    await afterStaffReply(conv, me, msg, caption || label);
+    res.status(201).json({ message: wireMessage(msg) });
+  }));
+
+  router.get('/conversations/:id/templates', wrap(async (req, res) => {
+    const conv = await loadOwned(req.user, req.params.id);
+    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+    const wa = await waAccountFor(conv);
+    if (wa.error) return res.status(wa.status).json({ error: wa.error });
+    const list = (await waStore.listTemplates(dataDir, wa.account.id)).map(waStore.wireTemplate).filter((t) => t.sendable);
+    res.json({ templates: list, syncedAt: Number(wa.account.templates_synced_at) || null });
+  }));
+
+  router.post('/conversations/:id/template', wrap(async (req, res) => {
+    const conv = await loadOwned(req.user, req.params.id);
+    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+    const wa = await waAccountFor(conv);
+    if (wa.error) return res.status(wa.status).json({ error: wa.error });
+    const b = req.body || {};
+    const tpl = await waStore.getTemplate(dataDir, String(b.templateId || ''));
+    if (!tpl || tpl.account_id !== wa.account.id) return res.status(404).json({ error: 'Template not found. Fetch templates again on the Customer Executive page.' });
+    const wire = waStore.wireTemplate(tpl);
+    if (!wire.sendable) return res.status(400).json({ error: 'Only approved text templates can be sent from here.' });
+    let sent;
+    try {
+      sent = await waSend.sendTemplate(dataDir, wa.account, conv, tpl, b.params);
+    } catch (e) {
+      return res.status(e.status === 400 ? 400 : 502).json({ error: e.message || 'WhatsApp did not accept the template.' });
+    }
+    const me = String(req.user.id);
+    const msg = await conversations.addMessage(dataDir, {
+      conversationId: conv.id, role: 'agent', content: sent.text,
+      senderId: me, senderName: req.user.name || req.user.email || 'Team',
+      externalId: sent.wamid, status: 'sent', kind: 'template',
+    });
+    await afterStaffReply(conv, me, msg, sent.text);
+    res.status(201).json({ message: wireMessage(msg) });
+  }));
+
+  // A customer's (or our) WhatsApp file. Meta keeps it; we fetch it when someone opens it.
+  router.get('/messages/:id/media', wrap(async (req, res) => {
+    const m = await conversations.getMessage(dataDir, String(req.params.id || ''));
+    const media = m && (typeof m.media === 'string' ? JSON.parse(m.media) : m.media);
+    if (!m || !media || !media.id) return res.status(404).json({ error: 'File not found' });
+    const conv = await loadOwned(req.user, m.conversation_id);
+    if (!conv) return res.status(404).json({ error: 'File not found' });
+    const wa = await waAccountFor(conv);
+    if (wa.error) return res.status(wa.status).json({ error: wa.error });
+    let file;
+    try {
+      file = await graph.downloadMedia(waStore.tokenOf(dataDir, wa.account), media.id);
+    } catch (e) {
+      return res.status(e.status === 404 || e.status === 413 ? e.status : 502).json({ error: e.message });
+    }
+    // Shown inline only for types a browser renders safely; anything else downloads.
+    const mime = String(file.mime || '').split(';')[0].trim().toLowerCase();
+    const inline = /^(image\/(jpeg|png|webp)|audio\/(ogg|mpeg|mp4|aac|amr)|video\/(mp4|3gpp))$/.test(mime);
+    const name = String(media.filename || `whatsapp-${m.kind || 'file'}`).replace(/[^\w.\- ]/g, '_').slice(0, 120);
+    res.set('Content-Type', inline ? mime : 'application/octet-stream');
+    res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${name}"`);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.send(file.buffer);
   }));
 
   // AI-suggested reply from the chatbot's website knowledge. Nothing is sent:

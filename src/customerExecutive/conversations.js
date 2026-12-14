@@ -96,7 +96,7 @@ async function ensureSchema() {
   await pg.query('CREATE INDEX IF NOT EXISTS customer_messages_conversation_idx ON customer_messages (conversation_id)');
 }
 
-async function createConversation(dataDir, { chatbotId, publishKey, visitorId, visitorTokenHash, channel }) {
+async function createConversation(dataDir, { chatbotId, publishKey, visitorId, visitorTokenHash, channel, waAccountId, externalUserId, contactName, contactPhone }) {
   const now = Date.now();
   const id = generateConversationId();
 
@@ -115,18 +115,22 @@ async function createConversation(dataDir, { chatbotId, publishKey, visitorId, v
     last_inbound_at: null,
     last_reply_at: null,
     last_message_text: null,
-    contact_name: null,
+    contact_name: contactName || null,
     contact_email: null,
-    contact_phone: null,
+    contact_phone: contactPhone || null,
     visitor_token_hash: visitorTokenHash || null,
+    wa_account_id: waAccountId || null,
+    external_user_id: externalUserId || null,
   };
 
   if (pg.enabled()) {
     const { rows } = await pg.query(
       `INSERT INTO customer_conversations
-         (id, chatbot_id, publish_key, visitor_id, started_at, last_activity, channel, status, ai_paused, unread_count, visitor_token_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'open',false,0,$8) RETURNING *`,
-      [id, chatbotId, publishKey, visitorId || null, now, now, conv.channel, conv.visitor_token_hash]
+         (id, chatbot_id, publish_key, visitor_id, started_at, last_activity, channel, status, ai_paused, unread_count, visitor_token_hash,
+          wa_account_id, external_user_id, contact_name, contact_phone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'open',false,0,$8,$9,$10,$11,$12) RETURNING *`,
+      [id, chatbotId, publishKey || null, visitorId || null, now, now, conv.channel, conv.visitor_token_hash,
+       conv.wa_account_id, conv.external_user_id, conv.contact_name, conv.contact_phone]
     );
     return rows[0];
   }
@@ -224,7 +228,10 @@ function nextTs() {
   return lastMessageTs;
 }
 
-async function addMessage(dataDir, { conversationId, role, content, sourceRefs, tokens, senderId, senderName }) {
+const DELIVERY = ['sent', 'delivered', 'read', 'failed'];
+const KINDS = ['text', 'image', 'document', 'audio', 'video', 'sticker', 'location', 'template', 'unsupported'];
+
+async function addMessage(dataDir, { conversationId, role, content, sourceRefs, tokens, senderId, senderName, externalId, status, kind, media, errorText }) {
   if (!ROLES.includes(role)) throw new Error(`Unknown message role: ${role}`);
   const now = nextTs();
   const id = generateMessageId();
@@ -239,14 +246,21 @@ async function addMessage(dataDir, { conversationId, role, content, sourceRefs, 
     created_at: now,
     sender_id: senderId || null,
     sender_name: senderName || null,
+    external_id: externalId || null,
+    status: DELIVERY.includes(status) ? status : null,
+    kind: KINDS.includes(kind) ? kind : null,
+    media: media || null,
+    error_text: errorText ? String(errorText).slice(0, 300) : null,
   };
 
   if (pg.enabled()) {
     const { rows } = await pg.query(
-      `INSERT INTO customer_messages (id, conversation_id, role, content, source_refs, tokens, created_at, sender_id, sender_name)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      `INSERT INTO customer_messages (id, conversation_id, role, content, source_refs, tokens, created_at, sender_id, sender_name,
+         external_id, status, kind, media, error_text)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       [id, conversationId, role, content, sourceRefs ? JSON.stringify(sourceRefs) : null, message.tokens, now,
-       message.sender_id, message.sender_name]
+       message.sender_id, message.sender_name, message.external_id, message.status, message.kind,
+       message.media ? JSON.stringify(message.media) : null, message.error_text]
     );
     return rows[0];
   }
@@ -266,7 +280,7 @@ async function listMessages(dataDir, conversationId, { since = 0, includeNotes =
   let rows;
   if (pg.enabled()) {
     ({ rows } = await pg.query(
-      `SELECT id, role, content, tokens, created_at, sender_id, sender_name, source_refs
+      `SELECT id, role, content, tokens, created_at, sender_id, sender_name, source_refs, external_id, status, kind, media, error_text
          FROM customer_messages WHERE conversation_id = $1 AND created_at > $2 ORDER BY created_at ASC`,
       [conversationId, Number(since) || 0]
     ));
@@ -276,6 +290,63 @@ async function listMessages(dataDir, conversationId, { since = 0, includeNotes =
       .sort((a, b) => a.created_at - b.created_at);
   }
   return includeNotes ? rows : rows.filter((m) => m.role !== 'note');
+}
+
+async function getMessage(dataDir, id) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query('SELECT * FROM customer_messages WHERE id = $1', [id]);
+    return rows[0] || null;
+  }
+  return readMessages(dataDir).find((m) => m.id === id) || null;
+}
+
+async function getMessageByExternalId(dataDir, externalId) {
+  if (!externalId) return null;
+  if (pg.enabled()) {
+    const { rows } = await pg.query('SELECT * FROM customer_messages WHERE external_id = $1', [externalId]);
+    return rows[0] || null;
+  }
+  return readMessages(dataDir).find((m) => m.external_id === externalId) || null;
+}
+
+/**
+ * Delivery ticks from WhatsApp only move forward: sent → delivered → read.
+ * "failed" can replace sent (Meta reports it after accepting), never delivered/read.
+ * Returns the updated message, or null when nothing changed.
+ */
+const RANK = { sent: 1, delivered: 2, read: 3 };
+function deliveryMovesForward(current, next) {
+  if (!DELIVERY.includes(next) || current === next) return false;
+  if (next === 'failed') return !current || current === 'sent';
+  if (current === 'failed') return false;
+  return (RANK[next] || 0) > (RANK[current] || 0);
+}
+async function updateDelivery(dataDir, externalId, status, errorText) {
+  const m = await getMessageByExternalId(dataDir, externalId);
+  if (!m || !deliveryMovesForward(m.status, status)) return null;
+  const err = status === 'failed' ? String(errorText || 'Not delivered').slice(0, 300) : null;
+  if (pg.enabled()) {
+    const { rows } = await pg.query('UPDATE customer_messages SET status = $1, error_text = $2 WHERE id = $3 RETURNING *', [status, err, m.id]);
+    return rows[0] || null;
+  }
+  const items = readMessages(dataDir);
+  const at = items.findIndex((x) => x.id === m.id);
+  items[at] = { ...items[at], status, error_text: err };
+  writeMessages(dataDir, items);
+  return items[at];
+}
+
+/** The latest chat with this WhatsApp customer on this number (any status: closed ones reopen). */
+async function findWhatsAppConversation(dataDir, waAccountId, externalUserId) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query(
+      `SELECT * FROM customer_conversations WHERE wa_account_id = $1 AND external_user_id = $2
+        ORDER BY last_activity DESC LIMIT 1`, [waAccountId, externalUserId]);
+    return rows[0] || null;
+  }
+  return readConversations(dataDir)
+    .filter((c) => c.wa_account_id === waAccountId && c.external_user_id === externalUserId)
+    .sort((a, b) => Number(b.last_activity) - Number(a.last_activity))[0] || null;
 }
 
 /** History for the AI: staff replies read as the assistant's side, notes never appear. */
@@ -398,6 +469,7 @@ async function listInboxConversations(dataDir, { all = false, chatbotIds = [], u
 }
 
 module.exports = {
+  getMessage, getMessageByExternalId, updateDelivery, deliveryMovesForward, findWhatsAppConversation, DELIVERY,
   generateConversationId,
   generateMessageId,
   ensureSchema,

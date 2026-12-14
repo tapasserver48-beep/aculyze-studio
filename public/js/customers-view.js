@@ -14,11 +14,12 @@ import {
   customerInboxRead, customerInboxAssignees, customerInboxUnread, customerInboxDraft,
   customerInboxCrm, customerInboxAddContact, customerContactUpdate, customerContactsSearch, customerContactMerge,
   customerContactAddTag, customerContactRemoveTag, customerTagDelete, customerQuickReplySave, customerQuickReplyDelete,
+  customerInboxTemplates, customerInboxSendTemplate, customerInboxAttach,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
 const FILTERS = [
-  ['all', 'All'], ['handoff', 'Needs you'], ['unread', 'Unread'], ['waiting', 'Waiting'], ['unassigned', 'Unassigned'],
+  ['all', 'All'], ['handoff', 'Needs you'], ['unread', 'Unread'], ['waiting', 'Waiting'], ['expiring', 'Expiring'], ['unassigned', 'Unassigned'],
   ['mine', 'Mine'], ['pending', 'Pending'], ['closed', 'Closed'],
 ];
 const STATUS_LABEL = { open: 'Open', pending: 'Pending', closed: 'Closed' };
@@ -35,6 +36,40 @@ function displayName(c) {
 
 function textHtml(s) {
   return esc(s).replace(/\n/g, '<br>');
+}
+
+/* ---------- WhatsApp (stage D) ---------- */
+const WA_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>';
+const MAX_FILE = 16 * 1024 * 1024;
+
+function isWhatsApp(c) { return !!c && c.channel === 'whatsapp'; }
+/** WhatsApp's 24h window: { open, left (ms), expiring } — null for web chats. */
+function windowInfo(c) {
+  if (!isWhatsApp(c)) return null;
+  const left = c.windowEndsAt ? c.windowEndsAt - Date.now() : -1;
+  return { open: left > 0, left, expiring: left > 0 && left <= 2 * 3600e3 };
+}
+function fmtLeft(ms) {
+  const m = Math.max(1, Math.round(ms / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+}
+function ticksHtml(m) {
+  if (!m.status) return '';
+  if (m.status === 'failed') return `<span class="cmsg-tick failed" title="${esc(m.error || 'Not delivered')}">Not delivered${m.error ? `: ${esc(m.error)}` : ''}</span>`;
+  const label = { sent: 'Sent', delivered: 'Delivered', read: 'Read' }[m.status] || '';
+  return `<span class="cmsg-tick ${m.status}" title="${label}" aria-label="${label}">${m.status === 'sent' ? '✓' : '✓✓'}</span>`;
+}
+/** Photo / voice / video / file from WhatsApp. URLs are our own same-origin proxy. */
+function mediaHtml(m) {
+  const md = m.media;
+  if (!md || !/^\/api\/customer-inbox\/messages\//.test(md.url || '')) return '';
+  const url = esc(md.url);
+  if (m.kind === 'image' || m.kind === 'sticker') {
+    return `<a class="cmsg-media" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${m.kind === 'sticker' ? 'Sticker' : 'Photo'}" loading="lazy"></a>`;
+  }
+  if (m.kind === 'audio') return `<audio class="cmsg-media" controls preload="none" src="${url}"></audio>`;
+  if (m.kind === 'video') return `<video class="cmsg-media" controls preload="none" src="${url}"></video>`;
+  return `<a class="cmsg-file" href="${url}" download>📄 ${esc(md.filename || 'Download file')}</a>`;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -99,6 +134,10 @@ export function initCustomersView({ toast }) {
     qrManageOpen: false,
     qrEditId: null,
     qr: { open: false, items: [], index: 0 },
+    // stage D
+    hasWhatsApp: false,
+    tpl: { convId: null, list: null, loading: false, id: '', params: [], error: '' },
+    attaching: false,
     listTimer: null,
     threadTimer: null,
     badgeTimer: null,
@@ -131,7 +170,7 @@ export function initCustomersView({ toast }) {
 
   /* ---------- list ---------- */
   function renderFilters() {
-    filtersEl.innerHTML = FILTERS.map(([key, label]) => {
+    filtersEl.innerHTML = FILTERS.filter(([key]) => key !== 'expiring' || state.hasWhatsApp || state.filter === key).map(([key, label]) => {
       const n = state.counts[key];
       const showCount = n && key !== 'all' && key !== 'closed';
       return `<button type="button" class="cinbox-chip${state.filter === key ? ' active' : ''}" role="tab" aria-selected="${state.filter === key}" data-filter="${key}">
@@ -144,7 +183,7 @@ export function initCustomersView({ toast }) {
       const empty = state.q || state.tagFilter
         ? 'No chats match your search.'
         : state.filter === 'all'
-          ? 'No customer chats yet. When visitors use your website chat widget, their conversations appear here.'
+          ? 'No customer chats yet. When visitors use your website chat widget or message your WhatsApp number, their conversations appear here.'
           : 'Nothing here right now.';
       listEl.innerHTML = `<p class="cinbox-empty">${esc(empty)}</p>`;
       return;
@@ -154,6 +193,8 @@ export function initCustomersView({ toast }) {
       const chips = [];
       if (c.handoffLabel && c.status !== 'closed') chips.push(`<span class="cinbox-tag handoff" title="Handed to your team">${esc(c.handoffLabel)}</span>`);
       if (c.waiting) chips.push('<span class="cinbox-tag waiting">Waiting</span>');
+      const win = windowInfo(c);
+      if (win && win.expiring && c.waiting && c.status !== 'closed') chips.push(`<span class="cinbox-tag expiring" title="WhatsApp's reply window closes soon">${fmtLeft(win.left)} left</span>`);
       if (c.status !== 'open') chips.push(`<span class="cinbox-tag ${c.status}">${STATUS_LABEL[c.status]}</span>`);
       if (c.aiPaused && c.status !== 'closed') chips.push('<span class="cinbox-tag human">Human</span>');
       return `<button type="button" class="cinbox-item${c.id === state.selectedId ? ' active' : ''}${c.unread ? ' unread' : ''}" data-id="${esc(c.id)}">
@@ -165,7 +206,7 @@ export function initCustomersView({ toast }) {
           </span>
           <span class="cinbox-item-preview">${esc(c.preview || 'No messages yet')}</span>
           <span class="cinbox-item-meta">
-            <span class="cinbox-item-bot">${esc(c.contact && c.contact.company ? `${c.contact.company} · ` : '')}${esc(c.chatbotName)}${c.assignedName ? ` · ${esc(c.assignedName)}` : ''}</span>
+            <span class="cinbox-item-bot">${isWhatsApp(c) ? `<span class="cinbox-ch" title="WhatsApp">${WA_ICON}</span>` : ''}${esc(c.contact && c.contact.company ? `${c.contact.company} · ` : '')}${esc(c.chatbotName)}${c.assignedName ? ` · ${esc(c.assignedName)}` : ''}</span>
             ${chips.join('')}
             ${((c.contact && c.contact.tags) || []).slice(0, 2).map((t) => tagChip(t)).join('')}
             ${c.unread ? `<span class="cinbox-unread" aria-label="${c.unread} unread">${c.unread}</span>` : ''}
@@ -199,6 +240,7 @@ export function initCustomersView({ toast }) {
       const d = await customerInboxList({ filter: state.filter, q: state.q, tag: state.tagFilter });
       state.list = d.conversations || [];
       state.tags = d.tags || [];
+      if (!!d.hasWhatsApp !== state.hasWhatsApp) { state.hasWhatsApp = !!d.hasWhatsApp; renderFilters(); }
       renderTagFilter();
       state.counts = d.counts || {};
       state.me = d.me;
@@ -232,9 +274,13 @@ export function initCustomersView({ toast }) {
     }
     const cls = m.role === 'user' ? 'customer' : m.role === 'assistant' ? 'ai' : 'agent';
     const who = m.role === 'user' ? '' : m.role === 'assistant' ? 'AI assistant' : (m.senderName || 'Team');
-    return `<div class="cmsg ${cls}"><div class="cmsg-bubble">
-      ${who ? `<div class="cmsg-who">${esc(who)}</div>` : ''}${textHtml(m.content)}
-      <div class="cmsg-time">${esc(clock(m.at))}</div></div></div>`;
+    const media = mediaHtml(m);
+    // With a file, the text is its caption (the stored text is a label like "📷 Photo").
+    const text = media ? (m.media.caption ? textHtml(m.media.caption) : '') : textHtml(m.content);
+    const tpl = m.kind === 'template' ? '<span class="cmsg-kind">Template</span> ' : '';
+    return `<div class="cmsg ${cls}${media ? ' has-media' : ''}"><div class="cmsg-bubble">
+      ${who ? `<div class="cmsg-who">${tpl}${esc(who)}</div>` : ''}${media}${text}
+      <div class="cmsg-time">${esc(clock(m.at))} ${ticksHtml(m)}</div></div></div>`;
   }
 
   function assigneeOptions(c) {
@@ -265,7 +311,11 @@ export function initCustomersView({ toast }) {
     // A poll re-render must not steal the cursor from someone typing.
     const hadFocus = keepComposer && oldInput && document.activeElement === oldInput;
     const caret = hadFocus ? [oldInput.selectionStart, oldInput.selectionEnd] : null;
+    const activeParam = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.tplParam;
     const name = displayName(c);
+    const win = windowInfo(c);
+    const templateOnly = !!(win && !win.open && state.mode === 'reply');
+    if (templateOnly && state.tpl.convId !== c.id) loadTemplates(c.id);
     threadEl.innerHTML = `
       <header class="cinbox-thread-head">
         <button type="button" class="cinbox-back" aria-label="Back to the list">
@@ -274,7 +324,7 @@ export function initCustomersView({ toast }) {
         <span class="cinbox-avatar" aria-hidden="true">${esc(initials(name))}</span>
         <div class="cinbox-thread-title">
           <h2>${esc(name)}</h2>
-          <p>${esc([c.contact && (c.contact.email || c.contact.phone), c.chatbotName, 'Website chat'].filter(Boolean).join(' · '))}</p>
+          <p>${isWhatsApp(c) ? `<span class="cinbox-ch" title="WhatsApp">${WA_ICON}</span>` : ''}${esc([c.contact && (c.contact.phone || c.contact.email), c.chatbotName, isWhatsApp(c) ? 'WhatsApp' : 'Website chat'].filter(Boolean).join(' · '))}</p>
         </div>
         <div class="cinbox-thread-actions">
           <button type="button" class="cinbox-side-btn" data-act="side" aria-expanded="${state.sideOpen}">Contact</button>
@@ -291,21 +341,30 @@ export function initCustomersView({ toast }) {
         <span>${esc(aiBannerText(c))}</span>
         <button type="button" class="cinbox-link" data-act="ai">${c.aiPaused ? 'Resume AI' : 'Pause AI'}</button>
       </div>
+      ${win ? `<div class="cinbox-window ${win.open ? (win.expiring ? 'expiring' : 'open') : 'closed'}">
+        <span class="cinbox-ch" aria-hidden="true">${WA_ICON}</span>
+        <span>${win.open
+          ? `You can reply freely for ${fmtLeft(win.left)}. After that WhatsApp only allows approved templates.`
+          : 'More than 24 hours since the customer last wrote: send an approved template. Free replies open again when they answer.'}</span>
+      </div>` : ''}
       <div class="cinbox-messages" aria-live="polite">${state.messages.map(messageHtml).join('') || '<p class="cinbox-empty">No messages yet.</p>'}</div>
       <form class="cinbox-composer ${state.mode}">
         <div class="cinbox-modes" role="tablist" aria-label="Reply or note">
           <button type="button" role="tab" data-mode="reply" aria-selected="${state.mode === 'reply'}" class="${state.mode === 'reply' ? 'active' : ''}">Reply</button>
           <button type="button" role="tab" data-mode="note" aria-selected="${state.mode === 'note'}" class="${state.mode === 'note' ? 'active' : ''}">Internal note</button>
         </div>
-        ${state.mode === 'reply' ? `<div class="cinbox-draft-row">
+        ${templateOnly ? templateHtml(c) : ''}
+        ${state.mode === 'reply' && !templateOnly ? `<div class="cinbox-draft-row">
           <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''}>${state.drafting ? 'Drafting…' : '✨ Draft reply'}</button>
           <button type="button" class="cinbox-draft" data-act="qr" title="Quick replies (type / in the box)">⚡ Quick replies</button>
+          ${win ? `<button type="button" class="cinbox-draft" data-act="attach"${state.attaching ? ' disabled' : ''} title="Send a photo, PDF, document, video or voice note (max 16 MB)">${state.attaching ? 'Sending file…' : '📎 Attach'}</button>
+            <input type="file" class="cinbox-file" hidden accept="image/jpeg,image/png,application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg">` : ''}
           ${state.draftSources.length ? `<span class="cinbox-draft-src">Based on: ${state.draftSources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || x.url)}</a>`).join(', ')}</span>` : ''}
         </div>` : ''}
         <div class="cinbox-qr" role="listbox" aria-label="Quick replies" hidden></div>
-        <div class="cinbox-compose-row">
+        <div class="cinbox-compose-row"${templateOnly ? ' hidden' : ''}>
           <textarea class="cinbox-input" rows="2" maxlength="2000" aria-label="${state.mode === 'note' ? 'Internal note' : 'Reply to the customer'}"
-            placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : 'Reply to the customer…  (Enter to send, Shift+Enter for a new line)'}">${esc(draft)}</textarea>
+            placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : `Reply ${win ? 'on WhatsApp' : 'to the customer'}…  (Enter to send, Shift+Enter for a new line)`}">${esc(draft)}</textarea>
           <button type="submit" class="cinbox-send"${state.sending ? ' disabled' : ''}>${state.mode === 'note' ? 'Add note' : 'Send'}</button>
         </div>
       </form>`;
@@ -316,7 +375,99 @@ export function initCustomersView({ toast }) {
       input.focus();
       try { input.setSelectionRange(caret[0], caret[1]); } catch { /* ignore */ }
     }
+    if (activeParam != null) threadEl.querySelector(`[data-tpl-param="${Number(activeParam)}"]`)?.focus();
     root.classList.toggle('show-side', !!state.sideOpen);
+  }
+
+  /* ---------- WhatsApp templates + files ---------- */
+  function templateHtml(c) {
+    const t = state.tpl;
+    if (t.convId !== c.id || t.loading || !t.list) return '<p class="cinbox-muted cinbox-tpl-note">Loading templates…</p>';
+    if (t.error) return `<p class="cinbox-error cinbox-tpl-note" role="alert">${esc(t.error)}</p>`;
+    if (!t.list.length) {
+      return '<p class="cinbox-muted cinbox-tpl-note">No approved templates yet. The workspace owner can fetch them on Customer Executive › WhatsApp after creating them in Meta.</p>';
+    }
+    const sel = t.list.find((x) => x.id === t.id);
+    return `<div class="cinbox-tpl">
+      <label class="cinbox-select"><span class="sr-only">Template</span>
+        <select data-tpl="pick" aria-label="Choose a template">
+          <option value="">Choose a template…</option>
+          ${t.list.map((x) => `<option value="${esc(x.id)}"${x.id === t.id ? ' selected' : ''}>${esc(x.name)} (${esc(x.language)})</option>`).join('')}
+        </select></label>
+      ${sel ? `
+        ${sel.variables ? `<div class="cinbox-tpl-vars">${Array.from({ length: sel.variables }, (_, i) => `<label>{{${i + 1}}}
+          <input data-tpl-param="${i}" maxlength="1000" value="${esc(t.params[i] || '')}" autocomplete="off"></label>`).join('')}</div>` : ''}
+        <div class="cinbox-tpl-preview" aria-live="polite">${textHtml(renderTpl(sel.body, t.params))}</div>
+        <button type="button" class="cinbox-send" data-act="tpl-send"${state.sending ? ' disabled' : ''}>Send template</button>` : ''}
+    </div>`;
+  }
+  function renderTpl(body, params) {
+    return String(body || '').replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => params[Number(n) - 1] || m);
+  }
+  async function loadTemplates(convId) {
+    state.tpl = { convId, list: null, loading: true, id: '', params: [], error: '' };
+    try {
+      const d = await customerInboxTemplates(convId);
+      if (state.tpl.convId !== convId) return;
+      state.tpl.list = d.templates || [];
+    } catch (e) {
+      if (state.tpl.convId !== convId) return;
+      state.tpl.list = [];
+      state.tpl.error = e.message || 'Could not load templates';
+    }
+    state.tpl.loading = false;
+    if (state.selectedId === convId) renderThread({ keepComposer: true });
+  }
+  async function sendTemplate() {
+    const t = state.tpl;
+    const sel = t.list && t.list.find((x) => x.id === t.id);
+    if (!sel || state.sending || !state.selectedId) return;
+    const params = Array.from({ length: sel.variables }, (_, i) => String(t.params[i] || '').trim());
+    if (params.some((p) => !p)) { toast(`Fill in all ${sel.variables} template variables`, 'error'); return; }
+    state.sending = true;
+    try {
+      await customerInboxSendTemplate(state.selectedId, sel.id, params);
+      state.tpl.id = ''; state.tpl.params = [];
+      toast('Template sent', 'success');
+      await loadThread();
+      loadList();
+    } catch (e) {
+      toast(e.message || 'Could not send the template', 'error');
+    } finally {
+      state.sending = false;
+      renderThread({ keepComposer: true });
+    }
+  }
+  function readBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1] || '');
+      r.onerror = () => reject(new Error('Could not read the file'));
+      r.readAsDataURL(file);
+    });
+  }
+  async function attachFile(file) {
+    if (!file || !state.selectedId || state.attaching) return;
+    if (file.size > MAX_FILE) { toast('Files can be at most 16 MB on WhatsApp', 'error'); return; }
+    const id = state.selectedId;
+    const input = threadEl.querySelector('.cinbox-input');
+    const caption = input ? input.value.trim() : '';
+    state.attaching = true;
+    renderThread({ keepComposer: true });
+    try {
+      const data = await readBase64(file);
+      await customerInboxAttach(id, { name: file.name, mime: file.type, data, caption });
+      const fresh = threadEl.querySelector('.cinbox-input');
+      if (fresh && caption) fresh.value = '';
+      toast('File sent', 'success');
+      await loadThread();
+      loadList();
+    } catch (e) {
+      toast(e.message || 'Could not send the file', 'error');
+    } finally {
+      state.attaching = false;
+      renderThread({ keepComposer: true });
+    }
   }
 
   function renderSide() {
@@ -415,7 +566,7 @@ export function initCustomersView({ toast }) {
       ${consents}
       <h3>Conversation</h3>
       <dl>
-        ${row('Channel', 'Website chat')}
+        ${row('Channel', isWhatsApp(c) ? 'WhatsApp' : 'Website chat')}
         ${row('Chatbot', c.chatbotName)}
         ${row('Started', c.startedAt ? new Date(c.startedAt).toLocaleString() : '')}
         ${row('Last message', c.lastInboundAt ? relativeTime(c.lastInboundAt) : '')}
@@ -593,6 +744,7 @@ export function initCustomersView({ toast }) {
       if (!note && state.conversation && !state.conversation.aiPaused) state.conversation.aiPaused = true;
     } catch (e) {
       toast(e.message || 'Could not send', 'error');
+      if (e.code === 'window_closed') await loadThread();
     } finally {
       state.sending = false;
       const btn = threadEl.querySelector('.cinbox-send');
@@ -684,6 +836,8 @@ export function initCustomersView({ toast }) {
       updatePicker(input, true);
       return;
     }
+    if (e.target.closest('[data-act="tpl-send"]')) { sendTemplate(); return; }
+    if (e.target.closest('[data-act="attach"]')) { threadEl.querySelector('.cinbox-file')?.click(); return; }
     const qrItem = e.target.closest('[data-qr]');
     if (qrItem) {
       insertQuickReply(state.qr.items.find((q) => q.id === qrItem.dataset.qr));
@@ -695,6 +849,13 @@ export function initCustomersView({ toast }) {
     }
   });
   threadEl.addEventListener('change', (e) => {
+    if (e.target.classList.contains('cinbox-file')) { attachFile(e.target.files && e.target.files[0]); e.target.value = ''; return; }
+    if (e.target.dataset.tpl === 'pick') {
+      state.tpl.id = e.target.value; state.tpl.params = [];
+      renderThread({ keepComposer: true });
+      threadEl.querySelector('[data-tpl-param="0"]')?.focus();
+      return;
+    }
     const sel = e.target.closest('select[data-act]');
     if (!sel) return;
     if (sel.dataset.act === 'status') update({ status: sel.value }, `Marked ${STATUS_LABEL[sel.value].toLowerCase()}`);
@@ -702,6 +863,13 @@ export function initCustomersView({ toast }) {
   });
   threadEl.addEventListener('submit', (e) => { e.preventDefault(); send(); });
   threadEl.addEventListener('input', (e) => {
+    if (e.target.dataset.tplParam != null) {
+      state.tpl.params[Number(e.target.dataset.tplParam)] = e.target.value;
+      const sel = state.tpl.list && state.tpl.list.find((x) => x.id === state.tpl.id);
+      const prev = threadEl.querySelector('.cinbox-tpl-preview');
+      if (sel && prev) prev.innerHTML = textHtml(renderTpl(sel.body, state.tpl.params));
+      return;
+    }
     if (e.target.classList.contains('cinbox-input')) updatePicker(e.target);
   });
   threadEl.addEventListener('keydown', (e) => {

@@ -172,6 +172,36 @@ async function main() {
     check('listInboxConversations: assigned / by chatbot / none / all', mine.length === 1 && byBot.length === 2 && none.length === 0 && all.length === 2,
       JSON.stringify([mine.length, byBot.length, none.length, all.length]));
 
+    console.log('\n=== WhatsApp on Postgres (05.2 D) ===');
+    process.env.INTEGRATIONS_ENCRYPTION_KEY = 'pg-test-passphrase';
+    const wa = require('../src/whatsapp/store');
+    const sa = await wa.saveAccount(dir, { workspaceId: ws.id, chatbotId: cb.id, phoneNumberId: '1111111111', wabaId: '5555555555', token: 'EAAG-secret-token', displayPhone: '+1 555', userId: 'u1' });
+    const sa2 = await wa.saveAccount(dir, { workspaceId: ws.id, chatbotId: cb.id, phoneNumberId: '1111111111', wabaId: '5555555555', token: null, displayPhone: '+1 555 0' });
+    const byPhone = await wa.getAccountByPhoneNumberId(dir, '1111111111');
+    check('stage D: account saved encrypted, update keeps the token, lookup by number', sa.account && sa2.account.id === sa.account.id && byPhone.display_phone === '+1 555 0' && !String(byPhone.token_enc).includes('EAAG') && wa.tokenOf(dir, byPhone) === 'EAAG-secret-token', JSON.stringify([sa, sa2]).slice(0, 300));
+    const wc = await conversations.createConversation(dir, { chatbotId: cb.id, publishKey: null, channel: 'whatsapp', waAccountId: sa.account.id, externalUserId: '447700900123', contactName: 'Priya', contactPhone: '+447700900123' });
+    const found = await conversations.findWhatsAppConversation(dir, sa.account.id, '447700900123');
+    check('stage D: WhatsApp conversation (no publish key) found by number + customer', wc.channel === 'whatsapp' && found && found.id === wc.id && found.contact_phone === '+447700900123', JSON.stringify(found));
+    const wm = await conversations.addMessage(dir, { conversationId: wc.id, role: 'user', content: 'photo', externalId: 'wamid.A', kind: 'image', media: { id: '222', mime: 'image/jpeg' } });
+    await conversations.addMessage(dir, { conversationId: wc.id, role: 'assistant', content: 'hi', externalId: 'wamid.B', status: 'sent', kind: 'text' });
+    await conversations.addMessage(dir, { conversationId: wc.id, role: 'note', content: 'n1' });
+    await conversations.addMessage(dir, { conversationId: wc.id, role: 'note', content: 'n2' });
+    let dupErr = null;
+    try { await conversations.addMessage(dir, { conversationId: wc.id, role: 'user', content: 'again', externalId: 'wamid.A' }); } catch (e) { dupErr = e; }
+    const back = await conversations.getMessageByExternalId(dir, 'wamid.A');
+    const media = typeof back.media === 'string' ? JSON.parse(back.media) : back.media;
+    check('stage D: wamid unique (NULLs allowed), media JSONB reads back', !!dupErr && media.id === '222' && back.id === wm.id, String(dupErr && dupErr.message));
+    await conversations.updateDelivery(dir, 'wamid.B', 'read');
+    await conversations.updateDelivery(dir, 'wamid.B', 'delivered');
+    await conversations.updateDelivery(dir, 'wamid.B', 'failed', 'x');
+    check('stage D: delivery ticks forward-only on Postgres', (await conversations.getMessageByExternalId(dir, 'wamid.B')).status === 'read');
+    const tpls = await wa.replaceTemplates(dir, sa.account.id, [{ name: 'order_update', language: 'en', status: 'APPROVED', components: [{ type: 'BODY', text: 'Hi {{1}}' }] }]);
+    const tl = await wa.listTemplates(dir, sa.account.id);
+    const tget = await wa.getTemplate(dir, tpls[0].id);
+    check('stage D: templates stored, components JSONB, sendable', tl.length === 1 && wa.wireTemplate(tl[0]).sendable && wa.wireTemplate(tl[0]).variables === 1 && tget.components[0].type === 'BODY', JSON.stringify(tl));
+    await wa.deleteAccount(dir, sa.account.id);
+    check('stage D: disconnect removes account + templates', !(await wa.getAccount(dir, sa.account.id)) && (await wa.listTemplates(dir, sa.account.id)).length === 0);
+
     console.log('\n=== leads on Postgres ===');
     const lead = await leads.createLead(dir, { chatbotId: cb.id, email: 'p@example.com', name: 'Priya', conversation: [{ role: 'user', content: 'hi' }], consent: true, sourceUrl: '' });
     check('lead with a transcript saved (JSONB, was TEXT[])', lead && lead.id && !lead.error, JSON.stringify(lead).slice(0, 200));

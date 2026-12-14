@@ -20,7 +20,9 @@ const { indexFor, search } = require('./retrieval');
 const NO_ANSWER = 'NO_ANSWER';
 const MAX_CONTEXT_CHARS = 7000;
 
-function dontKnow() {
+/** `contactKnown`: we already have their email/phone (e.g. WhatsApp), so don't ask again. */
+function dontKnow(contactKnown = false) {
+  if (contactKnown === true) return "I'm sorry, I don't have that information on our website yet. I've asked someone from our team to reply to you here.";
   return "I'm sorry, I don't have that information on our website yet. If you share your name and email or phone, someone from our team will get back to you.";
 }
 
@@ -64,7 +66,7 @@ function mapCitations(text, results) {
  * @param {Array}  [p.items]     knowledge items (tests); loaded when omitted
  * @returns {Promise<{ answer, sources: Array<{url,title,knowledgeId}>, grounded: boolean, confidence: number, retrieval }>}
  */
-async function answerVisitor({ dataDir, chatbot, message, history = [], llm = null, items = null }) {
+async function answerVisitor({ dataDir, chatbot, message, history = [], llm = null, items = null, contactKnown = false }) {
   const question = String(message || '').trim().slice(0, 1000);
   const hist = cleanHistory(history);
   const knowledge = items || (await getKnowledge(dataDir, chatbot.workspace_id));
@@ -83,7 +85,7 @@ async function answerVisitor({ dataDir, chatbot, message, history = [], llm = nu
 
   // Corrective step 2: nothing relevant → don't let the model guess.
   if (!found.results.length || (found.weak && found.coverage < 0.25)) {
-    return { answer: dontKnow(chatbot.name), sources: [], grounded: false, confidence: 0, retrieval };
+    return { answer: dontKnow(contactKnown === true), sources: [], grounded: false, confidence: 0, retrieval };
   }
 
   if (!llm) {
@@ -144,7 +146,7 @@ ${context.trim()}`;
 
   // Corrective step 3: the model says the passages don't cover it.
   if (!raw || raw.includes(NO_ANSWER)) {
-    return { answer: dontKnow(chatbot.name), sources: [], grounded: false, confidence: 0, retrieval };
+    return { answer: dontKnow(contactKnown === true), sources: [], grounded: false, confidence: 0, retrieval };
   }
 
   const { text, sources } = mapCitations(raw, usable);
