@@ -29,6 +29,7 @@
  *   DELETE /contacts/:id/tags/:tagId
  *   DELETE /tags/:id                       (owner/admin)
  *   GET   /quick-replies?workspaceId=      POST /quick-replies   PATCH|DELETE /quick-replies/:id
+ *   (stage F) /conversations/:id/crm also carries the contact's deals + pipelines; deals live at /api/deals
  *
  * Stage D — WhatsApp chats (channel 'whatsapp'):
  *   POST  /conversations/:id/messages      replies go out through Meta; only inside the 24h window
@@ -43,6 +44,8 @@ const conversations = require('../customerExecutive/conversations');
 const { listWorkspaces, getWorkspace } = require('../customerExecutive/store');
 const { listLeads } = require('../customerExecutive/leads');
 const crm = require('./crm');
+const { workspaceAccess: sharedWorkspaceAccess } = require('./access');
+const deals = require('../deals/store');
 const { listChatbots, getChatbotById, replySettings } = require('../customerExecutive/chatbots');
 const { listUsers } = require('../auth/store');
 const { answerVisitor } = require('../customerExecutive/answer');
@@ -128,17 +131,7 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
    *   manage: founder/admin or the workspace creator (merge, delete tags, edit quick replies)
    *   use:    also anyone with a chat from that workspace assigned to them
    */
-  async function workspaceAccess(user, workspaceId) {
-    const ws = workspaceId ? await getWorkspace(dataDir, workspaceId) : null;
-    if (!ws) return null;
-    if (isAdmin(user) || ws.creator_id === user.id) return { ws, manage: true };
-    const mine = await conversations.listInboxConversations(dataDir, { chatbotIds: [], userId: String(user.id) });
-    for (const c of mine) {
-      const b = await getChatbotById(dataDir, c.chatbot_id);
-      if (b && b.workspace_id === ws.id) return { ws, manage: false };
-    }
-    return null;
-  }
+  const workspaceAccess = (user, workspaceId) => sharedWorkspaceAccess(dataDir, user, workspaceId);
   const botName = (bots, id) => (bots.get(String(id)) || {}).name || 'Website chat';
 
   async function userNames() {
@@ -592,12 +585,27 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     return access ? { contact, ...access } : null;
   }
 
+  /** Stage F: this contact's deals (or ones linked to this chat) for the panel. */
+  async function dealsFor(workspaceId, contact, conv, pipes) {
+    const list = await deals.dealsForContact(dataDir, workspaceId, { contactId: contact ? contact.id : null, conversationId: conv.id });
+    if (!list.length) return [];
+    const stages = new Map(pipes.flatMap((p) => p.stages.map((s) => [s.id, { ...s, pipelineName: p.name }])));
+    return list.map((d) => {
+      const s = stages.get(d.stage_id) || {};
+      return {
+        id: d.id, title: d.title, value: d.value_cents == null ? null : d.value_cents / 100, currency: d.currency,
+        expectedClose: d.expected_close || null, stageId: d.stage_id, stageName: s.name || '—', stageKind: s.kind || 'open',
+        pipelineId: d.pipeline_id, pipelineName: s.pipelineName || '', updatedAt: d.updated_at,
+      };
+    });
+  }
+
   // Everything the contact panel needs for one chat.
   router.get('/conversations/:id/crm', wrap(async (req, res) => {
     const ctx = await loadChatContext(req.user, req.params.id);
     if (!ctx) return res.status(404).json({ error: 'Conversation not found' });
     let { conv } = ctx;
-    if (!ctx.ws) return res.json({ workspace: null, contact: null, allTags: [], history: [], consents: [], quickReplies: [] });
+    if (!ctx.ws) return res.json({ workspace: null, contact: null, allTags: [], history: [], consents: [], quickReplies: [], deals: [], dealPipelines: [] });
 
     // Chats from before contacts existed: link them now from what the visitor gave.
     if (!conv.contact_id && (conv.contact_email || conv.contact_phone)) {
@@ -608,10 +616,11 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       }
     }
     const contact = conv.contact_id ? await crm.getContact(dataDir, conv.contact_id) : null;
-    const [tags, allTags, quickReplies] = await Promise.all([
+    const [tags, allTags, quickReplies, pipes] = await Promise.all([
       contact ? crm.tagsForContact(dataDir, contact.id) : [],
       crm.listTags(dataDir, ctx.ws.id),
       crm.listQuickReplies(dataDir, ctx.ws.id),
+      deals.listPipelines(dataDir, ctx.ws.id),
     ]);
     const history = contact
       ? (await conversations.listByContact(dataDir, contact.id)).filter((c) => c.id !== conv.id).slice(0, 10).map((c) => ({
@@ -625,6 +634,10 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       history,
       consents: await consentsFor(contact),
       quickReplies: quickReplies.map((q) => ({ id: q.id, shortcut: q.shortcut, body: q.body })),
+      deals: await dealsFor(ctx.ws.id, contact, conv, pipes),
+      // Pipelines + stages for the "+ Deal" form and the stage pickers.
+      dealPipelines: pipes.map((p) => ({ id: p.id, name: p.name, currency: p.currency || 'INR',
+        stages: p.stages.map((st) => ({ id: st.id, name: st.name, kind: st.kind || 'open' })) })),
     });
   }));
 
@@ -684,7 +697,10 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
     if (!found.manage) return res.status(403).json({ error: 'Only the workspace owner or an admin can merge contacts.' });
     const otherId = String((req.body && req.body.otherId) || '');
     const r = await crm.mergeContacts(dataDir, found.contact.id, otherId, {
-      reassignConversations: (from, to) => conversations.reassignContact(dataDir, from, to),
+      reassignConversations: async (from, to) => {
+        await conversations.reassignContact(dataDir, from, to);
+        await deals.reassignContact(dataDir, from, to);
+      },
     });
     if (r.error) return res.status(400).json({ error: r.error });
     res.json({ contact: wireContactRecord(r.contact, await crm.tagsForContact(dataDir, r.contact.id)) });

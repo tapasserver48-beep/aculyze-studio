@@ -1216,6 +1216,8 @@ app.use('/api/customer-inbox', require('./src/customerInbox/routes').createCusto
 app.use('/api/whatsapp', require('./src/whatsapp/routes').createWhatsAppRouter({ dataDir: DATA_DIR, llm: provider }));
 // Phase 05.2 E — WhatsApp broadcasts (approved template → opted-in contacts by tag).
 app.use('/api/broadcasts', require('./src/broadcasts/routes').createBroadcastsRouter({ dataDir: DATA_DIR }));
+// Phase 05.2 F — deals pipeline (Kanban per business, deals linked to contacts/chats).
+app.use('/api/deals', require('./src/deals/routes').createDealsRouter({ dataDir: DATA_DIR }));
 // The broadcast hook is filled in once the HTTP server exists (see below).
 let chatBroadcast = null;
 app.use('/api/chat', createChatRouter({ dataDir: DATA_DIR, broadcast: (...a) => chatBroadcast && chatBroadcast(...a) }));

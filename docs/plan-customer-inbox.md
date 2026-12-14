@@ -1,6 +1,6 @@
 # Plan — Customer Inbox (Phase 05.2), ideas from wacrm
 
-Status: written 2026-12-14. **Stages A–E built** (see [phase-05.2a-customer-inbox.md](phase-05.2a-customer-inbox.md), [phase-05.2b-ai-handoff.md](phase-05.2b-ai-handoff.md), [phase-05.2c-contacts-tags.md](phase-05.2c-contacts-tags.md), [phase-05.2d-whatsapp.md](phase-05.2d-whatsapp.md), [phase-05.2e-broadcasts.md](phase-05.2e-broadcasts.md)); F not started.
+Status: written 2026-12-14. **All stages (A–F) built** (see [phase-05.2a-customer-inbox.md](phase-05.2a-customer-inbox.md), [phase-05.2b-ai-handoff.md](phase-05.2b-ai-handoff.md), [phase-05.2c-contacts-tags.md](phase-05.2c-contacts-tags.md), [phase-05.2d-whatsapp.md](phase-05.2d-whatsapp.md), [phase-05.2e-broadcasts.md](phase-05.2e-broadcasts.md), [phase-05.2f-pipeline.md](phase-05.2f-pipeline.md)).
 
 Source: [ArnasDon/wacrm](https://github.com/ArnasDon/wacrm), an MIT-licensed WhatsApp CRM
 (~700 files, Next.js 16 + Supabase + TypeScript). The whole repo was surveyed. Like with
@@ -152,6 +152,7 @@ Rules from earlier audits apply:
   to a contact and conversation.
 - "Create deal" from the thread; deal shown in the contact panel.
 - The Sales Development Rep can create deals from replies to its outreach (optional, later).
+- Built: Customer Executive › Pipeline tab (full width, Zara folds away), deals in the contact panel. The SDR link is not built.
 
 ## Order and size
 

@@ -469,13 +469,16 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- Zara copilot panel open/close (independent of the sidebar) ---------- */
 const K_COPILOT = 'zara:copilot-collapsed:v1';
-// Customer Inbox focus mode folds Zara away for room, without touching the saved choice.
+// Focus modes fold Zara away for room, without touching the saved choice:
+// Inbox › Customers ('inbox-focus') and Customer Executive › Pipeline ('pipeline-focus').
 let copilotAutoFolded = false;
-function setInboxFocus(on) {
-  const was = document.body.classList.contains('inbox-focus');
+const FOCUS_MODES = ['inbox-focus', 'pipeline-focus'];
+function setInboxFocus(on) { setFocusMode('inbox-focus', on); }
+function setFocusMode(cls, on) {
+  const was = document.body.classList.contains(cls);
   if (was === !!on) return;
-  document.body.classList.toggle('inbox-focus', !!on);
-  if (on) {
+  document.body.classList.toggle(cls, !!on);
+  if (FOCUS_MODES.some((c) => document.body.classList.contains(c))) {
     if (!els.copilot || els.copilot.classList.contains('collapsed')) return;
     els.copilot.classList.add('collapsed');
     document.body.classList.add('copilot-collapsed');
@@ -969,6 +972,7 @@ function setView(view) {
     else customersView.hide();
     setInboxFocus(next === 'inbox' && chatState.mode === 'customers');
   }
+  if (typeof customerView !== 'undefined' && customerView) setFocusMode('pipeline-focus', next === 'customer' && customerView.isPipeline());
   els.viewAdmin?.classList.toggle('active', next === 'admin');
   els.viewTasks?.classList.toggle('active', next === 'tasks');
   els.viewChief?.classList.toggle('active', next === 'chief');
@@ -8375,7 +8379,14 @@ var chiefView = initChiefView({
 function refreshTasks() { return tasksView ? tasksView.refresh() : undefined; }
 function chiefOnOpen() { if (chiefView) chiefView.onOpen(); }
 var executiveView = initExecutiveView({ toast, confirm: showAppConfirm });
-var customerView = initCustomerView({ toast, confirm: showAppConfirm });
+var customerView = initCustomerView({
+  toast,
+  confirm: showAppConfirm,
+  // The Pipeline tab takes the whole width (Zara folds away, like Inbox › Customers).
+  onWide: (on) => setFocusMode('pipeline-focus', on && state.activeView === 'customer'),
+  // Pipeline › deal › "Open chat": jump to that chat in Inbox › Customers.
+  openChat: (id) => { setView('inbox'); setInboxMode('customers'); customersView.openChat(id); },
+});
 var researchView = initResearchView({ toast, confirm: showAppConfirm });
 var sdrView = initSdrView({ toast, confirm: showAppConfirm });
 var dataView = initDataView({ toast });

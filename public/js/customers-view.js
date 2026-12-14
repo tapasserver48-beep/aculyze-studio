@@ -14,9 +14,10 @@ import {
   customerInboxRead, customerInboxAssignees, customerInboxUnread, customerInboxDraft,
   customerInboxCrm, customerInboxAddContact, customerContactUpdate, customerContactOptIn, customerContactsSearch, customerContactMerge,
   customerContactAddTag, customerContactRemoveTag, customerTagDelete, customerQuickReplySave, customerQuickReplyDelete,
-  customerInboxTemplates, customerInboxSendTemplate, customerInboxAttach,
+  customerInboxTemplates, customerInboxSendTemplate, customerInboxAttach, dealCreate, dealMove,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
+import { money, dueLabel, CURRENCIES } from './deals-view.js';
 
 const FILTERS = [
   ['all', 'All'], ['handoff', 'Needs you'], ['unread', 'Unread'], ['waiting', 'Waiting'], ['expiring', 'Expiring'], ['unassigned', 'Unassigned'],
@@ -126,6 +127,7 @@ export function initCustomersView({ toast }) {
     crm: null, // contact panel data for the open chat
     sideOpen: false, // narrow layouts: contact panel as an overlay
     contactForm: false, // add/edit contact form open
+    dealForm: null, // stage F: { pipelineId, title } while adding a deal
     contactError: '',
     duplicateId: null,
     tagFormOpen: false,
@@ -579,6 +581,8 @@ export function initCustomersView({ toast }) {
         <button type="button" class="cinbox-link" data-side-act="edit">+ Add contact</button>`;
     }
 
+    const deals = crm && ws ? dealsHtml(crm) : '';
+
     const history = crm && crm.history && crm.history.length ? `
       <h3>Other chats</h3>
       <ul class="cinbox-history">${crm.history.map((h) => `<li><button type="button" data-side-act="open" data-id="${esc(h.id)}">
@@ -604,6 +608,7 @@ export function initCustomersView({ toast }) {
       ${close}
       <h3>Contact</h3>
       ${contactHtml}
+      ${deals}
       ${history}
       ${consents}
       <h3>Conversation</h3>
@@ -617,6 +622,41 @@ export function initCustomersView({ toast }) {
         ${row('Handed over', c.handoffLabel || '')}
       </dl>
       ${qrManage}`;
+  }
+
+  /** Stage F: this contact's deals, a stage picker each, and "+ Deal". */
+  function dealsHtml(crm) {
+    const pipes = crm.dealPipelines || [];
+    if (!pipes.length) return '';
+    const list = crm.deals || [];
+    const ct = crm.contact;
+    const f = state.dealForm;
+    const pipe = f ? pipes.find((p) => p.id === f.pipelineId) || pipes[0] : null;
+    const curs = pipe && !CURRENCIES.includes(pipe.currency) ? [pipe.currency, ...CURRENCIES] : CURRENCIES;
+    const form = f ? `<form class="cinbox-cform cinbox-dealform" data-side-form="deal">
+        <label>Deal<input name="title" maxlength="120" value="${esc(f.title)}" placeholder="e.g. Website redesign" required autocomplete="off"></label>
+        <div class="cinbox-deal-row">
+          <label>Value<input name="value" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+          <label>Currency<select name="currency">${curs.map((c) => `<option${c === pipe.currency ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        </div>
+        ${pipes.length > 1 ? `<label>Pipeline<select name="pipelineId" data-side-input="deal-pipe">${pipes.map((p) => `<option value="${esc(p.id)}"${p.id === pipe.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+        <label>Stage<select name="stageId">${pipe.stages.map((st) => `<option value="${esc(st.id)}">${esc(st.name)}</option>`).join('')}</select></label>
+        <div class="cinbox-cform-actions"><button type="submit" class="cinbox-btn">Add deal</button>
+        <button type="button" class="cinbox-link" data-side-act="deal-cancel">Cancel</button></div>
+      </form>` : '';
+    const items = list.map((d) => {
+      const p = pipes.find((x) => x.id === d.pipelineId);
+      const meta = [money(d.value, d.currency), d.expectedClose ? `close ${dueLabel(d.expectedClose)}` : '', pipes.length > 1 && p ? p.name : '']
+        .filter(Boolean).join(' · ');
+      return `<li class="cinbox-deal is-${esc(d.stageKind)}">
+        <div><strong>${esc(d.title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</div>
+        ${p ? `<select data-side-input="deal-stage" data-id="${esc(d.id)}" aria-label="Stage of ${esc(d.title)}">${p.stages.map((st) => `<option value="${esc(st.id)}"${st.id === d.stageId ? ' selected' : ''}>${esc(st.name)}</option>`).join('')}</select>` : `<small>${esc(d.stageName)}</small>`}
+      </li>`;
+    }).join('');
+    return `
+      <h3>Deals ${f ? '' : '<button type="button" class="cinbox-link" data-side-act="deal-new">+ Deal</button>'}</h3>
+      ${items ? `<ul class="cinbox-deals">${items}</ul>` : f ? '' : `<p class="cinbox-muted">No deals${ct ? ' with this contact' : ' for this chat'} yet.</p>`}
+      ${form}`;
   }
 
   function qrForm(q) {
@@ -726,6 +766,7 @@ export function initCustomersView({ toast }) {
     state.contactForm = false; state.contactError = ''; state.duplicateId = null;
     state.tagFormOpen = false; state.mergeOpen = false; state.mergeResults = [];
     state.qrEditId = null; state.qr = { open: false, items: [], index: 0 };
+    state.dealForm = null;
     renderList();
     renderThread();
     renderSide();
@@ -967,6 +1008,16 @@ export function initCustomersView({ toast }) {
     }
     if (act === 'optin-out' && ct) { crmAction(() => customerContactOptIn(ct.id, false), 'Marked as opted out'); return; }
     if (act === 'open' && b.dataset.id) { openConversation(b.dataset.id); return; }
+    if (act === 'deal-new') {
+      const pipes = (state.crm && state.crm.dealPipelines) || [];
+      const who = (ct && (ct.company || ct.name)) || '';
+      state.dealForm = { pipelineId: pipes[0] ? pipes[0].id : null, title: who ? `${who} – ` : '' };
+      renderSide();
+      const input = sideEl.querySelector('[data-side-form="deal"] input[name="title"]');
+      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+      return;
+    }
+    if (act === 'deal-cancel') { state.dealForm = null; renderSide(); return; }
     if (act === 'qr-toggle') { state.qrManageOpen = !state.qrManageOpen; state.qrEditId = null; renderSide(); return; }
     if (act === 'qr-new') { state.qrEditId = 'new'; renderSide(); sideEl.querySelector('[data-side-form="qr"] input')?.focus(); return; }
     if (act === 'qr-edit') { state.qrEditId = b.dataset.id; renderSide(); return; }
@@ -974,6 +1025,19 @@ export function initCustomersView({ toast }) {
     if (act === 'qr-del') {
       if (!confirm('Delete this quick reply?')) return;
       crmAction(() => customerQuickReplyDelete(b.dataset.id), 'Quick reply deleted');
+    }
+  });
+  sideEl.addEventListener('change', (e) => {
+    const k = e.target.dataset.sideInput;
+    if (k === 'deal-stage') {
+      const sel = e.target;
+      crmAction(() => dealMove(sel.dataset.id, sel.value, 0), `Moved to ${sel.options[sel.selectedIndex].text}`);
+    }
+    if (k === 'deal-pipe' && state.dealForm) {
+      const form = e.target.closest('form');
+      state.dealForm = { pipelineId: e.target.value, title: form.elements.title.value };
+      renderSide();
+      sideEl.querySelector('[data-side-input="deal-pipe"]')?.focus();
     }
   });
   let mergeT = null;
@@ -1030,6 +1094,16 @@ export function initCustomersView({ toast }) {
       if (ok) { state.tagFormOpen = false; renderSide(); }
       return;
     }
+    if (kind === 'deal') {
+      const ws = state.crm && state.crm.workspace;
+      if (!String(fd.title || '').trim()) { form.elements.title.focus(); return; }
+      const ok = await crmAction(() => dealCreate({
+        workspaceId: ws && ws.id, pipelineId: fd.pipelineId || (state.dealForm && state.dealForm.pipelineId), stageId: fd.stageId,
+        title: fd.title, value: fd.value || null, currency: fd.currency, conversationId: state.selectedId, contactId: ct ? ct.id : undefined,
+      }), 'Deal added');
+      if (ok) { state.dealForm = null; renderSide(); }
+      return;
+    }
     if (kind === 'qr') {
       const ws = state.crm && state.crm.workspace;
       const id = form.dataset.id || null;
@@ -1073,6 +1147,11 @@ export function initCustomersView({ toast }) {
   }
 
   return {
+    /** Open one chat (e.g. from a deal in the pipeline); call after the tab is shown. */
+    openChat(id) {
+      if (!state.allowed || !id) return;
+      openConversation(id);
+    },
     /** The tab became active. */
     show() {
       if (!state.allowed) return;

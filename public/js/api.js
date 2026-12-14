@@ -1721,3 +1721,16 @@ export async function broadcastCreate(fields) { return authRequest(bc(''), { met
 export async function broadcastGet(id) { return authRequest(bc(`/${enc(id)}`)); }
 export async function broadcastCancel(id) { return authRequest(bc(`/${enc(id)}/cancel`), { method: 'POST' }); }
 export async function customerContactOptIn(id, optIn, source) { return authRequest(ci(`/contacts/${enc(id)}/opt-in`), { method: 'POST', body: { optIn, source } }); }
+
+// ---- Customer Inbox stage F: deals pipeline ----
+const dl = (p) => `/api/deals${p}`;
+export async function dealsBoard(workspaceId, pipelineId) { return authRequest(dl(`/board?workspaceId=${enc(workspaceId)}${pipelineId ? `&pipelineId=${enc(pipelineId)}` : ''}`)); }
+export async function dealsPipelines(workspaceId) { return authRequest(dl(`/pipelines?workspaceId=${enc(workspaceId)}`)); }
+export async function dealsCreatePipeline(fields) { return authRequest(dl('/pipelines'), { method: 'POST', body: fields }); }
+export async function dealsUpdatePipeline(id, fields) { return authRequest(dl(`/pipelines/${enc(id)}`), { method: 'PATCH', body: fields }); }
+export async function dealsSaveStages(id, stages) { return authRequest(dl(`/pipelines/${enc(id)}/stages`), { method: 'PUT', body: { stages } }); }
+export async function dealsDeletePipeline(id) { return authRequest(dl(`/pipelines/${enc(id)}`), { method: 'DELETE' }); }
+export async function dealCreate(fields) { return authRequest(dl(''), { method: 'POST', body: fields }); }
+export async function dealUpdate(id, fields) { return authRequest(dl(`/${enc(id)}`), { method: 'PATCH', body: fields }); }
+export async function dealMove(id, stageId, index) { return authRequest(dl(`/${enc(id)}/move`), { method: 'POST', body: { stageId, index } }); }
+export async function dealDelete(id) { return authRequest(dl(`/${enc(id)}`), { method: 'DELETE' }); }

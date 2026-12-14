@@ -12,6 +12,7 @@
 
 import { initWhatsAppSettings } from './whatsapp-settings.js';
 import { initBroadcastsView } from './broadcasts-view.js';
+import { initDealsView } from './deals-view.js';
 import {
   customerWorkspaces, customerCreateWorkspace, customerOverview, customerStartCrawl, customerCrawlStatus,
   customerCancelCrawl, customerDeletePage, customerCreateChatbot, customerUpdateChatbot, customerApproveChatbot,
@@ -38,10 +39,10 @@ function normaliseUrl(v) {
   return s.replace(/^http:\/\//i, 'https://');
 }
 
-export function initCustomerView({ toast, confirm }) {
+export function initCustomerView({ toast, confirm, openChat = null, onWide = () => {} }) {
   const $ = (id) => document.getElementById(id);
   const root = $('view-customer');
-  if (!root) return { onOpen: () => {} };
+  if (!root) return { onOpen: () => {}, isPipeline: () => false };
 
   const state = {
     workspaces: [],
@@ -59,6 +60,8 @@ export function initCustomerView({ toast, confirm }) {
   });
   // Customer Inbox stage E: WhatsApp broadcasts.
   const bcView = initBroadcastsView({ toast, confirm, getWorkspaceId: () => state.wsId });
+  // Customer Inbox stage F: deals pipeline (Kanban).
+  const dlView = initDealsView({ toast, confirm, getWorkspaceId: () => state.wsId, openChat });
   const siteUrl = () => {
     const ov = state.overview;
     if (!ov) return '';
@@ -80,6 +83,8 @@ export function initCustomerView({ toast, confirm }) {
     if (next === 'chats') loadConversations();
     if (next === 'whatsapp') waSettings.load();
     if (next === 'broadcasts') bcView.load(); else bcView.stop();
+    if (next === 'pipeline') dlView.load();
+    onWide(next === 'pipeline');
   }
   root.querySelectorAll('[data-ce-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.ceTab)));
   root.querySelector('.cs-tabs')?.addEventListener('keydown', (e) => {
@@ -455,6 +460,7 @@ export function initCustomerView({ toast, confirm }) {
     load({ keepChat: false }).then(() => {
       if (state.tab === 'whatsapp') waSettings.load();
       if (state.tab === 'broadcasts') bcView.load();
+      if (state.tab === 'pipeline') dlView.load();
     });
     renderChat();
   });
@@ -462,5 +468,6 @@ export function initCustomerView({ toast, confirm }) {
 
   return {
     onOpen() { load(); },
+    isPipeline: () => state.tab === 'pipeline',
   };
 }

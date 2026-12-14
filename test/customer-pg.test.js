@@ -231,6 +231,33 @@ async function main() {
     const two = await bs.listRecipients(dir, dupExt.id);
     check('stage E: unique external_id allows many NULLs', two.length === 2, JSON.stringify(two));
 
+    console.log('\n=== Deals pipeline on Postgres (05.2 F) ===');
+    {
+    const ds = require('../src/deals/store');
+    const [pa, pb] = await Promise.all([ds.listPipelines(dir, ws.id), ds.listPipelines(dir, ws.id)]);
+    const pipes = await ds.listPipelines(dir, ws.id);
+    check('stage F: default pipeline created once (ON CONFLICT)', pa.length === 1 && pb.length === 1 && pipes.length === 1 && pipes[0].stages.length === 6, JSON.stringify(pipes).slice(0, 300));
+    const pl = pipes[0];
+    const dA = await ds.createDeal(dir, { workspaceId: ws.id, pipelineId: pl.id, stage: pl.stages[0], title: 'A', value_cents: 125050, currency: 'INR', contactId: lone.id });
+    const dB = await ds.createDeal(dir, { workspaceId: ws.id, pipelineId: pl.id, stage: pl.stages[0], title: 'B' });
+    const col0 = (await ds.listDeals(dir, pl.id)).filter((d) => d.stage_id === pl.stages[0].id).map((d) => d.title);
+    check('stage F: deals saved, newest on top, BIGINT value read as number', col0.join() === 'B,A' && (await ds.getDeal(dir, dA.id)).value_cents === 125050, JSON.stringify(col0));
+    const wonStage = pl.stages.find((s) => s.kind === 'won');
+    const dMoved = await ds.moveDeal(dir, dA.id, wonStage, 0);
+    const dBack = await ds.moveDeal(dir, dA.id, pl.stages[0], 1);
+    const col0b = (await ds.listDeals(dir, pl.id)).filter((d) => d.stage_id === pl.stages[0].id).map((d) => d.title);
+    check("stage F: move to Won closes, back reopens, index respected", dMoved.closed_at > 0 && dBack.closed_at === null && col0b.join() === "B,A", JSON.stringify([dMoved, dBack, col0b]));
+    const upd = await ds.updateDeal(dir, dB.id, { title: 'B2', value_cents: null, notes: 'n', workspace_id: 'evil' });
+    check('stage F: update whitelists columns', upd.title === 'B2' && upd.value_cents === null && upd.workspace_id === ws.id, JSON.stringify(upd));
+    const cnt2 = await ds.countByStage(dir, pl.stages.map((s) => s.id));
+    const busy = await ds.saveStages(dir, pl.id, pl.stages.slice(1));
+    const ok = await ds.saveStages(dir, pl.id, [...pl.stages.map((s) => ({ id: s.id, name: s.name, kind: s.kind })), { name: 'Extra', kind: 'open' }]);
+    check('stage F: stage counts (numbered IN) + save stages', cnt2.get(pl.stages[0].id) === 2 && /still has 2/.test(busy.error) && ok.pipeline.stages.length === 7, JSON.stringify([busy, ok.pipeline && ok.pipeline.stages.length]));
+    const forContact = await ds.dealsForContact(dir, ws.id, { contactId: lone.id });
+    await ds.reassignContact(dir, lone.id, 'other-contact');
+    check('stage F: deals for a contact + reassign on merge', forContact.length === 1 && (await ds.getDeal(dir, dA.id)).contact_id === 'other-contact', JSON.stringify(forContact));
+
+    }
     console.log('\n=== leads on Postgres ===');
     const lead = await leads.createLead(dir, { chatbotId: cb.id, email: 'p@example.com', name: 'Priya', conversation: [{ role: 'user', content: 'hi' }], consent: true, sourceUrl: '' });
     check('lead with a transcript saved (JSONB, was TEXT[])', lead && lead.id && !lead.error, JSON.stringify(lead).slice(0, 200));

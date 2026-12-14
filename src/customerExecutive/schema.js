@@ -326,6 +326,59 @@ const TABLES = [
       'CREATE INDEX IF NOT EXISTS crm_broadcast_recipients_phone_idx ON crm_broadcast_recipients (phone)',
     ],
   },
+  // Customer Inbox stage F — deals pipeline (Phase 05.2 F).
+  {
+    name: 'crm_pipelines',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      name: 'TEXT NOT NULL',
+      currency: "TEXT NOT NULL DEFAULT 'INR'", // default for new deals
+      position: 'INTEGER NOT NULL DEFAULT 0',
+      created_at: 'BIGINT NOT NULL',
+    },
+    indexes: ['CREATE INDEX IF NOT EXISTS crm_pipelines_ws_idx ON crm_pipelines (workspace_id)'],
+  },
+  {
+    name: 'crm_pipeline_stages',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      pipeline_id: 'TEXT NOT NULL',
+      name: 'TEXT NOT NULL',
+      kind: "TEXT NOT NULL DEFAULT 'open'", // open | won | lost
+      position: 'INTEGER NOT NULL DEFAULT 0',
+      created_at: 'BIGINT NOT NULL',
+    },
+    indexes: ['CREATE INDEX IF NOT EXISTS crm_pipeline_stages_p_idx ON crm_pipeline_stages (pipeline_id)'],
+  },
+  {
+    name: 'crm_deals',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      pipeline_id: 'TEXT NOT NULL',
+      stage_id: 'TEXT NOT NULL',
+      title: 'TEXT NOT NULL',
+      value_cents: 'BIGINT', // value × 100, null = not known yet
+      currency: 'TEXT',
+      expected_close: 'TEXT', // YYYY-MM-DD
+      contact_id: 'TEXT',
+      conversation_id: 'TEXT',
+      owner_id: 'TEXT',
+      notes: 'TEXT',
+      position: 'INTEGER NOT NULL DEFAULT 0', // order inside its stage
+      closed_at: 'BIGINT', // set while in a won/lost stage
+      created_by: 'TEXT',
+      created_at: 'BIGINT NOT NULL',
+      updated_at: 'BIGINT NOT NULL',
+    },
+    indexes: [
+      'CREATE INDEX IF NOT EXISTS crm_deals_ws_idx ON crm_deals (workspace_id)',
+      'CREATE INDEX IF NOT EXISTS crm_deals_stage_idx ON crm_deals (stage_id)',
+      'CREATE INDEX IF NOT EXISTS crm_deals_contact_idx ON crm_deals (contact_id)',
+      'CREATE INDEX IF NOT EXISTS crm_deals_conv_idx ON crm_deals (conversation_id)',
+    ],
+  },
 ];
 
 /** Column type without constraints, for ALTER TABLE ADD COLUMN on an existing table. */
