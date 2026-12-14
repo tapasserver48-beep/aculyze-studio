@@ -111,6 +111,33 @@ async function main() {
     const list = await conversations.listConversations(dir, { chatbotId: cb.id });
     check('listConversations returns Postgres rows', list.length === 1 && list[0].id === conv.id, JSON.stringify(list));
 
+    console.log('\n=== Customer Inbox on Postgres (05.2 A) ===');
+    const tok = conversations.newVisitorToken();
+    const c2 = await conversations.createConversation(dir, { chatbotId: cb.id, publishKey: 'pub_x', visitorTokenHash: conversations.hashVisitorToken(tok) });
+    check('new conversation: open, AI on, token verifies', c2.status === 'open' && c2.ai_paused === false && conversations.visitorTokenMatches(c2, tok) && !conversations.visitorTokenMatches(c2, 'x'), JSON.stringify(c2));
+    const inb = await conversations.addMessage(dir, { conversationId: c2.id, role: 'user', content: 'hello there' });
+    await conversations.recordActivity(dir, c2.id, { kind: 'inbound', text: 'hello there', at: inb.created_at });
+    await conversations.addMessage(dir, { conversationId: c2.id, role: 'note', content: 'secret note', senderId: 'u1', senderName: 'Owen' });
+    const ag = await conversations.addMessage(dir, { conversationId: c2.id, role: 'agent', content: 'Hi from Owen', senderId: 'u1', senderName: 'Owen' });
+    await conversations.recordActivity(dir, c2.id, { kind: 'reply', text: 'Hi from Owen', at: ag.created_at });
+    const after = await conversations.getConversation(dir, c2.id);
+    check('recordActivity bumps unread + inbound/reply times', Number(after.unread_count) === 1 && Number(after.last_inbound_at) === Number(inb.created_at) && Number(after.last_reply_at) === Number(ag.created_at) && after.last_message_text === 'Hi from Owen', JSON.stringify(after));
+    const visible = await conversations.listMessages(dir, c2.id);
+    const withNotes = await conversations.listMessages(dir, c2.id, { includeNotes: true });
+    check('notes hidden by default, shown on request', visible.length === 2 && withNotes.length === 3 && withNotes[1].sender_name === 'Owen', JSON.stringify(withNotes));
+    const since = await conversations.listMessages(dir, c2.id, { since: inb.created_at });
+    check('listMessages since', since.length === 1 && since[0].role === 'agent', JSON.stringify(since));
+    await conversations.updateConversation(dir, c2.id, { status: 'closed', assigned_to: 'u9', ai_paused: true, 'id = id; --': 'x' });
+    await conversations.recordActivity(dir, c2.id, { kind: 'inbound', text: 'again', at: Date.now() });
+    const reopened = await conversations.getConversation(dir, c2.id);
+    check('inbound reopens a closed chat; whitelist update works', reopened.status === 'open' && reopened.assigned_to === 'u9' && reopened.ai_paused === true, JSON.stringify(reopened));
+    const mine = await conversations.listInboxConversations(dir, { chatbotIds: [], userId: 'u9' });
+    const byBot = await conversations.listInboxConversations(dir, { chatbotIds: [cb.id], userId: 'nobody' });
+    const none = await conversations.listInboxConversations(dir, { chatbotIds: ['other'], userId: 'nobody' });
+    const all = await conversations.listInboxConversations(dir, { all: true });
+    check('listInboxConversations: assigned / by chatbot / none / all', mine.length === 1 && byBot.length === 2 && none.length === 0 && all.length === 2,
+      JSON.stringify([mine.length, byBot.length, none.length, all.length]));
+
     console.log('\n=== leads on Postgres ===');
     const lead = await leads.createLead(dir, { chatbotId: cb.id, email: 'p@example.com', name: 'Priya', conversation: [{ role: 'user', content: 'hi' }], consent: true, sourceUrl: '' });
     check('lead with a transcript saved (JSONB, was TEXT[])', lead && lead.id && !lead.error, JSON.stringify(lead).slice(0, 200));

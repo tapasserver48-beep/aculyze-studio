@@ -23,10 +23,12 @@
     });
   }
   function load() { try { return JSON.parse(sessionStorage.getItem(STORE)) || {}; } catch (e) { return {}; } }
-  function save() { try { sessionStorage.setItem(STORE, JSON.stringify({ conversationId: state.conversationId, messages: state.messages.slice(-30), leadSent: state.leadSent })); } catch (e) { /* private mode */ } }
+  function save() { try { sessionStorage.setItem(STORE, JSON.stringify({ conversationId: state.conversationId, token: state.token, since: state.since, messages: state.messages.slice(-30), leadSent: state.leadSent, human: state.human })); } catch (e) { /* private mode */ } }
 
   var saved = load();
-  var state = { open: false, busy: false, bot: null, conversationId: saved.conversationId || null, messages: saved.messages || [], leadSent: !!saved.leadSent, showLead: false };
+  // token: proves this browser owns the chat (needed to continue it and to
+  // receive replies from the team). since: newest server timestamp seen.
+  var state = { open: false, busy: false, bot: null, conversationId: saved.conversationId || null, token: saved.token || null, since: Number(saved.since) || 0, messages: saved.messages || [], leadSent: !!saved.leadSent, human: !!saved.human, showLead: false, unseen: 0 };
 
   var host = document.createElement('div');
   host.setAttribute('data-aculyze-chat', '');
@@ -48,6 +50,10 @@
     '.b a{color:' + COLOR + '}.cite{font-size:11px;font-weight:700;vertical-align:1px;text-decoration:none}' +
     '.src{margin:6px 0 0;padding:6px 0 0 18px;border-top:1px solid #eee;font-size:12px}.src li{margin:2px 0}' +
     '.typing{color:#6b7280;font-style:italic}' +
+    '.who{display:block;font-size:11px;font-weight:700;color:#6b7280;margin-bottom:2px}' +
+    '.h{align-self:flex-start;background:#fff;border:1px solid ' + COLOR + ';border-bottom-left-radius:4px}' +
+    '.sys{align-self:center;font-size:12px;color:#6b7280;text-align:center;max-width:90%}' +
+    '.dot{position:absolute;top:2px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}' +
     '.lead{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;display:grid;gap:8px;font-size:13px}' +
     '.lead input[type=text],.lead input[type=email],.lead input[type=tel]{width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px}' +
     '.lead label.c{display:flex;gap:6px;align-items:flex-start;font-size:12px;color:#4b5563}' +
@@ -72,7 +78,9 @@
   var bubble = $('.bubble'), panel = $('.panel'), log = $('.log'), form = $('form.in'), input = $('#q');
 
   function api(path, body) {
-    return fetch(BASE + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+    var headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (state.token) headers['X-Visitor-Token'] = state.token;
+    return fetch(BASE + path, body ? { method: 'POST', headers: headers, body: JSON.stringify(body) } : { headers: headers })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || 'Something went wrong'); return d; }); });
   }
 
@@ -90,7 +98,10 @@
     var html = '';
     if (state.bot && state.bot.description) html += '<div class="m b">' + esc(state.bot.description) + '</div>';
     state.messages.forEach(function (m) {
-      html += m.role === 'user' ? '<div class="m u">' + esc(m.content) + '</div>' : '<div class="m b">' + answerHtml(m) + '</div>';
+      if (m.role === 'user') html += '<div class="m u">' + esc(m.content) + '</div>';
+      else if (m.role === 'agent') html += '<div class="m h"><span class="who">' + esc(m.name || 'Team') + '</span>' + esc(m.content).replace(/\n/g, '<br>') + '</div>';
+      else if (m.role === 'system') html += '<div class="sys">' + esc(m.content) + '</div>';
+      else html += '<div class="m b">' + answerHtml(m) + '</div>';
     });
     if (state.busy) html += '<div class="m b typing">Typing…</div>';
     if (state.showLead && !state.leadSent) {
@@ -132,16 +143,68 @@
     render();
     api('/converse', { message: text, conversationId: state.conversationId })
       .then(function (d) {
+        if (d.conversationId && d.conversationId !== state.conversationId) { state.since = 0; state.human = false; }
         state.conversationId = d.conversationId || state.conversationId;
-        state.messages.push({ role: 'assistant', content: d.response, sources: d.sourceDetails || [] });
-        if (d.offerContact) state.showLead = true;
+        if (d.visitorToken) state.token = d.visitorToken;
+        if (d.at) state.since = Math.max(state.since, Number(d.at));
+        if (d.handedOff) {
+          // A person from the team has this chat; their reply arrives by polling.
+          if (!state.human) state.messages.push({ role: 'system', content: 'A member of our team will reply here.' });
+          state.human = true;
+        } else {
+          state.human = false;
+          state.messages.push({ role: 'assistant', content: d.response, sources: d.sourceDetails || [] });
+          if (d.offerContact) state.showLead = true;
+        }
+        schedulePoll(1500);
       })
       .catch(function (ex) { state.messages.push({ role: 'assistant', content: ex.message || 'Sorry, something went wrong. Please try again.' }); })
       .then(function () { state.busy = false; save(); render(); input.focus(); });
   }
 
+  /* Replies from the team: poll while a chat exists (faster while open). */
+  var pollTimer = null;
+  function schedulePoll(ms) {
+    clearTimeout(pollTimer);
+    if (!state.conversationId || !state.token) return;
+    pollTimer = setTimeout(poll, ms != null ? ms : (document.hidden ? 30000 : state.open ? 4000 : 15000));
+  }
+  function poll() {
+    if (!state.conversationId || !state.token) return;
+    api('/conversations/' + encodeURIComponent(state.conversationId) + '/messages?since=' + state.since)
+      .then(function (d) {
+        var got = (d.messages || []).filter(function (m) {
+          return !state.messages.some(function (x) { return x.id && x.id === m.id; });
+        });
+        got.forEach(function (m) {
+          state.messages.push({ id: m.id, role: 'agent', content: m.content, name: m.name });
+          state.since = Math.max(state.since, Number(m.at) || 0);
+        });
+        state.human = !!d.humanHandling;
+        if (got.length) {
+          if (!state.open) { state.unseen += got.length; showDot(); }
+          save(); render();
+        }
+        schedulePoll();
+      })
+      .catch(function (ex) {
+        // Chat gone or token no longer valid: stop polling quietly.
+        if (/not found/i.test(ex.message || '')) return;
+        schedulePoll(30000);
+      });
+  }
+  function showDot() {
+    var dot = bubble.querySelector('.dot');
+    if (!state.unseen) { if (dot) dot.remove(); return; }
+    if (!dot) { dot = document.createElement('span'); dot.className = 'dot'; bubble.appendChild(dot); }
+    dot.textContent = String(state.unseen);
+    bubble.setAttribute('aria-label', 'Open chat (' + state.unseen + ' new)');
+  }
+
   function toggle(open) {
     state.open = open;
+    if (open) { state.unseen = 0; showDot(); }
+    schedulePoll(open ? 500 : null);
     panel.hidden = !open;
     bubble.setAttribute('aria-expanded', String(open));
     bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
@@ -159,6 +222,8 @@
   bubble.addEventListener('click', function () { toggle(!state.open); });
   $('.x').addEventListener('click', function () { toggle(false); });
   root.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.open) toggle(false); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) schedulePoll(500); });
+  schedulePoll(2000);
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var t = input.value.trim();

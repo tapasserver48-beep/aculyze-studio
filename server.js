@@ -1207,6 +1207,8 @@ app.use('/api/executive', require('./src/executive/routes').createExecutiveRoute
 // Automations: "when X happens → an AI employee does Y" (Phase 04.2).
 app.use('/api/automations', require('./src/automations/routes').createAutomationsRouter({ dataDir: DATA_DIR }));
 app.use('/api/customer', require('./src/customerExecutive/routes').createCustomerExecutiveRouter({ dataDir: DATA_DIR, llm: provider }));
+// Customer Inbox (Phase 05.2 A): staff side of website-widget chats.
+app.use('/api/customer-inbox', require('./src/customerInbox/routes').createCustomerInboxRouter({ dataDir: DATA_DIR }));
 // The broadcast hook is filled in once the HTTP server exists (see below).
 let chatBroadcast = null;
 app.use('/api/chat', createChatRouter({ dataDir: DATA_DIR, broadcast: (...a) => chatBroadcast && chatBroadcast(...a) }));

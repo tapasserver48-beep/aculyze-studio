@@ -8,9 +8,30 @@ const fs = require('fs');
 const path = require('path');
 const pg = require('../db/pg');
 
+// Full UUID: a conversation id is shown to the visitor, so it must not be guessable.
 function generateConversationId() {
-  return 'conv-' + crypto.randomUUID().substring(0, 8);
+  return 'conv-' + crypto.randomUUID().replace(/-/g, '');
 }
+
+/** A fresh secret the widget keeps; only its hash is stored. */
+function newVisitorToken() {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+function hashVisitorToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+/** Constant-time check of a visitor token against a conversation. */
+function visitorTokenMatches(conv, token) {
+  if (!conv || !conv.visitor_token_hash || !token) return false;
+  const a = Buffer.from(String(conv.visitor_token_hash), 'hex');
+  const b = Buffer.from(hashVisitorToken(token), 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Message roles. Notes are staff-only and never reach the visitor or the AI. */
+const ROLES = ['user', 'assistant', 'agent', 'note'];
 
 function generateMessageId() {
   return 'msg-' + crypto.randomUUID().substring(0, 8);
@@ -75,7 +96,7 @@ async function ensureSchema() {
   await pg.query('CREATE INDEX IF NOT EXISTS customer_messages_conversation_idx ON customer_messages (conversation_id)');
 }
 
-async function createConversation(dataDir, { chatbotId, publishKey, visitorId }) {
+async function createConversation(dataDir, { chatbotId, publishKey, visitorId, visitorTokenHash, channel }) {
   const now = Date.now();
   const id = generateConversationId();
 
@@ -85,14 +106,27 @@ async function createConversation(dataDir, { chatbotId, publishKey, visitorId })
     publish_key: publishKey,
     visitor_id: visitorId || null,
     started_at: now,
-    last_activity: now
+    last_activity: now,
+    channel: channel || 'web',
+    status: 'open',
+    assigned_to: null,
+    ai_paused: false,
+    unread_count: 0,
+    last_inbound_at: null,
+    last_reply_at: null,
+    last_message_text: null,
+    contact_name: null,
+    contact_email: null,
+    contact_phone: null,
+    visitor_token_hash: visitorTokenHash || null,
   };
 
   if (pg.enabled()) {
     const { rows } = await pg.query(
-      `INSERT INTO customer_conversations (id, chatbot_id, publish_key, visitor_id, started_at, last_activity)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [id, chatbotId, publishKey, visitorId || null, now, now]
+      `INSERT INTO customer_conversations
+         (id, chatbot_id, publish_key, visitor_id, started_at, last_activity, channel, status, ai_paused, unread_count, visitor_token_hash)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'open',false,0,$8) RETURNING *`,
+      [id, chatbotId, publishKey, visitorId || null, now, now, conv.channel, conv.visitor_token_hash]
     );
     return rows[0];
   }
@@ -125,7 +159,12 @@ async function listConversations(dataDir, filters = {}) {
 }
 
 // Whitelisted columns only (column names are never taken from the caller).
-const CONVERSATION_UPDATABLE = ['last_activity', 'publish_key', 'visitor_id'];
+const CONVERSATION_UPDATABLE = [
+  'last_activity', 'publish_key', 'visitor_id',
+  'status', 'assigned_to', 'ai_paused', 'unread_count',
+  'last_inbound_at', 'last_reply_at', 'last_message_text',
+  'contact_name', 'contact_email', 'contact_phone', 'visitor_token_hash',
+];
 
 async function updateConversation(dataDir, conversationId, updates) {
   const clean = {};
@@ -176,8 +215,17 @@ function writeMessages(dataDir, items) {
   fs.renameSync(tmp, file);
 }
 
-async function addMessage(dataDir, { conversationId, role, content, sourceRefs, tokens }) {
+let lastMessageTs = 0;
+/** Strictly increasing timestamps so `since` polling never skips a message. */
+function nextTs() {
   const now = Date.now();
+  lastMessageTs = now > lastMessageTs ? now : lastMessageTs + 1;
+  return lastMessageTs;
+}
+
+async function addMessage(dataDir, { conversationId, role, content, sourceRefs, tokens, senderId, senderName }) {
+  if (!ROLES.includes(role)) throw new Error(`Unknown message role: ${role}`);
+  const now = nextTs();
   const id = generateMessageId();
 
   const message = {
@@ -186,15 +234,18 @@ async function addMessage(dataDir, { conversationId, role, content, sourceRefs, 
     role,
     content,
     source_refs: sourceRefs || null,
-    tokens,
-    created_at: now
+    tokens: tokens == null ? null : tokens,
+    created_at: now,
+    sender_id: senderId || null,
+    sender_name: senderName || null,
   };
 
   if (pg.enabled()) {
     const { rows } = await pg.query(
-      `INSERT INTO customer_messages (id, conversation_id, role, content, source_refs, tokens, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [id, conversationId, role, content, sourceRefs ? JSON.stringify(sourceRefs) : null, tokens, now]
+      `INSERT INTO customer_messages (id, conversation_id, role, content, source_refs, tokens, created_at, sender_id, sender_name)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [id, conversationId, role, content, sourceRefs ? JSON.stringify(sourceRefs) : null, message.tokens, now,
+       message.sender_id, message.sender_name]
     );
     return rows[0];
   }
@@ -205,19 +256,106 @@ async function addMessage(dataDir, { conversationId, role, content, sourceRefs, 
   return message;
 }
 
-async function listMessages(dataDir, conversationId) {
+/**
+ * Messages of one conversation, oldest first.
+ * Internal notes are left out unless `includeNotes` is set: every caller that
+ * feeds the AI or the visitor (history, lead transcript) must never see them.
+ */
+async function listMessages(dataDir, conversationId, { since = 0, includeNotes = false } = {}) {
+  let rows;
   if (pg.enabled()) {
-    const { rows } = await pg.query(
-      'SELECT id, role, content, tokens, created_at FROM customer_messages WHERE conversation_id = $1 ORDER BY created_at ASC',
-      [conversationId]
-    );
+    ({ rows } = await pg.query(
+      `SELECT id, role, content, tokens, created_at, sender_id, sender_name, source_refs
+         FROM customer_messages WHERE conversation_id = $1 AND created_at > $2 ORDER BY created_at ASC`,
+      [conversationId, Number(since) || 0]
+    ));
+  } else {
+    rows = readMessages(dataDir)
+      .filter(m => m.conversation_id === conversationId && Number(m.created_at) > (Number(since) || 0))
+      .sort((a, b) => a.created_at - b.created_at);
+  }
+  return includeNotes ? rows : rows.filter((m) => m.role !== 'note');
+}
+
+/** History for the AI: staff replies read as the assistant's side, notes never appear. */
+function toAiHistory(messages) {
+  return (messages || [])
+    .filter((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'agent')
+    .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));
+}
+
+/**
+ * Bump a conversation's inbox counters after a message.
+ *   kind 'inbound' — the customer wrote: unread +1, reopens a closed chat
+ *   kind 'reply'   — AI or staff answered
+ *   kind 'note'    — internal note: only the preview time moves
+ */
+async function recordActivity(dataDir, conversationId, { kind, text, at }) {
+  const ts = Number(at) || Date.now();
+  const preview = String(text || '').replace(/\s+/g, ' ').slice(0, 200);
+  if (pg.enabled()) {
+    if (kind === 'inbound') {
+      await pg.query(
+        `UPDATE customer_conversations
+            SET unread_count = COALESCE(unread_count, 0) + 1, last_inbound_at = $2, last_activity = $2,
+                last_message_text = $3, status = CASE WHEN status = 'closed' THEN 'open' ELSE COALESCE(status, 'open') END
+          WHERE id = $1`,
+        [conversationId, ts, preview]
+      );
+    } else if (kind === 'reply') {
+      await pg.query(
+        'UPDATE customer_conversations SET last_reply_at = $2, last_activity = $2, last_message_text = $3 WHERE id = $1',
+        [conversationId, ts, preview]
+      );
+    } else {
+      await pg.query('UPDATE customer_conversations SET last_activity = $2 WHERE id = $1', [conversationId, ts]);
+    }
+    return;
+  }
+  const items = readConversations(dataDir);
+  const c = items.find((x) => x.id === conversationId);
+  if (!c) return;
+  c.last_activity = ts;
+  if (kind === 'inbound') {
+    c.unread_count = (Number(c.unread_count) || 0) + 1;
+    c.last_inbound_at = ts;
+    c.last_message_text = preview;
+    if (!c.status || c.status === 'closed') c.status = 'open';
+  } else if (kind === 'reply') {
+    c.last_reply_at = ts;
+    c.last_message_text = preview;
+  }
+  writeConversations(dataDir, items);
+}
+
+/**
+ * Conversations for the staff inbox.
+ *   all: true            — founder/admin: every conversation
+ *   chatbotIds + userId  — conversations of my chatbots, or assigned to me
+ */
+async function listInboxConversations(dataDir, { all = false, chatbotIds = [], userId = null, limit = 300 } = {}) {
+  const ids = (chatbotIds || []).map(String);
+  if (pg.enabled()) {
+    let rows;
+    if (all) {
+      ({ rows } = await pg.query(
+        'SELECT * FROM customer_conversations ORDER BY last_activity DESC LIMIT $1', [limit]));
+    } else {
+      // One numbered placeholder per chatbot id (values stay parameterised).
+      const params = [userId == null ? '' : String(userId), limit, ...ids];
+      const inList = ids.map((_, i) => `$${i + 3}`).join(', ');
+      ({ rows } = await pg.query(
+        `SELECT * FROM customer_conversations
+          WHERE assigned_to = $1${ids.length ? ` OR chatbot_id IN (${inList})` : ''}
+          ORDER BY last_activity DESC LIMIT $2`,
+        params));
+    }
     return rows;
   }
-
-  const items = readMessages(dataDir);
-  return items
-    .filter(m => m.conversation_id === conversationId)
-    .sort((a, b) => a.created_at - b.created_at);
+  return readConversations(dataDir)
+    .filter((c) => all || ids.includes(String(c.chatbot_id)) || (userId != null && c.assigned_to === String(userId)))
+    .sort((a, b) => (Number(b.last_activity) || 0) - (Number(a.last_activity) || 0))
+    .slice(0, limit);
 }
 
 module.exports = {
@@ -229,5 +367,12 @@ module.exports = {
   listConversations,
   updateConversation,
   addMessage,
-  listMessages
+  listMessages,
+  toAiHistory,
+  recordActivity,
+  listInboxConversations,
+  newVisitorToken,
+  hashVisitorToken,
+  visitorTokenMatches,
+  ROLES,
 };

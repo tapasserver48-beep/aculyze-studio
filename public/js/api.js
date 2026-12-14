@@ -1634,3 +1634,39 @@ export function chiefStaff() {
 export function chiefFollowups(actions) {
   return chiefFetch('/api/chief/staff/followups', { method: 'POST', body: JSON.stringify({ actions }) });
 }
+
+/* ---------- Customer Inbox (Phase 05.2 A): website chats as a staff queue ---------- */
+
+/** GET conversations ? { conversations, counts, unread, me }. */
+export async function customerInboxList({ filter = 'all', q = '' } = {}) {
+  const p = new URLSearchParams({ filter });
+  if (q) p.set('q', q);
+  return authRequest(`/api/customer-inbox/conversations?${p}`);
+}
+
+/** Messages of one chat (with internal notes) ? { conversation, messages }. */
+export async function customerInboxMessages(id, since = 0) {
+  return authRequest(`/api/customer-inbox/conversations/${encodeURIComponent(id)}/messages?since=${Number(since) || 0}`);
+}
+
+/** Reply to the visitor, or add an internal note ({ note: true }). */
+export async function customerInboxSend(id, { body, note = false }) {
+  return authRequest(`/api/customer-inbox/conversations/${encodeURIComponent(id)}/messages`, { method: 'POST', body: { body, note } });
+}
+
+/** Change { status, assignedTo, aiPaused }. */
+export async function customerInboxUpdate(id, patch) {
+  return authRequest(`/api/customer-inbox/conversations/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
+}
+
+export async function customerInboxRead(id) {
+  return authRequest(`/api/customer-inbox/conversations/${encodeURIComponent(id)}/read`, { method: 'POST', body: {} });
+}
+
+export async function customerInboxAssignees() {
+  return authRequest('/api/customer-inbox/assignees');
+}
+
+export async function customerInboxUnread() {
+  return authRequest('/api/customer-inbox/unread');
+}

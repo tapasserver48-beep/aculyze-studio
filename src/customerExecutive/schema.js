@@ -127,9 +127,23 @@ const TABLES = [
       visitor_id: 'TEXT',
       started_at: 'BIGINT',
       last_activity: 'BIGINT',
+      // Customer Inbox (Phase 05.2 A) — the staff-facing queue.
+      channel: "TEXT DEFAULT 'web'",
+      status: "TEXT DEFAULT 'open'",
+      assigned_to: 'TEXT',
+      ai_paused: 'BOOLEAN DEFAULT false',
+      unread_count: 'INTEGER DEFAULT 0',
+      last_inbound_at: 'BIGINT',
+      last_reply_at: 'BIGINT',
+      last_message_text: 'TEXT',
+      contact_name: 'TEXT',
+      contact_email: 'TEXT',
+      contact_phone: 'TEXT',
+      visitor_token_hash: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_conversations_chatbot_idx ON customer_conversations (chatbot_id)',
+      'CREATE INDEX IF NOT EXISTS customer_conversations_assigned_idx ON customer_conversations (assigned_to)',
     ],
   },
   {
@@ -142,6 +156,9 @@ const TABLES = [
       source_refs: 'JSONB',
       tokens: 'INTEGER',
       created_at: 'BIGINT NOT NULL',
+      // role: 'user' (customer) | 'assistant' (AI) | 'agent' (human staff) | 'note' (internal, never sent)
+      sender_id: 'TEXT',
+      sender_name: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_messages_conversation_idx ON customer_messages (conversation_id)',

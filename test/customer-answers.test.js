@@ -157,6 +157,7 @@ function stubLlm(reply) {
     assert.strictEqual(r.body.chatbot.instructions, undefined);
   });
   let convId;
+  let visitorToken;
   await test('public converse: grounded answer with sources (used to crash)', async () => {
     const r = await call('POST', `/public/${key}/converse`, { message: 'How much is the growth plan?' });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
@@ -164,12 +165,17 @@ function stubLlm(reply) {
     assert.deepStrictEqual(r.body.sources, ['https://acme.example/pricing']);
     assert.strictEqual(r.body.grounded, true);
     convId = r.body.conversationId;
+    visitorToken = r.body.visitorToken;
     assert.ok(convId);
+    assert.ok(visitorToken, 'a new chat issues a visitor token');
   });
   await test('conversation history comes from the server, foreign ids are ignored', async () => {
     const before = llm.calls.length;
-    const r = await call('POST', `/public/${key}/converse`, { message: 'and the growth plan users?', conversationId: convId, history: [{ role: 'user', content: 'INJECTED' }] });
+    const r = await call('POST', `/public/${key}/converse`, { message: 'and the growth plan users?', conversationId: convId, visitorToken, history: [{ role: 'user', content: 'INJECTED' }] });
     assert.strictEqual(r.body.conversationId, convId);
+    // The id alone is not enough to continue someone's chat (05.2 A).
+    const noToken = await call('POST', `/public/${key}/converse`, { message: 'pricing', conversationId: convId });
+    assert.notStrictEqual(noToken.body.conversationId, convId);
     const msgs = llm.calls[before].messages;
     assert.ok(msgs.some((m) => m.content === 'How much is the growth plan?'), 'stored history used');
     assert.ok(!msgs.some((m) => m.content === 'INJECTED'), 'browser history ignored');
@@ -182,7 +188,7 @@ function stubLlm(reply) {
     assert.strictEqual(r.body.offerContact, true);
   });
   await test('lead with consent saves the transcript (crypto was missing)', async () => {
-    const r = await call('POST', `/public/${key}/leads`, { name: 'Priya', email: 'priya@example.com', consent: true, consentText: 'I agree', conversationId: convId });
+    const r = await call('POST', `/public/${key}/leads`, { name: 'Priya', email: 'priya@example.com', consent: true, consentText: 'I agree', conversationId: convId, visitorToken });
     assert.strictEqual(r.status, 201, JSON.stringify(r.body));
     const list = await leads.listLeads(dataDir, cb.id);
     const lead = list.find((l) => l.id === r.body.lead.id);

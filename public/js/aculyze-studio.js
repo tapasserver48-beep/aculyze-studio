@@ -26,6 +26,7 @@ import { initDataView } from './data-view.js';
 import { initMeetingsView } from './meetings-view.js';
 import { initControlsView } from './controls-view.js';
 import { initDeckView } from './deck-view.js';
+import { initCustomersView } from './customers-view.js';
 import { initMemorySettings } from './memory-view.js';
 import { createMascot } from './mascot.js';
 import { loadConversations, saveConversations, createConversation, autoTitleFrom, groupConversations, loadSettings, saveSettings, uid } from './store.js';
@@ -124,7 +125,7 @@ const inboxState = {
 // Channels — Slack-style group messaging (departments + channels, SQLite).
 // Separate from the 1:1 inbox above; switched with the Direct/Channels tabs.
 const chatState = {
-  mode: 'direct', // 'direct' | 'channels'
+  mode: 'direct', // 'direct' | 'channels' | 'customers'
   channels: [], // { id, name, type, unread, lastBody, lastTs, memberCount, ... }
   departments: [], // { id, name, memberCount, joined }
   selectedChannelId: null,
@@ -945,6 +946,10 @@ function setView(view) {
   els.viewCommand.classList.toggle('active', next === 'command');
   els.viewSettings.classList.toggle('active', next === 'settings');
   els.viewInbox.classList.toggle('active', next === 'inbox');
+  if (typeof customersView !== 'undefined' && customersView) {
+    if (next === 'inbox' && chatState.mode === 'customers') customersView.show();
+    else customersView.hide();
+  }
   els.viewAdmin?.classList.toggle('active', next === 'admin');
   els.viewTasks?.classList.toggle('active', next === 'tasks');
   els.viewChief?.classList.toggle('active', next === 'chief');
@@ -3985,45 +3990,53 @@ async function refreshInbox() {
    ========================================================================== */
 
 function setInboxMode(mode) {
-  const next = mode === 'channels' ? 'channels' : 'direct';
+  const next = mode === 'channels' || mode === 'customers' ? mode : 'direct';
   if (chatState.mode === next) return;
+  const prev = chatState.mode;
   chatState.mode = next;
 
   // Attachments belong to direct messages — never carry a half-composed photo
   // or an armed recorder across the tab switch.
-  if (next === 'channels') {
+  if (next !== 'direct') {
     if (voiceRecorder) stopVoiceRecording();
     if (inboxState.pending.length) { inboxState.pending = []; renderPendingAttachments(); }
   }
 
-  const tabDirect = document.getElementById('inboxTabDirect');
-  const tabChannels = document.getElementById('inboxTabChannels');
-  if (tabDirect) {
-    tabDirect.classList.toggle('active', next === 'direct');
-    tabDirect.setAttribute('aria-selected', String(next === 'direct'));
-  }
-  if (tabChannels) {
-    tabChannels.classList.toggle('active', next === 'channels');
-    tabChannels.setAttribute('aria-selected', String(next === 'channels'));
+  for (const [id, m] of [['inboxTabDirect', 'direct'], ['inboxTabChannels', 'channels'], ['inboxTabCustomers', 'customers']]) {
+    const tab = document.getElementById(id);
+    if (!tab) continue;
+    tab.classList.toggle('active', next === m);
+    tab.setAttribute('aria-selected', String(next === m));
   }
 
   // Leaving channels mode tears down the socket subscription + timers.
-  if (next === 'direct') {
+  if (prev === 'channels') {
     chatUnsubscribe();
     stopChannelPolling();
     closeChannelDetail();
-  } else {
+  }
+  if (next === 'channels') {
     refreshChannels();
     startChannelPolling();
     connectChatSocket();
   }
   applyInboxModeDom();
-  renderInboxList();
+  if (next !== 'customers') renderInboxList();
 }
 
 /** Show/hide the pieces that only belong to one mode. */
 function applyInboxModeDom() {
   const isChannels = chatState.mode === 'channels';
+  // Customers tab: its own panes + search replace the direct/channel ones.
+  const isCustomers = chatState.mode === 'customers';
+  const body = document.querySelector('#view-inbox .inbox-body');
+  const search = document.querySelector('#view-inbox .inbox-search-wrap');
+  if (body) body.hidden = isCustomers;
+  if (search) search.hidden = isCustomers;
+  if (typeof customersView !== 'undefined' && customersView) {
+    if (isCustomers && state.activeView === 'inbox') customersView.show();
+    else customersView.hide();
+  }
   const newBtn = document.getElementById('inboxNewChannel');
   const depts = document.getElementById('inboxDepts');
   const form = document.getElementById('inboxNewChannelForm');
@@ -6417,6 +6430,13 @@ function applyNavGating() {
     card.hidden = pages ? pages[target] === false : false;
   });
 
+  // Customers tab in the Inbox follows the Customer page permission.
+  if (typeof customersView !== 'undefined' && customersView) {
+    const canCustomers = !!(authState.user && pages && pages.customer);
+    customersView.setAllowed(canCustomers);
+    if (!canCustomers && chatState.mode === 'customers') setInboxMode('direct');
+  }
+
   // If the view we're on just became forbidden, fall back to Home.
   if (pages && state.activeView && VIEW_META[state.activeView] && pages[state.activeView] === false) {
     setView('home');
@@ -7223,6 +7243,7 @@ els.inboxSend?.addEventListener('click', sendInboxMessage);
 /* ---------- Direct / Channels tabs + channel actions ---------- */
 document.getElementById('inboxTabDirect')?.addEventListener('click', () => setInboxMode('direct'));
 document.getElementById('inboxTabChannels')?.addEventListener('click', () => setInboxMode('channels'));
+document.getElementById('inboxTabCustomers')?.addEventListener('click', () => setInboxMode('customers'));
 
 document.getElementById('inboxLeaveChannel')?.addEventListener('click', async () => {
   const id = chatState.selectedChannelId;
@@ -8339,6 +8360,8 @@ var researchView = initResearchView({ toast, confirm: showAppConfirm });
 var sdrView = initSdrView({ toast, confirm: showAppConfirm });
 var dataView = initDataView({ toast });
 var deckView = initDeckView({ toast, confirm: showAppConfirm });
+var customersView = initCustomersView({ toast });
+customersView.setAllowed(!!(authState.user && authState.user.pages && authState.user.pages.customer));
 var meetingsView = initMeetingsView({ toast, confirm: showAppConfirm });
 var controlsView = initControlsView({ toast, confirm: showAppConfirm });
 var memorySettingsView = initMemorySettings({ toast, confirm: showAppConfirm });

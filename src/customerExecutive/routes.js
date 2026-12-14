@@ -43,8 +43,14 @@ const {
 const {
   ensureSchema: ensureConversationsSchema,
   createConversation, getConversation, listConversations, updateConversation,
-  addMessage, listMessages
+  addMessage, listMessages, toAiHistory, recordActivity,
+  newVisitorToken, hashVisitorToken, visitorTokenMatches,
 } = require('./conversations');
+
+/** The widget sends its secret in a header (never in the URL, so it stays out of logs). */
+function visitorToken(req) {
+  return String(req.get('X-Visitor-Token') || (req.body && req.body.visitorToken) || '').slice(0, 200);
+}
 
 function createCustomerExecutiveRouter({ dataDir, llm = null }) {
   const router = express.Router();
@@ -106,28 +112,46 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
 
       updateChatbot(dataDir, chatbot.workspace_id, chatbot.id, { last_used_at: Date.now() }).catch(() => {});
 
-      // Continue a conversation only if it belongs to this chatbot; history comes
-      // from the server, never from the browser.
+      // Continue a conversation only if it belongs to this chatbot AND the
+      // visitor proves it is theirs with the token issued when it started.
+      // History comes from the server, never from the browser.
       let conversationId = req.body && req.body.conversationId;
       let history = [];
-      const existing = conversationId ? await getConversation(dataDir, conversationId) : null;
-      if (existing && existing.chatbot_id === chatbot.id) {
-        history = (await listMessages(dataDir, conversationId)).map((m) => ({ role: m.role, content: m.content }));
+      let conv = conversationId ? await getConversation(dataDir, conversationId) : null;
+      let issuedToken = null;
+      if (conv && conv.chatbot_id === chatbot.id && visitorTokenMatches(conv, visitorToken(req))) {
+        history = toAiHistory(await listMessages(dataDir, conversationId));
       } else {
-        const conv = await createConversation(dataDir, { chatbotId: chatbot.id, publishKey: chatbot.publish_key, visitorId: null });
+        issuedToken = newVisitorToken();
+        conv = await createConversation(dataDir, {
+          chatbotId: chatbot.id, publishKey: chatbot.publish_key, visitorId: null,
+          visitorTokenHash: hashVisitorToken(issuedToken),
+        });
         conversationId = conv.id;
       }
 
-      await addMessage(dataDir, { conversationId, role: 'user', content: message });
+      const inbound = await addMessage(dataDir, { conversationId, role: 'user', content: message });
+      await recordActivity(dataDir, conversationId, { kind: 'inbound', text: message, at: inbound.created_at });
+
+      // A person from the team is handling this chat: the AI stays quiet and
+      // the visitor's message simply waits in the Customer Inbox.
+      if (conv.ai_paused === true || conv.ai_paused === 'true') {
+        return res.json({
+          response: null, handedOff: true, sources: [], sourceDetails: [], grounded: false,
+          offerContact: false, conversationId, at: Number(inbound.created_at),
+          ...(issuedToken ? { visitorToken: issuedToken } : {}),
+        });
+      }
+
       const result = await answerVisitor({ dataDir, chatbot, message, history, llm });
-      await addMessage(dataDir, {
+      const reply = await addMessage(dataDir, {
         conversationId,
         role: 'assistant',
         content: result.answer,
         sourceRefs: result.sources.map((s) => ({ knowledgeId: s.knowledgeId, url: s.url })),
         tokens: result.answer.split(/\s+/).length,
       });
-      await updateConversation(dataDir, conversationId, { last_activity: Date.now() }).catch(() => {});
+      await recordActivity(dataDir, conversationId, { kind: 'reply', text: result.answer, at: reply.created_at }).catch(() => {});
 
       res.json({
         response: result.answer,
@@ -136,10 +160,51 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
         grounded: result.grounded,
         offerContact: !result.grounded,
         conversationId,
+        at: Number(reply.created_at),
+        ...(issuedToken ? { visitorToken: issuedToken } : {}),
       });
     } catch (e) {
       console.error('[customer] converse failed:', e.message);
       res.status(500).json({ error: 'The assistant could not answer just now. Please try again.' });
+    }
+  });
+
+  // Widget polling: replies a person from the team sent since `since`.
+  // Needs the visitor token, so a conversation id alone reads nothing.
+  const pollHits = new Map(); // ip → [timestamps]
+  const POLL_PER_MIN = Number(process.env.CUSTOMER_POLL_PER_MIN || 40);
+  function pollLimited(ip) {
+    const now = Date.now();
+    const recent = (pollHits.get(ip) || []).filter((t) => now - t < 60000);
+    if (recent.length >= POLL_PER_MIN) return true;
+    recent.push(now);
+    pollHits.set(ip, recent);
+    if (pollHits.size > 5000) pollHits.delete(pollHits.keys().next().value);
+    return false;
+  }
+
+  router.get('/public/:publishKey/conversations/:conversationId/messages', async (req, res) => {
+    try {
+      if (pollLimited(req.ip || 'unknown')) return res.status(429).json({ error: 'Too many requests.' });
+      const chatbot = await getChatbotByPublishKey(dataDir, req.params.publishKey);
+      if (!chatbot) return res.status(404).json({ error: 'Chatbot not found or not published' });
+      const conv = await getConversation(dataDir, req.params.conversationId);
+      if (!conv || conv.chatbot_id !== chatbot.id || !visitorTokenMatches(conv, visitorToken(req))) {
+        return res.status(404).json({ error: 'Conversation not found' });
+      }
+      const since = Math.max(0, Number(req.query.since) || 0);
+      const msgs = (await listMessages(dataDir, conv.id, { since })).filter((m) => m.role === 'agent');
+      res.json({
+        messages: msgs.map((m) => ({
+          id: m.id, role: 'agent', content: m.content,
+          // First name only: the visitor sees "Priya", not the full staff record.
+          name: String(m.sender_name || 'Team').trim().split(/\s+/)[0],
+          at: Number(m.created_at),
+        })),
+        humanHandling: conv.ai_paused === true || conv.ai_paused === 'true',
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'Could not load messages.' });
     }
   });
 
@@ -154,10 +219,12 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
       const consentTextHash = consent && consentText
         ? crypto.createHash('sha256').update(String(consentText)).digest('hex')
         : null;
-      // Attach the chat transcript when the conversation belongs to this chatbot.
+      // Attach the chat transcript when the conversation belongs to this chatbot
+      // and to this visitor (token). Internal notes are never included.
       let conversation = [];
       const conv = conversationId ? await getConversation(dataDir, conversationId) : null;
-      if (conv && conv.chatbot_id === chatbot.id) {
+      const ownsConv = conv && conv.chatbot_id === chatbot.id && visitorTokenMatches(conv, visitorToken(req));
+      if (ownsConv) {
         conversation = (await listMessages(dataDir, conversationId)).slice(-20).map((m) => ({ role: m.role, content: String(m.content).slice(0, 1000) }));
       }
 
@@ -175,6 +242,15 @@ function createCustomerExecutiveRouter({ dataDir, llm = null }) {
         ipAddress: req.ip || (req.socket && req.socket.remoteAddress),
       });
       if (lead.error) return res.status(400).json({ error: lead.error });
+      // Show who this is in the Customer Inbox.
+      if (ownsConv) {
+        const clip = (v, n) => (v == null ? '' : String(v).trim().slice(0, n));
+        await updateConversation(dataDir, conv.id, {
+          contact_name: clip(name, 100) || conv.contact_name || null,
+          contact_email: clip(email, 200) || conv.contact_email || null,
+          contact_phone: clip(phone, 40) || conv.contact_phone || null,
+        }).catch(() => {});
+      }
       res.status(201).json({ lead: { id: lead.id, consent: lead.consent } });
     } catch (e) {
       res.status(500).json({ error: e.message });
