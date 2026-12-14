@@ -11,6 +11,7 @@
  */
 
 import { initWhatsAppSettings } from './whatsapp-settings.js';
+import { initBroadcastsView } from './broadcasts-view.js';
 import {
   customerWorkspaces, customerCreateWorkspace, customerOverview, customerStartCrawl, customerCrawlStatus,
   customerCancelCrawl, customerDeletePage, customerCreateChatbot, customerUpdateChatbot, customerApproveChatbot,
@@ -56,6 +57,8 @@ export function initCustomerView({ toast, confirm }) {
   const waSettings = initWhatsAppSettings({
     toast, confirm, getWorkspaceId: () => state.wsId, getChatbotId: () => (bot() || {}).id || null,
   });
+  // Customer Inbox stage E: WhatsApp broadcasts.
+  const bcView = initBroadcastsView({ toast, confirm, getWorkspaceId: () => state.wsId });
   const siteUrl = () => {
     const ov = state.overview;
     if (!ov) return '';
@@ -76,6 +79,7 @@ export function initCustomerView({ toast, confirm }) {
     if (next === 'leads') loadLeads();
     if (next === 'chats') loadConversations();
     if (next === 'whatsapp') waSettings.load();
+    if (next === 'broadcasts') bcView.load(); else bcView.stop();
   }
   root.querySelectorAll('[data-ce-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.ceTab)));
   root.querySelector('.cs-tabs')?.addEventListener('keydown', (e) => {
@@ -448,7 +452,10 @@ export function initCustomerView({ toast, confirm }) {
 
   $('ceWorkspace').addEventListener('change', (e) => {
     state.wsId = e.target.value; state.chat = [];
-    load({ keepChat: false }).then(() => { if (state.tab === 'whatsapp') waSettings.load(); });
+    load({ keepChat: false }).then(() => {
+      if (state.tab === 'whatsapp') waSettings.load();
+      if (state.tab === 'broadcasts') bcView.load();
+    });
     renderChat();
   });
   $('ceRefresh').addEventListener('click', () => load());

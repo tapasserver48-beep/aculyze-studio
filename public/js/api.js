@@ -1712,3 +1712,12 @@ export async function waDeleteAccount(workspaceId) { return authRequest(wa(`/wor
 export async function waTestAccount(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/account/test`), { method: 'POST' }); }
 export async function waSyncTemplates(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/templates/sync`), { method: 'POST' }); }
 export async function waTemplates(workspaceId) { return authRequest(wa(`/workspaces/${enc(workspaceId)}/templates`)); }
+
+// ---- Customer Inbox stage E: broadcasts + WhatsApp consent ----
+const bc = (p) => `/api/broadcasts${p}`;
+export async function broadcastsList(workspaceId) { return authRequest(bc(`?workspaceId=${enc(workspaceId)}`)); }
+export async function broadcastAudience(workspaceId, tagIds) { return authRequest(bc(`/audience?workspaceId=${enc(workspaceId)}&tagIds=${enc((tagIds || []).join(','))}`)); }
+export async function broadcastCreate(fields) { return authRequest(bc(''), { method: 'POST', body: fields }); }
+export async function broadcastGet(id) { return authRequest(bc(`/${enc(id)}`)); }
+export async function broadcastCancel(id) { return authRequest(bc(`/${enc(id)}/cancel`), { method: 'POST' }); }
+export async function customerContactOptIn(id, optIn, source) { return authRequest(ci(`/contacts/${enc(id)}/opt-in`), { method: 'POST', body: { optIn, source } }); }

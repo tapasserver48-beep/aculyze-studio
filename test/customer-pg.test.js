@@ -202,6 +202,35 @@ async function main() {
     await wa.deleteAccount(dir, sa.account.id);
     check('stage D: disconnect removes account + templates', !(await wa.getAccount(dir, sa.account.id)) && (await wa.listTemplates(dir, sa.account.id)).length === 0);
 
+    console.log('\n=== Broadcasts on Postgres (05.2 E) ===');
+    const bs = require('../src/broadcasts/store');
+    const aud = require('../src/broadcasts/audience');
+    const optRow = await crm.setWaOptIn(dir, r1.contact.id, 'in', 'agreed on a call');
+    const lone = await crm.createContact(dir, ws.id, { name: 'Lone', phone: '+15550109999' });
+    await crm.setWaOptIn(dir, lone.id, 'out', 'STOP');
+    check('stage E: opt-in columns repaired + saved', optRow.wa_opt_in === 'in' && optRow.wa_opt_in_source === 'agreed on a call' && Number(optRow.wa_opt_in_at) > 0, JSON.stringify(optRow));
+    const au = await aud.buildAudience(dir, ws.id, [t1.tag.id], [{ source: 'first_name', text: 'there' }]);
+    const auAll = await aud.buildAudience(dir, ws.id, []);
+    check('stage E: audience by tag + opted-out excluded', au.counts.sendable === 1 && au.recipients[0].phone === '15550100000' && au.recipients[0].params[0] === 'Dana' && auAll.counts.optedOut === 1, JSON.stringify([au.counts, auAll.counts]));
+    const brow = await bs.createBroadcast(dir, { workspaceId: ws.id, accountId: 'wa-acct', name: 'Sale', templateId: 't1', templateName: 'sale', language: 'en', body: 'Hi {{1}}', varMap: [{ source: 'first_name', text: 'there' }], tagIds: [t1.tag.id], scheduledAt: Date.now() - 1 }, au.recipients);
+    const due = await bs.listDue(dir);
+    const bget = await bs.getBroadcast(dir, brow.id);
+    check('stage E: broadcast saved (JSONB var_map/tag_ids), due', due.some((x) => x.id === brow.id) && bget.var_map[0].source === 'first_name' && bget.tag_ids[0] === t1.tag.id, JSON.stringify(bget));
+    const sending = await bs.setBroadcastStatus(dir, brow.id, 'sending', { from: 'scheduled' });
+    const again = await bs.setBroadcastStatus(dir, brow.id, 'sending', { from: 'scheduled' });
+    check('stage E: conditional status change (numbered IN list)', sending && sending.status === 'sending' && Number(sending.started_at) > 0 && again === null, JSON.stringify([sending, again]));
+    const [rec] = await bs.listRecipients(dir, brow.id, { status: 'queued' });
+    await bs.updateRecipient(dir, rec.id, { status: 'sent', externalId: 'wamid.BC1', sentAt: Date.now() });
+    await bs.updateRecipientDelivery(dir, 'wamid.BC1', 'read');
+    await bs.updateRecipientDelivery(dir, 'wamid.BC1', 'delivered');
+    const rep = await bs.markReplied(dir, 'wa-acct', '15550100000');
+    const cnt = await bs.countRecipients(dir, brow.id);
+    check('stage E: recipient ticks forward-only, reply found by phone + account', rep && rep.broadcast_name === 'Sale' && cnt.replied === 1 && cnt.total === 1 && rec.params[0] === 'Dana', JSON.stringify([rep, cnt]));
+    const dupExt = await bs.createBroadcast(dir, { workspaceId: ws.id, accountId: 'wa-acct', name: 'Two', templateName: 'sale', language: 'en' },
+      [{ contactId: lone.id, phone: '1', params: [] }, { contactId: lone.id, phone: '2', params: [] }]);
+    const two = await bs.listRecipients(dir, dupExt.id);
+    check('stage E: unique external_id allows many NULLs', two.length === 2, JSON.stringify(two));
+
     console.log('\n=== leads on Postgres ===');
     const lead = await leads.createLead(dir, { chatbotId: cb.id, email: 'p@example.com', name: 'Priya', conversation: [{ role: 'user', content: 'hi' }], consent: true, sourceUrl: '' });
     check('lead with a transcript saved (JSONB, was TEXT[])', lead && lead.id && !lead.error, JSON.stringify(lead).slice(0, 200));

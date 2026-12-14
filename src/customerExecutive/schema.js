@@ -196,6 +196,10 @@ const TABLES = [
       notes: 'TEXT',
       created_at: 'BIGINT NOT NULL',
       updated_at: 'BIGINT NOT NULL',
+      // Stage E: WhatsApp marketing consent — 'in' | 'out' | null (never asked).
+      wa_opt_in: 'TEXT',
+      wa_opt_in_at: 'BIGINT',
+      wa_opt_in_source: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS crm_contacts_ws_idx ON crm_contacts (workspace_id)',
@@ -276,6 +280,51 @@ const TABLES = [
       synced_at: 'BIGINT NOT NULL',
     },
     indexes: ['CREATE UNIQUE INDEX IF NOT EXISTS wa_templates_key_idx ON wa_templates (account_id, name, language)'],
+  },
+  // ---- Customer Inbox stage E: broadcasts (approved template → opted-in contacts by tag) ----
+  {
+    name: 'crm_broadcasts',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      workspace_id: 'TEXT NOT NULL',
+      account_id: 'TEXT NOT NULL',
+      name: 'TEXT NOT NULL',
+      template_id: 'TEXT',
+      template_name: 'TEXT NOT NULL',
+      language: 'TEXT NOT NULL',
+      body: 'TEXT',
+      var_map: 'JSONB', // [{ source: 'first_name'|'name'|'company'|'text', text }]
+      tag_ids: 'JSONB', // [] = every opted-in contact
+      status: "TEXT NOT NULL DEFAULT 'scheduled'", // scheduled | sending | done | cancelled | failed
+      scheduled_at: 'BIGINT NOT NULL',
+      started_at: 'BIGINT',
+      finished_at: 'BIGINT',
+      error_text: 'TEXT',
+      created_by: 'TEXT',
+      created_at: 'BIGINT NOT NULL',
+    },
+    indexes: ['CREATE INDEX IF NOT EXISTS crm_broadcasts_ws_idx ON crm_broadcasts (workspace_id)'],
+  },
+  {
+    name: 'crm_broadcast_recipients',
+    columns: {
+      id: 'TEXT PRIMARY KEY',
+      broadcast_id: 'TEXT NOT NULL',
+      contact_id: 'TEXT NOT NULL',
+      phone: 'TEXT NOT NULL', // digits, as WhatsApp wants it
+      name: 'TEXT',
+      params: 'JSONB',
+      status: "TEXT NOT NULL DEFAULT 'queued'", // queued | sent | delivered | read | replied | failed | skipped
+      external_id: 'TEXT',
+      error_text: 'TEXT',
+      sent_at: 'BIGINT',
+      updated_at: 'BIGINT NOT NULL',
+    },
+    indexes: [
+      'CREATE INDEX IF NOT EXISTS crm_broadcast_recipients_b_idx ON crm_broadcast_recipients (broadcast_id)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS crm_broadcast_recipients_ext_idx ON crm_broadcast_recipients (external_id)',
+      'CREATE INDEX IF NOT EXISTS crm_broadcast_recipients_phone_idx ON crm_broadcast_recipients (phone)',
+    ],
   },
 ];
 

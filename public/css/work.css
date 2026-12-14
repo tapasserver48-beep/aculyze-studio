@@ -1317,7 +1317,7 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .cinbox-side .cinbox-muted { padding: 0; }
 
 /* Sized by the space the Inbox really has (the Zara panel may sit beside it). */
-@container cinbox (max-width: 1100px) {
+@container cinbox (max-width: 1240px) {
   .cinbox-body { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); }
   .cinbox-side { display: none; }
 }
@@ -1453,7 +1453,7 @@ video.cmsg-media { max-width: min(280px, 100%); border-radius: 10px; }
 .cinbox-qr-item span { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .cinbox-qr-item.active, .cinbox-qr-item:hover { background: color-mix(in srgb, var(--agent) 12%, var(--surface)); }
 .cinbox-qr-item code, .cinbox-qrlist code { font-size: 12px; font-weight: 700; color: var(--text); flex: 0 0 auto; }
-@container cinbox (max-width: 1100px) {
+@container cinbox (max-width: 1240px) {
   .cinbox-side-btn { display: inline-flex; align-items: center; }
   .cinbox.show-side .cinbox-side {
     display: block; position: absolute; top: 0; right: 0; bottom: 0; width: min(320px, 92%); z-index: 6;
@@ -1461,8 +1461,151 @@ video.cmsg-media { max-width: min(280px, 100%); border-radius: 10px; }
   }
   .cinbox-side-close { display: block; }
 }
+
+/* ==== Customer Inbox: focus workspace (05.2 redesign) ====
+   The Customers tab gets the whole page: no big title, one slim bar (tabs +
+   filters + search), Zara folded to its rail, a slim list and a wide chat.
+   The contact panel sits inline only on very wide screens, else a drawer. */
+body.inbox-focus .workspace { padding: 12px 18px 14px; }
+body.inbox-focus #view-inbox .inbox-header { display: none; }
+body.inbox-focus #view-inbox .inbox-tabs { padding-bottom: 10px; flex-wrap: wrap; row-gap: 8px; }
+/* Zara's folded rail is a fixed square at the top right: keep the bar clear of it. */
+body.inbox-focus.copilot-collapsed #view-inbox .inbox-tabs { padding-right: calc(var(--topbar-h, 64px) - 10px); }
+body.inbox-focus #view-inbox .inbox-tab { height: 34px; }
+.inbox-tabs .cinbox-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.inbox-tabs .cinbox-toolbar[hidden] { display: none; }
+.cinbox-toolbar .cinbox-filters { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+.cinbox-toolbar .cinbox-select select { height: 34px; border-radius: 999px; padding: 0 12px; font-weight: 600; }
+.cinbox-toolbar .cinbox-search { height: 34px; min-width: 220px; width: 260px; background: var(--surface-2); }
+.cinbox-needs {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 999px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, #ef4444 55%, transparent); background: color-mix(in srgb, #ef4444 14%, var(--surface));
+  color: var(--text); font: inherit; font-size: 12.5px; font-weight: 650;
+}
+.cinbox-needs[hidden] { display: none; }
+.cinbox-needs strong { font-weight: 800; }
+.cinbox-needs-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 3px color-mix(in srgb, #ef4444 25%, transparent); }
+.cinbox-needs:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+@media (max-width: 900px) {
+  .inbox-tabs .cinbox-toolbar { margin-left: 0; width: 100%; }
+  .cinbox-toolbar .cinbox-search { flex: 1 1 160px; width: auto; min-width: 0; }
+}
+
+.cinbox { gap: 0; }
+.cinbox-body { grid-template-columns: 264px minmax(0, 1fr); gap: 12px; }
+@container cinbox (min-width: 1241px) { .cinbox-body { grid-template-columns: 264px minmax(0, 1fr) 300px; } }
+.cinbox-list { padding: 4px; }
+.cinbox-item { padding: 9px 9px; gap: 9px; border-radius: 10px; }
+.cinbox-item .cinbox-avatar { width: 32px; height: 32px; font-size: 11.5px; }
+.cinbox-item-meta { gap: 4px; }
+
+/* Thread: slim header, one status strip, wide messages. */
+.cinbox-thread-head { padding: 10px 14px; }
+.cinbox-thread-head .cinbox-avatar { width: 38px; height: 38px; }
+.cinbox-thread-title h2 { font-size: 16px; }
+.cinbox-thread-actions { align-items: center; }
+.cinbox-thread-actions .cinbox-select select { height: 32px; max-width: 150px; }
+.cinbox-ai { padding: 6px 14px; gap: 10px; background: var(--surface); }
+.cinbox-ai-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cinbox-win {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 650; background: color-mix(in srgb, #16a34a 12%, var(--surface)); color: var(--text);
+}
+.cinbox-win svg { color: #16a34a; }
+.cinbox-win.expiring { background: color-mix(in srgb, #f59e0b 22%, var(--surface)); }
+.cinbox-win.closed { background: color-mix(in srgb, #ef4444 16%, var(--surface)); }
+[data-theme="dark"] .cinbox-win svg { color: #4ade80; }
+.cinbox-messages { padding: 18px clamp(14px, 3cqi, 36px); gap: 8px; }
+.cmsg-bubble { max-width: min(72%, 640px); font-size: 14px; padding: 9px 13px; }
+.cmsg + .cmsg.customer, .cmsg.customer + .cmsg:not(.customer) { margin-top: 6px; }
+
+/* Composer: one tool bar, a reply box that grows, an icon send button. */
+.cinbox-composer { padding: 8px 12px 12px; gap: 6px; }
+.cinbox-compose-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cinbox-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.cinbox-tools .cinbox-draft { height: 30px; display: inline-flex; align-items: center; gap: 5px; }
+.cinbox-compose-row { align-items: flex-end; }
+.cinbox-input { min-height: 44px; max-height: 180px; resize: none; padding: 11px 14px; border-radius: 14px; font-size: 14px; overflow-y: auto; }
+.cinbox-send { height: 44px; display: inline-flex; align-items: center; gap: 7px; padding: 0 16px; border-radius: 14px; }
+.cinbox-draft-src { padding: 0 2px; }
+@container cinbox (max-width: 900px) {
+  .cinbox-body { grid-template-columns: 230px minmax(0, 1fr); }
+  .cinbox-tools .cinbox-draft span, .cinbox-send span { display: none; }
+  .cinbox-tools .cinbox-draft { width: 32px; padding: 0; justify-content: center; }
+  .cinbox-send { width: 44px; padding: 0; justify-content: center; }
+  .cinbox-ai-text { white-space: normal; }
+}
+@container cinbox (max-width: 680px) {
+  .cinbox-body { grid-template-columns: 1fr; }
+  .cinbox.show-thread .cinbox-thread { min-height: 0; height: calc(100dvh - var(--topbar-h, 64px) - 36px); }
+  .cinbox-thread-head { flex-wrap: wrap; padding: 8px 10px; gap: 8px; }
+  .cinbox-thread-title { flex: 1 1 0; min-width: 0; }
+  .cinbox-thread-head .cinbox-avatar { width: 32px; height: 32px; }
+  .cinbox-thread-actions { width: 100%; flex-wrap: nowrap; gap: 6px; }
+  .cinbox-thread-actions .cinbox-select { flex: 1 1 0; min-width: 0; }
+  .cinbox-thread-actions .cinbox-select select { max-width: none; width: 100%; }
+  .cinbox-ai { flex-wrap: wrap; row-gap: 4px; padding: 6px 10px; }
+  .cinbox-ai-text { white-space: nowrap; flex: 1 1 0; }
+  .cinbox-messages { padding: 12px 10px; }
+  .cmsg-bubble { max-width: 86%; }
+  .cinbox-composer { padding: 6px 8px 8px; }
+}
+/* Phone: an open chat takes the whole screen (Back returns to the list). */
+@media (max-width: 700px) {
+  body.inbox-focus.cinbox-thread-open #view-inbox .inbox-tabs { display: none; }
+  body.inbox-focus.cinbox-thread-open .workspace { padding: 8px 8px 8px; }
+  /* The floating Sales Agent orb and Zara's rail would sit on the reply box / header. */
+  body.inbox-focus.cinbox-thread-open .voice-assistant-wrap,
+  body.inbox-focus.cinbox-thread-open .copilot-rail { display: none !important; }
+}
 .ce-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer; }
 .ce-check input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--agent, var(--accent)); flex: 0 0 auto; }
 .ce-check .ex-hint { display: block; font-size: 12.5px; margin-top: 2px; }
 .ce-inline { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .ex-field .ce-inline input { width: 80px; }
+
+/* ===== Customer Inbox stage E: broadcasts + WhatsApp consent ===== */
+.cinbox-optin { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); font-size: 12.5px; }
+.cinbox-optin p { margin: 0; display: grid; gap: 2px; }
+.cinbox-optin small { color: var(--muted); font-size: 11.5px; }
+.cinbox-optin.is-in { border-color: color-mix(in srgb, var(--st-done) 40%, transparent); background: color-mix(in srgb, var(--st-done) 8%, transparent); }
+.cinbox-optin.is-out { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.cinbox-optin .cinbox-link { justify-self: start; }
+
+.ce-bc .ce-card { display: grid; gap: 12px; }
+.ce-bc .ce-card-head h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
+.bc-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.bc-link { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.bc-link:hover, .bc-link:focus-visible { text-decoration: underline; }
+.bc-table td { vertical-align: top; font-size: 13px; }
+.bc-text { max-width: 420px; color: var(--muted); }
+.ex-chip.bc-st-sending, .ex-chip.bc-st-scheduled { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); }
+.ex-chip.bc-st-done, .ex-chip.bc-r-read, .ex-chip.bc-r-replied, .ex-chip.bc-r-delivered { background: color-mix(in srgb, var(--st-done) 16%, transparent); color: var(--st-done); }
+.ex-chip.bc-st-failed, .ex-chip.bc-r-failed { background: color-mix(in srgb, var(--danger, #ef4444) 15%, transparent); color: var(--danger, #ef4444); }
+
+.bc-form { max-width: 760px; }
+.bc-form fieldset { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 8px; }
+.bc-form legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+.bc-var { display: grid; grid-template-columns: 44px 140px minmax(0, 1fr); gap: 8px; align-items: center; }
+.bc-var-n { font-family: ui-monospace, monospace; font-size: 12.5px; color: var(--muted); }
+.bc-preview { border-radius: 12px; padding: 10px 14px; background: color-mix(in srgb, #25d366 10%, var(--surface, transparent)); border: 1px solid color-mix(in srgb, #25d366 30%, transparent); }
+.bc-preview p { margin: 4px 0 0; white-space: pre-wrap; font-size: 14px; }
+.bc-preview mark { background: color-mix(in srgb, var(--primary) 18%, transparent); color: inherit; border-radius: 4px; padding: 0 3px; }
+.bc-tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.bc-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent); background: color-mix(in srgb, var(--tag) 10%, transparent); }
+.bc-tag:has(input:checked) { background: color-mix(in srgb, var(--tag) 26%, transparent); border-color: var(--tag); }
+.bc-count { margin: 0; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.bc-count strong { font-size: 20px; }
+.bc-excluded { font-size: 12.5px; }
+.bc-excluded summary { cursor: pointer; color: var(--muted); }
+.bc-excluded ul { margin: 6px 0; padding-left: 18px; }
+.bc-when { display: flex !important; flex-wrap: wrap; gap: 14px !important; align-items: center; }
+.bc-when label { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; }
+.bc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.bc-stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); }
+.bc-stat strong { font-size: 20px; }
+.bc-stat span { font-size: 12px; color: var(--muted); }
+.bc-stat.bc-r-replied strong, .bc-stat.bc-r-read strong { color: var(--st-done); }
+.bc-stat.bc-r-failed strong { color: var(--danger, #ef4444); }
+@media (max-width: 600px) { .bc-var { grid-template-columns: 36px minmax(0, 1fr); } .bc-var input { grid-column: 1 / -1; } }

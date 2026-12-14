@@ -568,6 +568,7 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
   const wireContactRecord = (c, tags) => ({
     id: c.id, workspaceId: c.workspace_id, name: c.name || null, email: c.email || null, phone: c.phone || null,
     company: c.company || null, notes: c.notes || '', tags: tags || [], createdAt: Number(c.created_at) || null,
+    waOptIn: c.wa_opt_in || null, waOptInAt: Number(c.wa_opt_in_at) || null, waOptInSource: c.wa_opt_in_source || null,
   });
 
   /** Consent records from this workspace's lead forms that match the contact. */
@@ -653,6 +654,20 @@ function createCustomerInboxRouter({ dataDir, llm = null }) {
       }
     }
     const updated = await crm.updateContact(dataDir, found.contact.id, fields);
+    res.json({ contact: wireContactRecord(updated, await crm.tagsForContact(dataDir, updated.id)) });
+  }));
+
+  // WhatsApp broadcast consent, recorded by staff (the customer agreed on a call, in a shop, …).
+  router.post('/contacts/:id/opt-in', wrap(async (req, res) => {
+    const found = await loadContact(req.user, req.params.id);
+    if (!found) return res.status(404).json({ error: 'Contact not found' });
+    const v = req.body && req.body.optIn;
+    const state = v === true || v === 'in' ? 'in' : v === false || v === 'out' ? 'out' : null;
+    if (state === 'in' && !found.contact.phone) return res.status(400).json({ error: 'Add a phone number first.' });
+    const who = String((req.user && (req.user.name || req.user.email)) || 'Staff').slice(0, 80);
+    const how = String((req.body && req.body.source) || '').trim().slice(0, 120);
+    const source = state ? `${who}: ${how || (state === 'in' ? 'marked as agreed' : 'marked as opted out')}` : null;
+    const updated = await crm.setWaOptIn(dataDir, found.contact.id, state, source);
     res.json({ contact: wireContactRecord(updated, await crm.tagsForContact(dataDir, updated.id)) });
   }));
 

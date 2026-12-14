@@ -12,7 +12,7 @@
 import {
   customerInboxList, customerInboxMessages, customerInboxSend, customerInboxUpdate,
   customerInboxRead, customerInboxAssignees, customerInboxUnread, customerInboxDraft,
-  customerInboxCrm, customerInboxAddContact, customerContactUpdate, customerContactsSearch, customerContactMerge,
+  customerInboxCrm, customerInboxAddContact, customerContactUpdate, customerContactOptIn, customerContactsSearch, customerContactMerge,
   customerContactAddTag, customerContactRemoveTag, customerTagDelete, customerQuickReplySave, customerQuickReplyDelete,
   customerInboxTemplates, customerInboxSendTemplate, customerInboxAttach,
 } from './api.js';
@@ -145,8 +145,12 @@ export function initCustomersView({ toast }) {
   };
 
   root.innerHTML = `
-    <div class="cinbox-toolbar">
-      <div class="cinbox-filters" role="tablist" aria-label="Filter customer chats"></div>
+    <div class="cinbox-toolbar" hidden>
+      <div class="cinbox-filters">
+        <button type="button" class="cinbox-needs" data-filter="handoff" hidden></button>
+        <label class="cinbox-select cinbox-filter"><span class="sr-only">Show</span>
+          <select aria-label="Which chats to show"></select></label>
+      </div>
       <div class="cinbox-search">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
         <input type="search" placeholder="Search name, email, message, tag" aria-label="Search customer chats" autocomplete="off">
@@ -160,22 +164,37 @@ export function initCustomersView({ toast }) {
       <aside class="cinbox-side" aria-label="Contact details"></aside>
     </div>`;
   const $ = (s) => root.querySelector(s);
+  const toolbarEl = $('.cinbox-toolbar');
   const filtersEl = $('.cinbox-filters');
+  const filterSel = $('.cinbox-filter select');
+  const needsEl = $('.cinbox-needs');
+  // Focus workspace: the toolbar sits in the Inbox's tab row, so the chat gets the height.
+  const tabsRow = document.querySelector('#view-inbox .inbox-tabs');
+  if (tabsRow) tabsRow.appendChild(toolbarEl);
   const listEl = $('.cinbox-list');
   const threadEl = $('.cinbox-thread');
   const sideEl = $('.cinbox-side');
-  const searchEl = $('.cinbox-search input');
-  const tagFilterWrap = $('.cinbox-tagfilter');
-  const tagFilterEl = $('.cinbox-tagfilter select');
+  const searchEl = toolbarEl.querySelector('.cinbox-search input');
+  const tagFilterWrap = toolbarEl.querySelector('.cinbox-tagfilter');
+  const tagFilterEl = toolbarEl.querySelector('.cinbox-tagfilter select');
 
   /* ---------- list ---------- */
   function renderFilters() {
-    filtersEl.innerHTML = FILTERS.filter(([key]) => key !== 'expiring' || state.hasWhatsApp || state.filter === key).map(([key, label]) => {
+    const keys = FILTERS.filter(([key]) => key !== 'expiring' || state.hasWhatsApp || state.filter === key);
+    const opts = keys.map(([key, label]) => {
       const n = state.counts[key];
-      const showCount = n && key !== 'all' && key !== 'closed';
-      return `<button type="button" class="cinbox-chip${state.filter === key ? ' active' : ''}" role="tab" aria-selected="${state.filter === key}" data-filter="${key}">
-        ${label}${showCount ? ` <span class="cinbox-chip-n">${n}</span>` : ''}</button>`;
-    }).join('');
+      const count = n && key !== 'closed' ? ` (${n})` : '';
+      return [key, `${label}${count}`];
+    });
+    const sig = JSON.stringify([state.filter, opts]);
+    if (filterSel.dataset.sig !== sig) { // don't disturb an open dropdown
+      filterSel.dataset.sig = sig;
+      filterSel.innerHTML = opts.map(([key, label]) => `<option value="${key}"${key === state.filter ? ' selected' : ''}>${esc(label)}</option>`).join('');
+    }
+    // The one number that matters most gets its own pill.
+    const needs = Number(state.counts.handoff) || 0;
+    needsEl.hidden = !needs || state.filter === 'handoff';
+    needsEl.innerHTML = `<span class="cinbox-needs-dot" aria-hidden="true"></span>Needs you <strong>${needs}</strong>`;
   }
 
   function renderList() {
@@ -300,6 +319,7 @@ export function initCustomersView({ toast }) {
   function renderThread({ keepComposer = false } = {}) {
     const c = state.conversation;
     root.classList.toggle('show-thread', !!(c && state.mobileThread));
+    document.body.classList.toggle('cinbox-thread-open', !!(c && state.mobileThread));
     if (!c) {
       threadEl.innerHTML = `<div class="cinbox-placeholder">
         <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -312,6 +332,8 @@ export function initCustomersView({ toast }) {
     const hadFocus = keepComposer && oldInput && document.activeElement === oldInput;
     const caret = hadFocus ? [oldInput.selectionStart, oldInput.selectionEnd] : null;
     const activeParam = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.tplParam;
+    const oldBox = threadEl.querySelector('.cinbox-messages');
+    const scroll = oldBox ? { top: oldBox.scrollTop, atBottom: oldBox.scrollHeight - oldBox.scrollTop - oldBox.clientHeight < 80 } : null;
     const name = displayName(c);
     const win = windowInfo(c);
     const templateOnly = !!(win && !win.open && state.mode === 'reply');
@@ -338,38 +360,43 @@ export function initCustomersView({ toast }) {
       </header>
       <div class="cinbox-ai ${c.aiPaused ? 'paused' : c.handoffReason ? 'flag' : 'on'}">
         <span class="cinbox-ai-dot" aria-hidden="true"></span>
-        <span>${esc(aiBannerText(c))}</span>
+        <span class="cinbox-ai-text">${esc(aiBannerText(c))}</span>
+        ${win ? `<span class="cinbox-win ${win.open ? (win.expiring ? 'expiring' : 'open') : 'closed'}"
+          title="${win.open ? 'WhatsApp allows free replies for 24 hours after the customer last wrote. After that only approved templates.' : 'More than 24 hours since the customer last wrote: only approved templates until they answer.'}">${WA_ICON}${win.open ? `${fmtLeft(win.left)} left to reply` : 'Templates only'}</span>` : ''}
         <button type="button" class="cinbox-link" data-act="ai">${c.aiPaused ? 'Resume AI' : 'Pause AI'}</button>
       </div>
-      ${win ? `<div class="cinbox-window ${win.open ? (win.expiring ? 'expiring' : 'open') : 'closed'}">
-        <span class="cinbox-ch" aria-hidden="true">${WA_ICON}</span>
-        <span>${win.open
-          ? `You can reply freely for ${fmtLeft(win.left)}. After that WhatsApp only allows approved templates.`
-          : 'More than 24 hours since the customer last wrote: send an approved template. Free replies open again when they answer.'}</span>
-      </div>` : ''}
       <div class="cinbox-messages" aria-live="polite">${state.messages.map(messageHtml).join('') || '<p class="cinbox-empty">No messages yet.</p>'}</div>
       <form class="cinbox-composer ${state.mode}">
-        <div class="cinbox-modes" role="tablist" aria-label="Reply or note">
-          <button type="button" role="tab" data-mode="reply" aria-selected="${state.mode === 'reply'}" class="${state.mode === 'reply' ? 'active' : ''}">Reply</button>
-          <button type="button" role="tab" data-mode="note" aria-selected="${state.mode === 'note'}" class="${state.mode === 'note' ? 'active' : ''}">Internal note</button>
+        <div class="cinbox-compose-bar">
+          <div class="cinbox-modes" role="tablist" aria-label="Reply or note">
+            <button type="button" role="tab" data-mode="reply" aria-selected="${state.mode === 'reply'}" class="${state.mode === 'reply' ? 'active' : ''}">Reply</button>
+            <button type="button" role="tab" data-mode="note" aria-selected="${state.mode === 'note'}" class="${state.mode === 'note' ? 'active' : ''}">Internal note</button>
+          </div>
+          ${state.mode === 'reply' && !templateOnly ? `<div class="cinbox-tools">
+            <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''} title="Let the AI write a reply from your website knowledge. You check it before sending.">✨ <span>${state.drafting ? 'Drafting…' : 'Draft reply'}</span></button>
+            <button type="button" class="cinbox-draft" data-act="qr" title="Quick replies (or type / in the box)">⚡ <span>Quick replies</span></button>
+            ${win ? `<button type="button" class="cinbox-draft" data-act="attach"${state.attaching ? ' disabled' : ''} title="Send a photo, PDF, document, video or voice note (max 16 MB)">📎 <span>${state.attaching ? 'Sending…' : 'Attach'}</span></button>
+              <input type="file" class="cinbox-file" hidden accept="image/jpeg,image/png,application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg">` : ''}
+          </div>` : ''}
         </div>
+        ${state.draftSources.length && state.mode === 'reply' ? `<span class="cinbox-draft-src">Draft based on: ${state.draftSources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || x.url)}</a>`).join(', ')}</span>` : ''}
         ${templateOnly ? templateHtml(c) : ''}
-        ${state.mode === 'reply' && !templateOnly ? `<div class="cinbox-draft-row">
-          <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''}>${state.drafting ? 'Drafting…' : '✨ Draft reply'}</button>
-          <button type="button" class="cinbox-draft" data-act="qr" title="Quick replies (type / in the box)">⚡ Quick replies</button>
-          ${win ? `<button type="button" class="cinbox-draft" data-act="attach"${state.attaching ? ' disabled' : ''} title="Send a photo, PDF, document, video or voice note (max 16 MB)">${state.attaching ? 'Sending file…' : '📎 Attach'}</button>
-            <input type="file" class="cinbox-file" hidden accept="image/jpeg,image/png,application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg">` : ''}
-          ${state.draftSources.length ? `<span class="cinbox-draft-src">Based on: ${state.draftSources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || x.url)}</a>`).join(', ')}</span>` : ''}
-        </div>` : ''}
         <div class="cinbox-qr" role="listbox" aria-label="Quick replies" hidden></div>
         <div class="cinbox-compose-row"${templateOnly ? ' hidden' : ''}>
-          <textarea class="cinbox-input" rows="2" maxlength="2000" aria-label="${state.mode === 'note' ? 'Internal note' : 'Reply to the customer'}"
-            placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : `Reply ${win ? 'on WhatsApp' : 'to the customer'}…  (Enter to send, Shift+Enter for a new line)`}">${esc(draft)}</textarea>
-          <button type="submit" class="cinbox-send"${state.sending ? ' disabled' : ''}>${state.mode === 'note' ? 'Add note' : 'Send'}</button>
+          <textarea class="cinbox-input" rows="1" maxlength="2000" aria-label="${state.mode === 'note' ? 'Internal note' : 'Reply to the customer'}"
+            placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : `Reply ${win ? 'on WhatsApp' : 'to the customer'}…  Enter to send · Shift+Enter new line · / for quick replies`}">${esc(draft)}</textarea>
+          <button type="submit" class="cinbox-send"${state.sending ? ' disabled' : ''} aria-label="${state.mode === 'note' ? 'Add note' : 'Send'}">
+            <span>${state.mode === 'note' ? 'Add note' : 'Send'}</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+          </button>
         </div>
       </form>`;
     const box = threadEl.querySelector('.cinbox-messages');
-    box.scrollTop = box.scrollHeight;
+    // Stay where the reader is: only jump to the newest message if they were
+    // already at the bottom (or this is a fresh open).
+    if (!keepComposer || !scroll || scroll.atBottom) box.scrollTop = box.scrollHeight;
+    else box.scrollTop = scroll.top;
+    autoGrow(threadEl.querySelector('.cinbox-input'));
     if (hadFocus) {
       const input = threadEl.querySelector('.cinbox-input');
       input.focus();
@@ -377,6 +404,13 @@ export function initCustomersView({ toast }) {
     }
     if (activeParam != null) threadEl.querySelector(`[data-tpl-param="${Number(activeParam)}"]`)?.focus();
     root.classList.toggle('show-side', !!state.sideOpen);
+  }
+
+  /** The reply box grows with its text (up to ~7 lines), then scrolls. */
+  function autoGrow(el) {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }
 
   /* ---------- WhatsApp templates + files ---------- */
@@ -530,7 +564,15 @@ export function initCustomersView({ toast }) {
               <datalist id="cinboxTagList">${(crm.allTags || []).map((t) => `<option value="${esc(t.name)}">`).join('')}</datalist>
               <button type="submit" class="cinbox-btn">Add</button>
             </form>` : '<button type="button" class="cinbox-link" data-side-act="tag-add">+ Add tag</button>'}
-        </div>`;
+        </div>
+        ${ct.phone ? `<h4>WhatsApp updates</h4>
+        <div class="cinbox-optin is-${esc(ct.waOptIn || 'none')}">
+          <p>${ct.waOptIn === 'in' ? '✓ Agreed to get broadcasts' : ct.waOptIn === 'out' ? 'Opted out of broadcasts' : 'Not asked yet: no broadcasts'}
+            ${ct.waOptInSource ? `<small>${esc(ct.waOptInSource)}${ct.waOptInAt ? ` · ${new Date(ct.waOptInAt).toLocaleDateString()}` : ''}</small>` : ''}</p>
+          ${ct.waOptIn === 'in'
+            ? '<button type="button" class="cinbox-link" data-side-act="optin-out">Mark as opted out</button>'
+            : '<button type="button" class="cinbox-link" data-side-act="optin-in">They agreed</button>'}
+        </div>` : ''}`;
     } else {
       contactHtml = `
         <p class="cinbox-muted">Anonymous visitor. Add their details if they share them in the chat.</p>
@@ -670,6 +712,7 @@ export function initCustomersView({ toast }) {
     }
     state.qr = { open: false, items: [], index: 0 };
     renderPicker();
+    autoGrow(input);
     input.focus();
   }
 
@@ -738,6 +781,7 @@ export function initCustomersView({ toast }) {
     try {
       await customerInboxSend(state.selectedId, { body: text, note });
       input.value = '';
+      autoGrow(input);
       state.draftSources = [];
       await loadThread();
       loadList();
@@ -767,7 +811,7 @@ export function initCustomersView({ toast }) {
         state.drafting = false;
         renderThread({ keepComposer: false });
         const input = threadEl.querySelector('.cinbox-input');
-        if (input) { input.value = d.draft; input.focus(); }
+        if (input) { input.value = d.draft; autoGrow(input); input.focus(); }
         return;
       }
       toast(d.hint || 'No draft for this one. Please write the reply yourself.', 'info');
@@ -792,13 +836,17 @@ export function initCustomersView({ toast }) {
   }
 
   /* ---------- events ---------- */
-  filtersEl.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-filter]');
-    if (!b || b.dataset.filter === state.filter) return;
-    state.filter = b.dataset.filter;
+  function setFilter(next) {
+    if (!next || next === state.filter) return;
+    state.filter = next;
     renderFilters();
     loadList();
+  }
+  filtersEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-filter]');
+    if (b) setFilter(b.dataset.filter);
   });
+  filterSel.addEventListener('change', () => setFilter(filterSel.value));
   let searchT = null;
   searchEl.addEventListener('input', () => {
     clearTimeout(searchT);
@@ -819,6 +867,7 @@ export function initCustomersView({ toast }) {
     if (e.target.closest('.cinbox-back')) {
       state.mobileThread = false;
       root.classList.remove('show-thread');
+      document.body.classList.remove('cinbox-thread-open');
       return;
     }
     if (e.target.closest('[data-act="draft"]')) { draftReply(); return; }
@@ -870,7 +919,7 @@ export function initCustomersView({ toast }) {
       if (sel && prev) prev.innerHTML = textHtml(renderTpl(sel.body, state.tpl.params));
       return;
     }
-    if (e.target.classList.contains('cinbox-input')) updatePicker(e.target);
+    if (e.target.classList.contains('cinbox-input')) { autoGrow(e.target); updatePicker(e.target); }
   });
   threadEl.addEventListener('keydown', (e) => {
     if (e.target.classList.contains('cinbox-input') && state.qr.open) {
@@ -911,6 +960,12 @@ export function initCustomersView({ toast }) {
       if (ok) { state.mergeOpen = false; state.contactForm = false; state.contactError = ''; state.duplicateId = null; renderSide(); }
       return;
     }
+    if (act === 'optin-in' && ct) {
+      const ok = confirm(`Did ${ct.name || 'this customer'} agree to get WhatsApp updates from you?\n\nOnly mark this if they said yes (on a call, in person or in writing). WhatsApp can block numbers that message people who didn't agree.`);
+      if (ok) crmAction(() => customerContactOptIn(ct.id, true, 'marked as agreed in the inbox'), 'Marked as agreed');
+      return;
+    }
+    if (act === 'optin-out' && ct) { crmAction(() => customerContactOptIn(ct.id, false), 'Marked as opted out'); return; }
     if (act === 'open' && b.dataset.id) { openConversation(b.dataset.id); return; }
     if (act === 'qr-toggle') { state.qrManageOpen = !state.qrManageOpen; state.qrEditId = null; renderSide(); return; }
     if (act === 'qr-new') { state.qrEditId = 'new'; renderSide(); sideEl.querySelector('[data-side-form="qr"] input')?.focus(); return; }
@@ -1023,6 +1078,7 @@ export function initCustomersView({ toast }) {
       if (!state.allowed) return;
       state.visible = true;
       root.hidden = false;
+      toolbarEl.hidden = false;
       renderFilters();
       if (!state.conversation) renderThread();
       loadList();
@@ -1033,6 +1089,8 @@ export function initCustomersView({ toast }) {
     hide() {
       state.visible = false;
       root.hidden = true;
+      toolbarEl.hidden = true;
+      document.body.classList.remove('cinbox-thread-open');
       stopTimers();
     },
     /** Signed-in user may (or may not) use the Customer page. */

@@ -14,10 +14,25 @@ const { getChatbotById } = require('../customerExecutive/chatbots');
 const crm = require('../customerInbox/crm');
 const store = require('./store');
 const send = require('./send');
+const broadcasts = require('../broadcasts/store');
 
 const MEDIA_KINDS = ['image', 'document', 'audio', 'video', 'sticker'];
 const LABEL = { image: '📷 Photo', document: '📄 Document', audio: '🎤 Voice message', video: '🎬 Video', sticker: 'Sticker' };
 const AI_PER_MIN = Number(process.env.WA_AI_PER_MIN || 8);
+
+/** Whole-message keywords for WhatsApp marketing consent (stage E). "Cancel" is left out: it usually means an order. */
+const OPT_OUT_WORDS = /^(stop|stop all|unsubscribe|opt[ -]?out)$/;
+const OPT_IN_WORDS = /^(start|unstop|subscribe|opt[ -]?in)$/;
+function consentKeyword(text) {
+  const t = String(text || '').trim().toLowerCase().replace(/[.!\s]+$/g, '').replace(/\s+/g, ' ');
+  if (OPT_OUT_WORDS.test(t)) return 'out';
+  if (OPT_IN_WORDS.test(t)) return 'in';
+  return null;
+}
+const CONSENT_REPLY = {
+  out: 'You\'re unsubscribed from our WhatsApp updates. Reply START any time to subscribe again.',
+  in: 'You\'re subscribed to our WhatsApp updates. Reply STOP any time to unsubscribe.',
+};
 
 /** Meta's message object → what we store. AI answers only `text`. */
 function parseMessage(msg) {
@@ -104,6 +119,19 @@ function createInboundHandler({ dataDir, aiTurn }) {
     await conversations.recordActivity(dataDir, conv.id, { kind: 'inbound', text: parsed.content, at: inbound.created_at });
     conv = await conversations.getConversation(dataDir, conv.id);
 
+    // A reply to a broadcast: count it, and tell staff what the customer is answering.
+    const replied = await broadcasts.markReplied(dataDir, account.id, from).catch(() => null);
+    if (replied) {
+      await addNote(conv, `Replied to the broadcast "${replied.broadcast_name}".`);
+    }
+
+    // STOP / START: record consent, confirm, and keep the AI out of it.
+    const consent = parsed.kind === 'text' ? consentKeyword(parsed.content) : null;
+    if (consent && conv.contact_id) {
+      await applyConsent(account, conv, consent, parsed.content);
+      return;
+    }
+
     if (!parsed.forAi || !parsed.content || aiLimited(`${account.id}:${from}`)) return;
 
     // The AI's words go out through WhatsApp; failures are kept on the message.
@@ -120,11 +148,42 @@ function createInboundHandler({ dataDir, aiTurn }) {
     await aiTurn.respond({ chatbot, conv, message: parsed.content, save });
   }
 
+  async function addNote(conv, text) {
+    const note = await conversations.addMessage(dataDir, {
+      conversationId: conv.id, role: 'note', content: text, senderId: 'system', senderName: 'System',
+    });
+    await conversations.recordActivity(dataDir, conv.id, { kind: 'note', at: note.created_at });
+  }
+
+  async function applyConsent(account, conv, state, word) {
+    const source = `Replied "${String(word).trim().slice(0, 30)}" on WhatsApp`;
+    await crm.setWaOptIn(dataDir, conv.contact_id, state, source);
+    const tag = await crm.createTag(dataDir, account.workspace_id, { name: 'opted-out', color: '#64748b' }).catch(() => null);
+    if (tag && tag.tag) {
+      if (state === 'out') await crm.addTag(dataDir, conv.contact_id, tag.tag.id);
+      else await crm.removeTag(dataDir, conv.contact_id, tag.tag.id);
+    }
+    const text = CONSENT_REPLY[state];
+    let wamid = null;
+    let errorText = null;
+    try { wamid = await send.sendText(dataDir, account, conv, text); } catch (e) { errorText = e.message; }
+    await conversations.addMessage(dataDir, {
+      conversationId: conv.id, role: 'assistant', content: text, kind: 'text', externalId: wamid, status: wamid ? 'sent' : 'failed', errorText,
+    });
+    await addNote(conv, state === 'out'
+      ? 'The customer opted out of WhatsApp broadcasts. They won\'t get any more.'
+      : 'The customer opted in to WhatsApp broadcasts.');
+  }
+
   async function handleStatus(st) {
     if (!st || !st.id || !st.status) return;
     const err = st.errors && st.errors[0];
-    await conversations.updateDelivery(dataDir, String(st.id), String(st.status),
-      err ? (err.error_data && err.error_data.details) || err.title || err.message : null);
+    const errText = err ? (err.error_data && err.error_data.details) || err.title || err.message : null;
+    const msg = await conversations.updateDelivery(dataDir, String(st.id), String(st.status), errText);
+    // Not a chat message (or no change): maybe a broadcast message.
+    if (!msg && !(await conversations.getMessageByExternalId(dataDir, String(st.id)))) {
+      await broadcasts.updateRecipientDelivery(dataDir, String(st.id), String(st.status), errText);
+    }
   }
 
   /** Process one verified webhook body. Errors are logged, never thrown. */
@@ -151,4 +210,4 @@ function createInboundHandler({ dataDir, aiTurn }) {
   return { process, parseMessage };
 }
 
-module.exports = { createInboundHandler, parseMessage };
+module.exports = { createInboundHandler, parseMessage, consentKeyword };

@@ -205,6 +205,10 @@ async function mergeContacts(dataDir, keepId, dropId, { reassignConversations })
   for (const f of ['name', 'email', 'phone', 'company']) if (!keep[f] && drop[f]) patch[f] = drop[f];
   if (drop.notes) patch.notes = keep.notes ? `${keep.notes}\n\n${drop.notes}`.slice(0, LIMITS.notes) : drop.notes;
   for (const t of await tagsForContact(dataDir, drop.id)) await addTag(dataDir, keep.id, t.id);
+  // WhatsApp consent: an opt-out always wins; otherwise keep an opt-in from either.
+  if (drop.wa_opt_in === 'out' || (keep.wa_opt_in !== 'out' && !keep.wa_opt_in && drop.wa_opt_in === 'in')) {
+    await setWaOptIn(dataDir, keep.id, drop.wa_opt_in, drop.wa_opt_in_source, Number(drop.wa_opt_in_at) || Date.now());
+  }
   await reassignConversations(drop.id, keep.id);
   await deleteContact(dataDir, drop.id);
   return { contact: await updateContact(dataDir, keep.id, patch) };
@@ -380,7 +384,37 @@ async function deleteQuickReply(dataDir, id) {
   writeItems(dataDir, 'crm_quick_replies', readItems(dataDir, 'crm_quick_replies').filter((q) => q.id !== id));
 }
 
+/* ---------- WhatsApp consent (stage E) ---------- */
+const OPT_STATES = ['in', 'out'];
+/** Record consent: 'in', 'out' or null (clear). `source` says how we know ("replied STOP", "Priya: agreed on a call"). */
+async function setWaOptIn(dataDir, id, state, source, at = Date.now()) {
+  const value = OPT_STATES.includes(state) ? state : null;
+  const src = value ? String(source || '').trim().slice(0, 200) || null : null;
+  const when = value ? at : null;
+  if (pg.enabled()) {
+    const { rows } = await pg.query(
+      'UPDATE crm_contacts SET wa_opt_in = $1, wa_opt_in_source = $2, wa_opt_in_at = $3, updated_at = $4 WHERE id = $5 RETURNING *',
+      [value, src, when, Date.now(), id]);
+    return rows[0] || null;
+  }
+  const items = readItems(dataDir, 'crm_contacts');
+  const c = items.find((x) => x.id === id);
+  if (!c) return null;
+  Object.assign(c, { wa_opt_in: value, wa_opt_in_source: src, wa_opt_in_at: when, updated_at: Date.now() });
+  writeItems(dataDir, 'crm_contacts', items);
+  return c;
+}
+
+/** Every contact of a workspace (for broadcast audiences). */
+async function listWorkspaceContacts(dataDir, workspaceId) {
+  if (pg.enabled()) {
+    return (await pg.query('SELECT * FROM crm_contacts WHERE workspace_id = $1 ORDER BY created_at LIMIT 50000', [workspaceId])).rows;
+  }
+  return readItems(dataDir, 'crm_contacts').filter((c) => c.workspace_id === workspaceId);
+}
+
 module.exports = {
+  setWaOptIn, listWorkspaceContacts,
   TAG_COLORS, normEmail, normPhone, cleanContactFields,
   getContact, getContactsByIds, listContacts, findContact, createContact, updateContact, resolveContact, deleteContact, mergeContacts,
   listTags, getTag, createTag, deleteTag, addTag, removeTag, tagsForContacts, tagsForContact, contactIdsWithTag,

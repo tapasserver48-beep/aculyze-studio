@@ -1,6 +1,6 @@
 # Plan — Customer Inbox (Phase 05.2), ideas from wacrm
 
-Status: written 2026-12-14. **Stages A–D built** (see [phase-05.2a-customer-inbox.md](phase-05.2a-customer-inbox.md), [phase-05.2b-ai-handoff.md](phase-05.2b-ai-handoff.md), [phase-05.2c-contacts-tags.md](phase-05.2c-contacts-tags.md), [phase-05.2d-whatsapp.md](phase-05.2d-whatsapp.md)); E–F not started.
+Status: written 2026-12-14. **Stages A–E built** (see [phase-05.2a-customer-inbox.md](phase-05.2a-customer-inbox.md), [phase-05.2b-ai-handoff.md](phase-05.2b-ai-handoff.md), [phase-05.2c-contacts-tags.md](phase-05.2c-contacts-tags.md), [phase-05.2d-whatsapp.md](phase-05.2d-whatsapp.md), [phase-05.2e-broadcasts.md](phase-05.2e-broadcasts.md)); F not started.
 
 Source: [ArnasDon/wacrm](https://github.com/ArnasDon/wacrm), an MIT-licensed WhatsApp CRM
 (~700 files, Next.js 16 + Supabase + TypeScript). The whole repo was surveyed. Like with
@@ -142,7 +142,7 @@ Rules from earlier audits apply:
 
 ### E — Broadcasts
 - Pick an approved template → audience (by tags) → fill variables per contact → send now or schedule.
-  Sending is throttled and runs in the background (existing runs/Automations scheduler). Each
+  Sending is throttled and runs in the background (built as its own ticker, src/broadcasts/worker.js). Each
   recipient has a status: sent, delivered, read, replied, failed.
 - Compliance: send **only to contacts with opt-in**. A **STOP** reply tags the contact
   `opted-out`, and they are excluded from then on.

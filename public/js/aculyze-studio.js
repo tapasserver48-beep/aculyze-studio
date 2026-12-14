@@ -469,8 +469,26 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- Zara copilot panel open/close (independent of the sidebar) ---------- */
 const K_COPILOT = 'zara:copilot-collapsed:v1';
+// Customer Inbox focus mode folds Zara away for room, without touching the saved choice.
+let copilotAutoFolded = false;
+function setInboxFocus(on) {
+  const was = document.body.classList.contains('inbox-focus');
+  if (was === !!on) return;
+  document.body.classList.toggle('inbox-focus', !!on);
+  if (on) {
+    if (!els.copilot || els.copilot.classList.contains('collapsed')) return;
+    els.copilot.classList.add('collapsed');
+    document.body.classList.add('copilot-collapsed');
+    copilotAutoFolded = true;
+  } else if (copilotAutoFolded) {
+    els.copilot?.classList.remove('collapsed');
+    document.body.classList.remove('copilot-collapsed');
+    copilotAutoFolded = false;
+  }
+}
 function setCopilotCollapsed(collapsed) {
   const c = !!collapsed;
+  copilotAutoFolded = false; // the person chose: leave it as they set it
   els.copilot?.classList.toggle('collapsed', c);
   document.body.classList.toggle('copilot-collapsed', c);
   try { localStorage.setItem(K_COPILOT, c ? '1' : '0'); } catch { /* ignore */ }
@@ -949,6 +967,7 @@ function setView(view) {
   if (typeof customersView !== 'undefined' && customersView) {
     if (next === 'inbox' && chatState.mode === 'customers') customersView.show();
     else customersView.hide();
+    setInboxFocus(next === 'inbox' && chatState.mode === 'customers');
   }
   els.viewAdmin?.classList.toggle('active', next === 'admin');
   els.viewTasks?.classList.toggle('active', next === 'tasks');
@@ -4037,6 +4056,7 @@ function applyInboxModeDom() {
     if (isCustomers && state.activeView === 'inbox') customersView.show();
     else customersView.hide();
   }
+  setInboxFocus(isCustomers && state.activeView === 'inbox');
   const newBtn = document.getElementById('inboxNewChannel');
   const depts = document.getElementById('inboxDepts');
   const form = document.getElementById('inboxNewChannelForm');

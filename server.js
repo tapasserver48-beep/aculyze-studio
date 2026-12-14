@@ -1214,6 +1214,8 @@ app.use('/api/customer', require('./src/customerExecutive/routes').createCustome
 app.use('/api/customer-inbox', require('./src/customerInbox/routes').createCustomerInboxRouter({ dataDir: DATA_DIR, llm: provider }));
 // Phase 05.2 D — WhatsApp (Meta Cloud API): webhook + number settings.
 app.use('/api/whatsapp', require('./src/whatsapp/routes').createWhatsAppRouter({ dataDir: DATA_DIR, llm: provider }));
+// Phase 05.2 E — WhatsApp broadcasts (approved template → opted-in contacts by tag).
+app.use('/api/broadcasts', require('./src/broadcasts/routes').createBroadcastsRouter({ dataDir: DATA_DIR }));
 // The broadcast hook is filled in once the HTTP server exists (see below).
 let chatBroadcast = null;
 app.use('/api/chat', createChatRouter({ dataDir: DATA_DIR, broadcast: (...a) => chatBroadcast && chatBroadcast(...a) }));
@@ -1370,6 +1372,8 @@ initStorage()
       require('./src/executive/service').startScheduler(DATA_DIR);
       // Automations clock: schedules, overdue tasks, new emails; plus the website-lead event.
       require('./src/automations/service').startScheduler(DATA_DIR);
+      // Broadcast sender: picks up due WhatsApp broadcasts and sends them, throttled.
+      require('./src/broadcasts/worker').createBroadcastWorker({ dataDir: DATA_DIR }).start();
       console.log(`  Provider : ${router.providerName}`);
       if (router.providerName === 'lmstudio') console.log(`  LM Studio: ${router.lmstudioBaseUrl}`);
       console.log(`  Langfuse : ${observability.configured ? 'tracing enabled' : 'disabled'}`);
