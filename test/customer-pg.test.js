@@ -135,6 +135,15 @@ async function main() {
     const byBot = await conversations.listInboxConversations(dir, { chatbotIds: [cb.id], userId: 'nobody' });
     const none = await conversations.listInboxConversations(dir, { chatbotIds: ['other'], userId: 'nobody' });
     const all = await conversations.listInboxConversations(dir, { all: true });
+    // Stage B columns
+    await conversations.incrementAiReplies(dir, c2.id);
+    await conversations.incrementAiReplies(dir, c2.id);
+    await conversations.updateConversation(dir, c2.id, { handoff_reason: 'asked_for_person' });
+    const b2 = await conversations.getConversation(dir, c2.id);
+    check('stage B: ai_reply_count increments, handoff_reason saves', Number(b2.ai_reply_count) === 2 && b2.handoff_reason === 'asked_for_person', JSON.stringify(b2));
+    const cbUpd = await chatbots.updateChatbot(dir, ws.id, cb.id, { auto_reply: false, reply_cap: 3 });
+    const listed = (await chatbots.listChatbots(dir, ws.id)).find((x) => x.id === cb.id);
+    check('stage B: chatbot auto_reply / reply_cap update + listed', cbUpd && cbUpd.auto_reply === false && Number(cbUpd.reply_cap) === 3 && listed && listed.auto_reply === false && chatbots.replySettings(listed).replyCap === 3, JSON.stringify(listed));
     check('listInboxConversations: assigned / by chatbot / none / all', mine.length === 1 && byBot.length === 2 && none.length === 0 && all.length === 2,
       JSON.stringify([mine.length, byBot.length, none.length, all.length]));
 

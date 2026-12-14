@@ -11,12 +11,12 @@
  */
 import {
   customerInboxList, customerInboxMessages, customerInboxSend, customerInboxUpdate,
-  customerInboxRead, customerInboxAssignees, customerInboxUnread,
+  customerInboxRead, customerInboxAssignees, customerInboxUnread, customerInboxDraft,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
 const FILTERS = [
-  ['all', 'All'], ['unread', 'Unread'], ['waiting', 'Waiting'], ['unassigned', 'Unassigned'],
+  ['all', 'All'], ['handoff', 'Needs you'], ['unread', 'Unread'], ['waiting', 'Waiting'], ['unassigned', 'Unassigned'],
   ['mine', 'Mine'], ['pending', 'Pending'], ['closed', 'Closed'],
 ];
 const STATUS_LABEL = { open: 'Open', pending: 'Pending', closed: 'Closed' };
@@ -33,6 +33,17 @@ function displayName(c) {
 
 function textHtml(s) {
   return esc(s).replace(/\n/g, '<br>');
+}
+
+/** One line on what the AI is doing in this chat. */
+function aiBannerText(c) {
+  if (c.aiPaused) {
+    return c.handoffLabel && c.handoffReason !== 'ai_unsure'
+      ? `AI handed this chat to your team: ${c.handoffLabel.toLowerCase()}.`
+      : 'AI paused: your team is answering this chat.';
+  }
+  if (c.handoffReason === 'ai_unsure') return "The AI didn't know one answer and flagged this chat for you. It still answers other questions.";
+  return `AI is answering this chat (${c.aiReplies} of ${c.replyCap} replies). Replying yourself pauses it.`;
 }
 
 function clock(ts) {
@@ -62,6 +73,8 @@ export function initCustomersView({ toast }) {
     mode: 'reply', // 'reply' | 'note'
     assignees: null,
     sending: false,
+    drafting: false,
+    draftSources: [],
     mobileThread: false,
     listTimer: null,
     threadTimer: null,
@@ -112,6 +125,7 @@ export function initCustomersView({ toast }) {
     listEl.innerHTML = state.list.map((c) => {
       const name = displayName(c);
       const chips = [];
+      if (c.handoffLabel && c.status !== 'closed') chips.push(`<span class="cinbox-tag handoff" title="Handed to your team">${esc(c.handoffLabel)}</span>`);
       if (c.waiting) chips.push('<span class="cinbox-tag waiting">Waiting</span>');
       if (c.status !== 'open') chips.push(`<span class="cinbox-tag ${c.status}">${STATUS_LABEL[c.status]}</span>`);
       if (c.aiPaused && c.status !== 'closed') chips.push('<span class="cinbox-tag human">Human</span>');
@@ -153,7 +167,7 @@ export function initCustomersView({ toast }) {
       // Keep the open thread's header in sync with list changes made elsewhere.
       const fresh = state.list.find((c) => c.id === state.selectedId);
       if (fresh && state.conversation) {
-        const changed = ['status', 'assignedTo', 'aiPaused'].some((k) => fresh[k] !== state.conversation[k])
+        const changed = ['status', 'assignedTo', 'aiPaused', 'handoffReason', 'aiReplies'].some((k) => fresh[k] !== state.conversation[k])
           || JSON.stringify(fresh.contact) !== JSON.stringify(state.conversation.contact);
         if (changed) { state.conversation = fresh; renderThread({ keepComposer: true }); renderSide(); }
       }
@@ -226,9 +240,9 @@ export function initCustomersView({ toast }) {
             <select data-act="assign" aria-label="Assigned to">${assigneeOptions(c)}</select></label>
         </div>
       </header>
-      <div class="cinbox-ai ${c.aiPaused ? 'paused' : 'on'}">
+      <div class="cinbox-ai ${c.aiPaused ? 'paused' : c.handoffReason ? 'flag' : 'on'}">
         <span class="cinbox-ai-dot" aria-hidden="true"></span>
-        <span>${c.aiPaused ? 'AI paused: your team is answering this chat.' : 'AI is answering this chat. Replying yourself pauses it.'}</span>
+        <span>${esc(aiBannerText(c))}</span>
         <button type="button" class="cinbox-link" data-act="ai">${c.aiPaused ? 'Resume AI' : 'Pause AI'}</button>
       </div>
       <div class="cinbox-messages" aria-live="polite">${state.messages.map(messageHtml).join('') || '<p class="cinbox-empty">No messages yet.</p>'}</div>
@@ -237,6 +251,10 @@ export function initCustomersView({ toast }) {
           <button type="button" role="tab" data-mode="reply" aria-selected="${state.mode === 'reply'}" class="${state.mode === 'reply' ? 'active' : ''}">Reply</button>
           <button type="button" role="tab" data-mode="note" aria-selected="${state.mode === 'note'}" class="${state.mode === 'note' ? 'active' : ''}">Internal note</button>
         </div>
+        ${state.mode === 'reply' ? `<div class="cinbox-draft-row">
+          <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''}>${state.drafting ? 'Drafting…' : '✨ Draft reply'}</button>
+          ${state.draftSources.length ? `<span class="cinbox-draft-src">Based on: ${state.draftSources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || x.url)}</a>`).join(', ')}</span>` : ''}
+        </div>` : ''}
         <div class="cinbox-compose-row">
           <textarea class="cinbox-input" rows="2" maxlength="2000" aria-label="${state.mode === 'note' ? 'Internal note' : 'Reply to the customer'}"
             placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : 'Reply to the customer…  (Enter to send, Shift+Enter for a new line)'}">${esc(draft)}</textarea>
@@ -266,11 +284,14 @@ export function initCustomersView({ toast }) {
         ${row('Started', c.startedAt ? new Date(c.startedAt).toLocaleString() : '')}
         ${row('Last message', c.lastInboundAt ? relativeTime(c.lastInboundAt) : '')}
         ${row('Assigned to', c.assignedName || 'Nobody')}
+        ${row('AI replies', c.autoReply ? `${c.aiReplies} of ${c.replyCap}` : 'Auto-reply is off')}
+        ${row('Handed over', c.handoffLabel || '')}
       </dl>`;
   }
 
   async function openConversation(id) {
     state.selectedId = id;
+    state.draftSources = [];
     state.mobileThread = true;
     state.conversation = state.list.find((c) => c.id === id) || null;
     state.messages = [];
@@ -329,6 +350,7 @@ export function initCustomersView({ toast }) {
     try {
       await customerInboxSend(state.selectedId, { body: text, note });
       input.value = '';
+      state.draftSources = [];
       await loadThread();
       loadList();
       if (!note && state.conversation && !state.conversation.aiPaused) state.conversation.aiPaused = true;
@@ -339,6 +361,31 @@ export function initCustomersView({ toast }) {
       const btn = threadEl.querySelector('.cinbox-send');
       if (btn) btn.disabled = false;
       threadEl.querySelector('.cinbox-input')?.focus();
+    }
+  }
+
+  async function draftReply() {
+    if (!state.selectedId || state.drafting) return;
+    const id = state.selectedId;
+    state.drafting = true;
+    state.draftSources = [];
+    renderThread({ keepComposer: true });
+    try {
+      const d = await customerInboxDraft(id);
+      if (id !== state.selectedId) return;
+      if (d.grounded && d.draft) {
+        state.draftSources = d.sources || [];
+        state.drafting = false;
+        renderThread({ keepComposer: false });
+        const input = threadEl.querySelector('.cinbox-input');
+        if (input) { input.value = d.draft; input.focus(); }
+        return;
+      }
+      toast(d.hint || 'No draft for this one. Please write the reply yourself.', 'info');
+    } catch (e) {
+      toast(e.message || 'Could not draft a reply', 'error');
+    } finally {
+      if (state.drafting) { state.drafting = false; renderThread({ keepComposer: true }); }
     }
   }
 
@@ -385,6 +432,7 @@ export function initCustomersView({ toast }) {
       root.classList.remove('show-thread');
       return;
     }
+    if (e.target.closest('[data-act="draft"]')) { draftReply(); return; }
     if (e.target.closest('[data-act="ai"]') && state.conversation) {
       const pause = !state.conversation.aiPaused;
       update({ aiPaused: pause }, pause ? 'AI paused for this chat' : 'AI is answering this chat again');

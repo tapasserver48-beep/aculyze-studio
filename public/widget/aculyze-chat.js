@@ -149,7 +149,10 @@
         if (d.at) state.since = Math.max(state.since, Number(d.at));
         if (d.handedOff) {
           // A person from the team has this chat; their reply arrives by polling.
-          if (!state.human) state.messages.push({ role: 'system', content: 'A member of our team will reply here.' });
+          // The server says what to tell the visitor the first time it hands over.
+          if (d.response) state.messages.push({ role: 'assistant', content: d.response, sources: [] });
+          else if (!state.human) state.messages.push({ role: 'system', content: 'A member of our team will reply here.' });
+          if (d.offerContact && !state.leadSent) state.showLead = true;
           state.human = true;
         } else {
           state.human = false;

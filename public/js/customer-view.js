@@ -187,6 +187,8 @@ export function initCustomerView({ toast, confirm }) {
       f.name.value = b.name || '';
       f.description.value = b.description || '';
       f.instructions.value = b.instructions || '';
+      f.autoReply.checked = !(b.auto_reply === false || b.auto_reply === 'false');
+      f.replyCap.value = Number(b.reply_cap) >= 1 ? Number(b.reply_cap) : 8;
     }
     const [label, cls] = STATE[b.state] || STATE.draft;
     const chip = $('ceBotState');
@@ -310,8 +312,10 @@ export function initCustomerView({ toast, confirm }) {
     const err = $('ceBotError');
     err.hidden = true;
     if (!f.name.value.trim()) { err.textContent = 'Give the assistant a name.'; err.hidden = false; return; }
+    const cap = Number(f.replyCap.value);
+    if (!Number.isInteger(cap) || cap < 1 || cap > 50) { err.textContent = 'The reply limit must be a whole number from 1 to 50.'; err.hidden = false; return; }
     try {
-      const { chatbot } = await customerUpdateChatbot(bot().id, { name: f.name.value, description: f.description.value, instructions: f.instructions.value });
+      const { chatbot } = await customerUpdateChatbot(bot().id, { name: f.name.value, description: f.description.value, instructions: f.instructions.value, autoReply: f.autoReply.checked, replyCap: cap });
       Object.assign(bot(), chatbot);
       render();
       toast('Settings saved');

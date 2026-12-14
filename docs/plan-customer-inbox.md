@@ -1,6 +1,6 @@
 # Plan — Customer Inbox (Phase 05.2), ideas from wacrm
 
-Status: written 2026-12-14. **Stage A built** (see [phase-05.2a-customer-inbox.md](phase-05.2a-customer-inbox.md)); B–F not started.
+Status: written 2026-12-14. **Stages A and B built** (see [phase-05.2a-customer-inbox.md](phase-05.2a-customer-inbox.md), [phase-05.2b-ai-handoff.md](phase-05.2b-ai-handoff.md)); C–F not started.
 
 Source: [ArnasDon/wacrm](https://github.com/ArnasDon/wacrm), an MIT-licensed WhatsApp CRM
 (~700 files, Next.js 16 + Supabase + TypeScript). The whole repo was surveyed. Like with

@@ -1670,3 +1670,8 @@ export async function customerInboxAssignees() {
 export async function customerInboxUnread() {
   return authRequest('/api/customer-inbox/unread');
 }
+
+/** AI-suggested reply for a customer chat (not sent) → { draft, grounded, sources, hint }. */
+export async function customerInboxDraft(id) {
+  return authRequest(`/api/customer-inbox/conversations/${encodeURIComponent(id)}/draft`, { method: 'POST', body: {} });
+}

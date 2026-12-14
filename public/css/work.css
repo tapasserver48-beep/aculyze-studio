@@ -1330,3 +1330,22 @@ body.work-drawer-open .foppy-wrap { display: none; }
   .cinbox-thread-head { flex-wrap: wrap; }
   .cinbox-thread-actions { width: 100%; justify-content: flex-start; }
 }
+
+/* Customer Inbox stage B — handoff tag, banner state, draft reply */
+.cinbox-tag.handoff { background: color-mix(in srgb, #ef4444 85%, transparent); color: #fff; }
+.cinbox-ai.flag .cinbox-ai-dot { background: #ef4444; }
+.cinbox-draft-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cinbox-draft {
+  height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer;
+}
+.cinbox-draft:hover { border-color: var(--agent); }
+.cinbox-draft:disabled { opacity: 0.6; cursor: default; }
+.cinbox-draft:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.cinbox-draft-src { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.cinbox-draft-src a { color: inherit; }
+.ce-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+.ce-check input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--agent, var(--accent)); flex: 0 0 auto; }
+.ce-check .ex-hint { display: block; font-size: 12.5px; margin-top: 2px; }
+.ce-inline { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.ex-field .ce-inline input { width: 80px; }

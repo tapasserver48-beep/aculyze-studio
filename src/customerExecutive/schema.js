@@ -67,6 +67,9 @@ const TABLES = [
       visitor_count: 'BIGINT DEFAULT 0',
       last_used_at: 'BIGINT',
       created_by: 'TEXT',
+      // Customer Inbox stage B: answer automatically, and hand over after N AI replies.
+      auto_reply: 'BOOLEAN DEFAULT true',
+      reply_cap: 'INTEGER DEFAULT 8',
       created_at: 'BIGINT NOT NULL',
       updated_at: 'BIGINT NOT NULL',
     },
@@ -140,6 +143,9 @@ const TABLES = [
       contact_email: 'TEXT',
       contact_phone: 'TEXT',
       visitor_token_hash: 'TEXT',
+      // Stage B: AI replies so far, and why the AI handed this chat to a person.
+      ai_reply_count: 'INTEGER DEFAULT 0',
+      handoff_reason: 'TEXT',
     },
     indexes: [
       'CREATE INDEX IF NOT EXISTS customer_conversations_chatbot_idx ON customer_conversations (chatbot_id)',

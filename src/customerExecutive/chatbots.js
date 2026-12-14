@@ -127,6 +127,24 @@ async function getChatbot(dataDir, workspaceId, chatbotId) {
   return readChatbots(dataDir).find(c => c.id === chatbotId && c.workspace_id === workspaceId) || null;
 }
 
+/** By id alone — callers must check access themselves (Customer Inbox does). */
+async function getChatbotById(dataDir, chatbotId) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query('SELECT * FROM customer_chatbots WHERE id = $1', [chatbotId]);
+    return rows[0] || null;
+  }
+  return readChatbots(dataDir).find(c => c.id === chatbotId) || null;
+}
+
+/** Stage B settings with defaults for rows saved before they existed. */
+function replySettings(chatbot) {
+  const cap = Number(chatbot && chatbot.reply_cap);
+  return {
+    autoReply: !(chatbot && (chatbot.auto_reply === false || chatbot.auto_reply === 'false')),
+    replyCap: Number.isFinite(cap) && cap >= 1 ? Math.min(50, Math.round(cap)) : 8,
+  };
+}
+
 async function getChatbotByPublishKey(dataDir, publishKey) {
   if (pg.enabled()) {
     const { rows } = await pg.query(
@@ -141,7 +159,7 @@ async function getChatbotByPublishKey(dataDir, publishKey) {
 async function listChatbots(dataDir, workspaceId) {
   if (pg.enabled()) {
     const { rows } = await pg.query(
-      `SELECT id, name, description, state, publish_key, created_at, updated_at, visitor_count
+      `SELECT id, name, description, state, publish_key, created_at, updated_at, visitor_count, auto_reply, reply_cap
        FROM customer_chatbots WHERE workspace_id = $1 ORDER BY updated_at DESC`,
       [workspaceId]
     );
@@ -155,7 +173,8 @@ async function listChatbots(dataDir, workspaceId) {
 // Columns an update may touch. Anything else is ignored: column names are never
 // taken from the request (they used to be pasted into the SQL: SQL injection).
 const UPDATABLE = ['name', 'description', 'instructions', 'knowledge_ids', 'state', 'publish_key',
-  'approved_by', 'approved_at', 'published_at', 'visitor_count', 'last_used_at'];
+  'approved_by', 'approved_at', 'published_at', 'visitor_count', 'last_used_at',
+  'auto_reply', 'reply_cap'];
 const JSONB_COLUMNS = new Set(['knowledge_ids']);
 
 async function updateChatbot(dataDir, workspaceId, chatbotId, updates, userId) {
@@ -280,6 +299,8 @@ module.exports = {
   ensureSchema,
   createChatbot,
   getChatbot,
+  getChatbotById,
+  replySettings,
   getChatbotByPublishKey,
   listChatbots,
   updateChatbot,

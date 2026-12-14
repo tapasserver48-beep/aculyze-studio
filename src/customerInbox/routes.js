@@ -13,6 +13,7 @@
  *   GET   /conversations?filter=&q=        list + counts
  *   GET   /conversations/:id/messages?since=
  *   POST  /conversations/:id/messages      { body, note }  reply or internal note
+ *   POST  /conversations/:id/draft         AI-suggested reply (staff sends it)
  *   POST  /conversations/:id/read
  *   PATCH /conversations/:id               { status, assignedTo, aiPaused }
  *   GET   /assignees                       people who can be assigned
@@ -22,11 +23,17 @@ const express = require('express');
 const { requirePage } = require('../auth/authorize');
 const conversations = require('../customerExecutive/conversations');
 const { listWorkspaces } = require('../customerExecutive/store');
-const { listChatbots } = require('../customerExecutive/chatbots');
+const { listChatbots, getChatbotById, replySettings } = require('../customerExecutive/chatbots');
 const { listUsers } = require('../auth/store');
+const { answerVisitor } = require('../customerExecutive/answer');
+const { REASONS } = require('../customerExecutive/handoff');
+const usage = require('../services/ai/usage');
+const agentControls = require('../agentControls/store');
+
+const CUSTOMER_EMPLOYEE_CODE = 'AI-CUSTOMER-001';
 
 const STATUSES = ['open', 'pending', 'closed'];
-const FILTERS = ['all', 'unread', 'waiting', 'unassigned', 'mine', 'open', 'pending', 'closed'];
+const FILTERS = ['all', 'handoff', 'unread', 'waiting', 'unassigned', 'mine', 'open', 'pending', 'closed'];
 const MAX_BODY = 2000;
 
 function isAdmin(user) {
@@ -41,6 +48,7 @@ function isWaiting(c) {
 
 function applyFilter(list, filter, me) {
   switch (filter) {
+    case 'handoff': return list.filter((c) => c.status !== 'closed' && c.handoff_reason);
     case 'unread': return list.filter((c) => Number(c.unread_count) > 0);
     case 'waiting':
       // Longest-waiting first, like a support queue.
@@ -52,19 +60,22 @@ function applyFilter(list, filter, me) {
   }
 }
 
-function createCustomerInboxRouter({ dataDir }) {
+function createCustomerInboxRouter({ dataDir, llm = null }) {
   const router = express.Router();
   router.use(requirePage('customer'));
 
-  /** Chatbots this user owns (id → name); admins get every chatbot. */
+  /** Chatbots this user owns (id → { name, autoReply, replyCap }); admins get every chatbot. */
   async function myChatbots(user) {
     const workspaces = await listWorkspaces(dataDir, isAdmin(user) ? {} : { creatorId: user.id });
     const map = new Map();
     for (const w of workspaces) {
-      for (const b of await listChatbots(dataDir, w.id)) map.set(String(b.id), b.name || 'Website chat');
+      for (const b of await listChatbots(dataDir, w.id)) {
+        map.set(String(b.id), { name: b.name || 'Website chat', ...replySettings(b) });
+      }
     }
     return map;
   }
+  const botName = (bots, id) => (bots.get(String(id)) || {}).name || 'Website chat';
 
   async function userNames() {
     try {
@@ -101,15 +112,23 @@ function createCustomerInboxRouter({ dataDir }) {
       assigned_to: c.assigned_to || null,
       ai_paused: c.ai_paused === true || c.ai_paused === 'true',
       unread_count: Number(c.unread_count) || 0,
+      ai_reply_count: Number(c.ai_reply_count) || 0,
+      handoff_reason: REASONS[c.handoff_reason] ? c.handoff_reason : null,
     };
   }
 
   function toWire(c, bots, names) {
+    const bot = bots.get(String(c.chatbot_id)) || { autoReply: true, replyCap: 8 };
     return {
       id: c.id,
       channel: c.channel,
       chatbotId: c.chatbot_id,
-      chatbotName: bots.get(String(c.chatbot_id)) || 'Website chat',
+      chatbotName: botName(bots, c.chatbot_id),
+      handoffReason: c.handoff_reason,
+      handoffLabel: c.handoff_reason ? REASONS[c.handoff_reason].label : null,
+      aiReplies: c.ai_reply_count,
+      replyCap: bot.replyCap,
+      autoReply: bot.autoReply,
       status: c.status,
       assignedTo: c.assigned_to,
       assignedName: c.assigned_to ? (names.get(String(c.assigned_to)) || 'Teammate') : null,
@@ -153,7 +172,7 @@ function createCustomerInboxRouter({ dataDir }) {
 
     let rows = applyFilter(list, filter, me);
     if (q) {
-      rows = rows.filter((c) => [c.contact_name, c.contact_email, c.contact_phone, c.last_message_text, bots.get(String(c.chatbot_id))]
+      rows = rows.filter((c) => [c.contact_name, c.contact_email, c.contact_phone, c.last_message_text, botName(bots, c.chatbot_id)]
         .some((v) => v && String(v).toLowerCase().includes(q)));
     }
     res.json({
@@ -208,12 +227,46 @@ function createCustomerInboxRouter({ dataDir }) {
     } else {
       await conversations.recordActivity(dataDir, conv.id, { kind: 'reply', text: body, at: msg.created_at });
       // A person answered: the AI steps back, and an unowned chat becomes theirs.
-      const patch = { ai_paused: true, unread_count: 0 };
+      // The handoff is dealt with, so its "needs you" flag clears.
+      const patch = { ai_paused: true, unread_count: 0, handoff_reason: null };
       if (!conv.assigned_to) patch.assigned_to = me;
       if (conv.status === 'closed') patch.status = 'open';
       await conversations.updateConversation(dataDir, conv.id, patch);
     }
     res.status(201).json({ message: wireMessage(msg) });
+  }));
+
+  // AI-suggested reply from the chatbot's website knowledge. Nothing is sent:
+  // the text goes into the composer for a person to check and send.
+  router.post('/conversations/:id/draft', wrap(async (req, res) => {
+    const conv = await loadOwned(req.user, req.params.id);
+    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+    if (!llm) return res.status(503).json({ error: 'No AI model is connected.' });
+    const msgs = await conversations.listMessages(dataDir, conv.id);
+    let at = -1;
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') { at = i; break; }
+    if (at < 0) return res.status(400).json({ error: 'There is no customer message to answer yet.' });
+    const chatbot = await getChatbotById(dataDir, conv.chatbot_id);
+    if (!chatbot) return res.status(404).json({ error: 'This chat\'s chatbot was deleted.' });
+
+    let emp = null;
+    try { emp = await require('../employees/store').findByCode(dataDir, CUSTOMER_EMPLOYEE_CODE); } catch { emp = null; }
+    if (emp) {
+      const gate = agentControls.canRun(dataDir, emp);
+      if (!gate.allowed) return res.status(429).json({ error: gate.reason });
+    }
+
+    const result = await usage.withSource(`emp:${CUSTOMER_EMPLOYEE_CODE}`, () => answerVisitor({
+      dataDir, chatbot, llm,
+      message: msgs[at].content,
+      history: conversations.toAiHistory(msgs.slice(0, at)),
+    }));
+    if (!result.grounded) {
+      return res.json({ draft: '', grounded: false, sources: [], hint: "Your website knowledge doesn't cover this question, so write this reply yourself." });
+    }
+    // Citation markers mean nothing in a chat bubble from a person; keep the links for staff.
+    const draft = String(result.answer).replace(/\s*\[\d+\]/g, '').replace(/[ \t]+\n/g, '\n').trim();
+    res.json({ draft, grounded: true, sources: (result.sources || []).map((s) => ({ url: s.url, title: s.title })) });
   }));
 
   router.post('/conversations/:id/read', wrap(async (req, res) => {
@@ -234,6 +287,7 @@ function createCustomerInboxRouter({ dataDir }) {
     if (b.status !== undefined) {
       if (!STATUSES.includes(b.status)) return res.status(400).json({ error: 'Unknown status.' });
       if (b.status !== conv.status) { patch.status = b.status; events.push(`${actor} marked this ${b.status}`); }
+      if (b.status === 'closed' && conv.handoff_reason) patch.handoff_reason = null;
     }
     if (b.assignedTo !== undefined) {
       const next = b.assignedTo ? String(b.assignedTo) : null;
@@ -260,6 +314,8 @@ function createCustomerInboxRouter({ dataDir }) {
         patch.ai_paused = paused;
         events.push(paused ? `${actor} paused the AI` : `${actor} turned the AI back on`);
       }
+      // Resuming starts a fresh round: the reply limit counts again from zero.
+      if (!paused) { patch.ai_reply_count = 0; patch.handoff_reason = null; }
     }
     if (!Object.keys(patch).length) return res.json({ ok: true, changed: false });
 

@@ -164,6 +164,7 @@ const CONVERSATION_UPDATABLE = [
   'status', 'assigned_to', 'ai_paused', 'unread_count',
   'last_inbound_at', 'last_reply_at', 'last_message_text',
   'contact_name', 'contact_email', 'contact_phone', 'visitor_token_hash',
+  'ai_reply_count', 'handoff_reason',
 ];
 
 async function updateConversation(dataDir, conversationId, updates) {
@@ -328,6 +329,19 @@ async function recordActivity(dataDir, conversationId, { kind, text, at }) {
   writeConversations(dataDir, items);
 }
 
+/** One more AI reply on this chat (counts toward the chatbot's reply cap). */
+async function incrementAiReplies(dataDir, conversationId) {
+  if (pg.enabled()) {
+    await pg.query('UPDATE customer_conversations SET ai_reply_count = COALESCE(ai_reply_count, 0) + 1 WHERE id = $1', [conversationId]);
+    return;
+  }
+  const items = readConversations(dataDir);
+  const c = items.find((x) => x.id === conversationId);
+  if (!c) return;
+  c.ai_reply_count = (Number(c.ai_reply_count) || 0) + 1;
+  writeConversations(dataDir, items);
+}
+
 /**
  * Conversations for the staff inbox.
  *   all: true            — founder/admin: every conversation
@@ -370,6 +384,7 @@ module.exports = {
   listMessages,
   toAiHistory,
   recordActivity,
+  incrementAiReplies,
   listInboxConversations,
   newVisitorToken,
   hashVisitorToken,
