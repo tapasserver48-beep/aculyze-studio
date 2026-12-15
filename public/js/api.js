@@ -1734,3 +1734,15 @@ export async function dealCreate(fields) { return authRequest(dl(''), { method: 
 export async function dealUpdate(id, fields) { return authRequest(dl(`/${enc(id)}`), { method: 'PATCH', body: fields }); }
 export async function dealMove(id, stageId, index) { return authRequest(dl(`/${enc(id)}/move`), { method: 'POST', body: { stageId, index } }); }
 export async function dealDelete(id) { return authRequest(dl(`/${enc(id)}`), { method: 'DELETE' }); }
+
+// ---- Sales Health (Phase 05.3) ----
+const sh = (p) => `/api/sales-health${p}`;
+export async function healthOverview(period) { return authRequest(sh(`/overview?period=${enc(period)}`)); }
+export async function healthPerson(id, period) { return authRequest(sh(`/people/${enc(id)}?period=${enc(period)}`)); }
+export async function healthTargets() { return authRequest(sh('/targets')); }
+export async function healthSaveTargets(key, values) { return authRequest(sh(`/targets/${enc(key)}`), { method: 'PUT', body: values }); }
+export async function healthAdmin() { return authRequest(sh('/admin')); }
+export async function healthSync() { return authRequest(sh('/admin/sync'), { method: 'POST' }); }
+export async function healthLink(userId, lmsId) { return authRequest(sh(`/admin/links/${enc(userId)}`), { method: 'PUT', body: { lmsId } }); }
+export async function healthOnBoard(id, onBoard) { return authRequest(sh(`/admin/people/${enc(id)}`), { method: 'PATCH', body: { onBoard } }); }
+export async function healthSaveSettings(settings) { return authRequest(sh('/admin/settings'), { method: 'PUT', body: settings }); }

@@ -1,0 +1,112 @@
+/**
+ * /api/sales-health — Sales Health page (Phase 05.3). Page permission `health`.
+ *
+ *   GET    /overview?period=          own health, leaderboard, team (managers and admins)
+ *   GET    /people/:id?period=        one person in detail: yourself, your team, or anyone for admins
+ *   GET    /targets                   managers: their team; admins: everyone
+ *   PUT    /targets/:key              { calls_day, … } :key = LMS person id, or "default" (admins)
+ *   GET    /admin                     admins: sync status, settings, users and links
+ *   POST   /admin/sync                sync now
+ *   PUT    /admin/links/:userId       { lmsId } or { lmsId: null } to unlink
+ *   PATCH  /admin/people/:id          { onBoard: true | false }
+ *   PUT    /admin/settings            { workdays, dayStart, dayEnd, alerts }
+ *
+ *   period: today | 7d | month | last_month
+ */
+const express = require('express');
+const { requirePage } = require('../auth/authorize');
+const store = require('./store');
+const service = require('./service');
+const sync = require('./sync');
+const { PERIODS, minutes } = require('./score');
+
+const LIMITS = { calls_day: 1000, connected_day: 1000, appointments_month: 10000, proposals_month: 10000, sales_value_month: 1e12 };
+const LABELS = { calls_day: 'Calls a day', connected_day: 'Connected calls a day', appointments_month: 'Appointments a month', proposals_month: 'Proposals a month', sales_value_month: 'Sales value a month' };
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+
+function cleanTargets(body, isDefault) {
+  const out = {};
+  for (const k of store.TARGET_KEYS) {
+    const v = body[k];
+    if (v === null || v === undefined || v === '') {
+      if (isDefault) throw bad(`${LABELS[k]} is needed. Enter 0 to leave it out of the score.`);
+      out[k] = null;
+      continue;
+    }
+    const n = Number(v);
+    if (typeof v === 'boolean' || !Number.isFinite(n) || n < 0 || n > LIMITS[k]) throw bad(`${LABELS[k]} must be a number from 0 to ${LIMITS[k].toLocaleString('en-IN')}.`);
+    out[k] = k === 'sales_value_month' ? n : Math.round(n);
+  }
+  return out;
+}
+
+function cleanSettings(body) {
+  const workdays = [...new Set((Array.isArray(body.workdays) ? body.workdays : []).map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+  if (!workdays.length) throw bad('Choose at least one workday.');
+  const { dayStart, dayEnd } = body;
+  if (!HM.test(dayStart) || !HM.test(dayEnd) || minutes(dayEnd) <= minutes(dayStart)) throw bad('The working day must end after it starts.');
+  const alerts = {};
+  for (const k of Object.keys(store.DEFAULT_SETTINGS.alerts)) {
+    const a = (body.alerts || {})[k] || {};
+    if (!HM.test(a.time)) throw bad('Enter a time for each alert.');
+    alerts[k] = { on: a.on === true, time: a.time };
+  }
+  return { workdays, dayStart, dayEnd, alerts };
+}
+
+function createSalesHealthRouter({ dataDir }) {
+  const router = express.Router();
+  router.use(requirePage('health'));
+  const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((err) => {
+    if (!err.status) console.error('[sales-health]', err.message);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Something went wrong with Sales Health.' });
+  });
+  const periodOf = (req) => (PERIODS.includes(req.query.period) ? req.query.period : 'month');
+  const need = (test, message) => (req, res, next) => (test(req.user) ? next() : res.status(403).json({ error: message }));
+  const adminOnly = need(service.isAdmin, 'Only an admin can do this.');
+
+  router.get('/overview', wrap(async (req, res) => res.json(await service.overview(dataDir, req.user, periodOf(req)))));
+
+  router.get('/people/:id', wrap(async (req, res) => {
+    const out = await service.person(dataDir, req.user, req.params.id, periodOf(req));
+    if (!out) throw bad('Person not found.', 404);
+    res.json(out);
+  }));
+
+  router.get('/targets', need(service.isLead, 'Only managers and admins can see targets.'), wrap(async (req, res) => {
+    res.json(await service.targets(dataDir, req.user));
+  }));
+  router.put('/targets/:key', wrap(async (req, res) => {
+    const { key } = req.params;
+    if (!(await service.mayTarget(dataDir, req.user, key))) throw bad('You can set targets only for people in your team.', 403);
+    await store.setTarget(dataDir, key, cleanTargets(req.body || {}, key === 'default'), req.user.id);
+    res.json(await service.targets(dataDir, req.user));
+  }));
+
+  router.use('/admin', adminOnly);
+  router.get('/admin', wrap(async (_req, res) => res.json(await service.adminPeople(dataDir))));
+  router.post('/admin/sync', wrap(async (_req, res) => {
+    const r = await sync.runSync(dataDir, { full: true });
+    res.status(r.ok ? 200 : 502).json(r);
+  }));
+  router.put('/admin/links/:userId', wrap(async (req, res) => {
+    const r = await service.link(dataDir, req.user, req.params.userId, (req.body || {}).lmsId);
+    if (r.error) throw bad(r.error, r.status);
+    res.json(await service.adminPeople(dataDir));
+  }));
+  router.patch('/admin/people/:id', wrap(async (req, res) => {
+    const { onBoard } = req.body || {};
+    if (typeof onBoard !== 'boolean') throw bad('onBoard must be true or false.');
+    if (!(await store.setIncluded(dataDir, req.params.id, onBoard))) throw bad('Person not found.', 404);
+    res.json(await service.adminPeople(dataDir));
+  }));
+  router.put('/admin/settings', wrap(async (req, res) => {
+    store.saveSettings(dataDir, cleanSettings(req.body || {}));
+    res.json(await service.adminPeople(dataDir));
+  }));
+
+  return router;
+}
+
+module.exports = { createSalesHealthRouter, cleanTargets, cleanSettings };

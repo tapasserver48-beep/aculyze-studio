@@ -1,0 +1,290 @@
+/**
+ * Sales Health storage (Phase 05.3): a local copy of the LMS activity counts,
+ * the Studio user ↔ LMS person links, and the targets.
+ *
+ * Postgres tables when DATABASE_URL is set, otherwise one JSON document under
+ * data/sales-health/. Settings, sync status and the sent-alert log are small
+ * documents and always go through the docstore (a table row on Render).
+ * Column names are fixed lists here; they never come from a caller.
+ */
+const path = require('path');
+const pg = require('../db/pg');
+const docstore = require('../db/docstore');
+
+const METRICS = [
+  'calls', 'calls_connected', 'follow_ups_completed', 'follow_ups_on_time',
+  'appointments', 'demos', 'leads', 'proposals', 'sales', 'sales_value',
+];
+const TARGET_KEYS = ['calls_day', 'connected_day', 'appointments_month', 'proposals_month', 'sales_value_month'];
+/** Starter values — an admin confirms or changes them on the page. */
+const STARTER_TARGETS = { calls_day: 30, connected_day: 12, appointments_month: 15, proposals_month: 8, sales_value_month: 0 };
+const DEFAULT_SETTINGS = {
+  workdays: [1, 2, 3, 4, 5, 6],
+  dayStart: '09:30',
+  dayEnd: '18:30',
+  alerts: {
+    overdue: { on: true, time: '09:30' },
+    behind: { on: true, time: '15:00' },
+    summary: { on: true, time: '18:30' },
+  },
+};
+
+const DOC = (dataDir, name) => path.join(dataDir, 'sales-health', `${name}.json`);
+const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+const marks = (n, from = 1) => Array.from({ length: n }, (_, i) => `$${i + from}`).join(', ');
+
+async function ensureSchema() {
+  if (!pg.enabled()) return;
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_people (
+    lms_id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '',
+    manager_lms_id TEXT, active BOOLEAN NOT NULL DEFAULT TRUE, included BOOLEAN,
+    pending INTEGER NOT NULL DEFAULT 0, due_today INTEGER NOT NULL DEFAULT 0, overdue INTEGER NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0)`);
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_daily (
+    lms_id TEXT NOT NULL, date TEXT NOT NULL,
+    ${METRICS.map((m) => `${m} ${m === 'sales_value' ? 'DOUBLE PRECISION' : 'INTEGER'} NOT NULL DEFAULT 0`).join(', ')},
+    synced_at BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (lms_id, date))`);
+  await pg.query('CREATE INDEX IF NOT EXISTS sales_health_daily_date ON sales_health_daily (date)');
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_links (
+    user_id TEXT PRIMARY KEY, lms_id TEXT NOT NULL UNIQUE, linked_by TEXT, linked_at BIGINT NOT NULL DEFAULT 0)`);
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_targets (
+    target_key TEXT PRIMARY KEY, ${TARGET_KEYS.map((k) => `${k} DOUBLE PRECISION`).join(', ')},
+    updated_by TEXT, updated_at BIGINT NOT NULL DEFAULT 0)`);
+}
+
+/* ---------- file backend ---------- */
+const EMPTY = () => ({ people: [], daily: [], links: [], targets: [] });
+const read = (dataDir) => ({ ...EMPTY(), ...docstore.readJson(dataDir, DOC(dataDir, 'records'), {}) });
+const write = (dataDir, doc) => docstore.writeJson(dataDir, DOC(dataDir, 'records'), doc);
+
+/* ---------- people ---------- */
+function cleanPerson(p) {
+  return {
+    lms_id: String(p.id),
+    name: String(p.name || '').trim().slice(0, 120),
+    email: String(p.email || '').trim().toLowerCase().slice(0, 200),
+    role: String(p.role || '').trim().toLowerCase().slice(0, 40),
+    manager_lms_id: p.manager_id == null || p.manager_id === '' ? null : String(p.manager_id),
+  };
+}
+const fixPerson = (r) => ({
+  lms_id: String(r.lms_id), name: r.name || '', email: r.email || '', role: r.role || '',
+  manager_lms_id: r.manager_lms_id || null, active: r.active !== false,
+  included: typeof r.included === 'boolean' ? r.included : null,
+  pending: Number(r.pending) || 0, due_today: Number(r.due_today) || 0, overdue: Number(r.overdue) || 0,
+});
+
+/**
+ * Replace the people snapshot. Anyone the LMS no longer sends becomes inactive
+ * (history kept). `included` is an admin's choice and is never touched here.
+ * A key without employees:read sends no emails — a known email is kept.
+ */
+async function savePeople(dataDir, employees, followUps, at = Date.now()) {
+  const now = new Map((followUps || []).map((f) => [String(f.employee_id), f]));
+  const rows = employees.map((e) => {
+    const f = now.get(String(e.id)) || {};
+    return { ...cleanPerson(e), pending: Math.round(num(f.pending)), due_today: Math.round(num(f.due_today)), overdue: Math.round(num(f.overdue)) };
+  });
+  if (pg.enabled()) {
+    for (const p of rows) {
+      await pg.query(`INSERT INTO sales_health_people (lms_id, name, email, role, manager_lms_id, active, pending, due_today, overdue, updated_at)
+        VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, $9)
+        ON CONFLICT (lms_id) DO UPDATE SET name = EXCLUDED.name,
+          email = CASE WHEN EXCLUDED.email = '' THEN sales_health_people.email ELSE EXCLUDED.email END,
+          role = EXCLUDED.role, manager_lms_id = EXCLUDED.manager_lms_id, active = TRUE,
+          pending = EXCLUDED.pending, due_today = EXCLUDED.due_today, overdue = EXCLUDED.overdue, updated_at = EXCLUDED.updated_at`,
+      [p.lms_id, p.name, p.email, p.role, p.manager_lms_id, p.pending, p.due_today, p.overdue, at]);
+    }
+    await pg.query(`UPDATE sales_health_people SET active = FALSE, pending = 0, due_today = 0, overdue = 0
+      WHERE lms_id NOT IN (${marks(rows.length)})`, rows.map((p) => p.lms_id));
+    return;
+  }
+  const doc = read(dataDir);
+  const old = new Map(doc.people.map((p) => [p.lms_id, p]));
+  const next = rows.map((p) => {
+    const was = old.get(p.lms_id) || {};
+    old.delete(p.lms_id);
+    return { ...p, email: p.email || was.email || '', included: was.included ?? null, active: true, updated_at: at };
+  });
+  for (const gone of old.values()) next.push({ ...gone, active: false, pending: 0, due_today: 0, overdue: 0 });
+  doc.people = next;
+  write(dataDir, doc);
+}
+
+async function listPeople(dataDir) {
+  const rows = pg.enabled()
+    ? (await pg.query('SELECT * FROM sales_health_people')).rows
+    : read(dataDir).people;
+  return rows.map(fixPerson).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** true/false = admin's choice, null = default (LMS role "employee" is on the board). */
+async function setIncluded(dataDir, lmsId, included) {
+  const v = typeof included === 'boolean' ? included : null;
+  if (pg.enabled()) {
+    const r = await pg.query('UPDATE sales_health_people SET included = $2 WHERE lms_id = $1 RETURNING lms_id', [String(lmsId), v]);
+    return r.rows.length > 0;
+  }
+  const doc = read(dataDir);
+  const p = doc.people.find((x) => x.lms_id === String(lmsId));
+  if (!p) return false;
+  p.included = v;
+  write(dataDir, doc);
+  return true;
+}
+
+/* ---------- daily counts ---------- */
+function cleanDay(d) {
+  const row = { lms_id: String(d.employee_id), date: String(d.date) };
+  for (const m of METRICS) row[m] = m === 'sales_value' ? num(d[m]) : Math.round(num(d[m]));
+  return row;
+}
+const fixDay = (r) => {
+  const out = { lms_id: String(r.lms_id), date: String(r.date) };
+  for (const m of METRICS) out[m] = Number(r[m]) || 0;
+  return out;
+};
+
+/** Make the stored range equal to `days`: upsert first, then drop rows the LMS no longer has. */
+async function saveDays(dataDir, from, to, days, at = Date.now()) {
+  const byKey = new Map();
+  for (const d of days) {
+    const row = cleanDay(d);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.date >= from && row.date <= to) byKey.set(`${row.lms_id}|${row.date}`, row);
+  }
+  const rows = [...byKey.values()];
+  if (pg.enabled()) {
+    const cols = ['lms_id', 'date', ...METRICS, 'synced_at'];
+    for (let i = 0; i < rows.length; i += 100) {
+      const part = rows.slice(i, i + 100);
+      const values = part.map((_, n) => `(${marks(cols.length, n * cols.length + 1)})`).join(', ');
+      const params = part.flatMap((r) => [r.lms_id, r.date, ...METRICS.map((m) => r[m]), at]);
+      await pg.query(`INSERT INTO sales_health_daily (${cols.join(', ')}) VALUES ${values}
+        ON CONFLICT (lms_id, date) DO UPDATE SET ${[...METRICS, 'synced_at'].map((c) => `${c} = EXCLUDED.${c}`).join(', ')}`, params);
+    }
+    await pg.query('DELETE FROM sales_health_daily WHERE date >= $1 AND date <= $2 AND synced_at <> $3', [from, to, at]);
+    return rows.length;
+  }
+  const doc = read(dataDir);
+  doc.daily = doc.daily.filter((d) => d.date < from || d.date > to).concat(rows);
+  write(dataDir, doc);
+  return rows.length;
+}
+
+async function listDays(dataDir, from, to) {
+  const rows = pg.enabled()
+    ? (await pg.query('SELECT * FROM sales_health_daily WHERE date >= $1 AND date <= $2 ORDER BY date', [from, to])).rows
+    : read(dataDir).daily.filter((d) => d.date >= from && d.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+  return rows.map(fixDay);
+}
+
+/** Last day anyone logged a call, or null. */
+async function lastCallDate(dataDir) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query('SELECT date FROM sales_health_daily WHERE calls > 0 ORDER BY date DESC LIMIT 1');
+    return rows[0] ? String(rows[0].date) : null;
+  }
+  return read(dataDir).daily.reduce((m, d) => (d.calls > 0 && (!m || d.date > m) ? d.date : m), null);
+}
+
+/* ---------- links ---------- */
+async function listLinks(dataDir) {
+  const rows = pg.enabled() ? (await pg.query('SELECT * FROM sales_health_links')).rows : read(dataDir).links;
+  return rows.map((r) => ({ user_id: String(r.user_id), lms_id: String(r.lms_id), linked_by: r.linked_by || null, linked_at: Number(r.linked_at) || 0 }));
+}
+
+async function removeLink(dataDir, userId) {
+  if (pg.enabled()) { await pg.query('DELETE FROM sales_health_links WHERE user_id = $1', [String(userId)]); return; }
+  const doc = read(dataDir);
+  doc.links = doc.links.filter((l) => l.user_id !== String(userId));
+  write(dataDir, doc);
+}
+
+/** One LMS person per user and one user per LMS person. False when the person is taken. */
+async function setLink(dataDir, userId, lmsId, by) {
+  const row = { user_id: String(userId), lms_id: String(lmsId), linked_by: by ? String(by) : null, linked_at: Date.now() };
+  if (pg.enabled()) {
+    try {
+      await pg.query(`INSERT INTO sales_health_links (user_id, lms_id, linked_by, linked_at) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (user_id) DO UPDATE SET lms_id = EXCLUDED.lms_id, linked_by = EXCLUDED.linked_by, linked_at = EXCLUDED.linked_at`,
+      [row.user_id, row.lms_id, row.linked_by, row.linked_at]);
+      return true;
+    } catch (err) {
+      if (pg.isUniqueViolation(err) || /unique|duplicate/i.test(err.message)) return false;
+      throw err;
+    }
+  }
+  const doc = read(dataDir);
+  if (doc.links.some((l) => l.lms_id === row.lms_id && l.user_id !== row.user_id)) return false;
+  doc.links = doc.links.filter((l) => l.user_id !== row.user_id).concat(row);
+  write(dataDir, doc);
+  return true;
+}
+
+/* ---------- targets ---------- */
+const fixTarget = (r) => {
+  const out = { key: String(r.target_key), updated_by: r.updated_by || null, updated_at: Number(r.updated_at) || 0 };
+  for (const k of TARGET_KEYS) out[k] = r[k] == null ? null : Number(r[k]);
+  return out;
+};
+
+/** { default: {numbers, starter}, byPerson: Map(lmsId → {numbers, null = use the default}) } */
+async function getTargets(dataDir) {
+  const rows = (pg.enabled() ? (await pg.query('SELECT * FROM sales_health_targets')).rows : read(dataDir).targets).map(fixTarget);
+  const saved = rows.find((r) => r.key === 'default');
+  const def = { starter: !saved };
+  for (const k of TARGET_KEYS) def[k] = saved && saved[k] != null ? saved[k] : STARTER_TARGETS[k];
+  return { default: def, byPerson: new Map(rows.filter((r) => r.key !== 'default').map((r) => [r.key, r])) };
+}
+
+/** values: { calls_day: number|null, … }; null means "use the company default". */
+async function setTarget(dataDir, key, values, by) {
+  const row = { target_key: String(key), updated_by: by ? String(by) : null, updated_at: Date.now() };
+  for (const k of TARGET_KEYS) row[k] = values[k] == null ? null : Number(values[k]);
+  if (pg.enabled()) {
+    const cols = ['target_key', ...TARGET_KEYS, 'updated_by', 'updated_at'];
+    await pg.query(`INSERT INTO sales_health_targets (${cols.join(', ')}) VALUES (${marks(cols.length)})
+      ON CONFLICT (target_key) DO UPDATE SET ${cols.slice(1).map((c) => `${c} = EXCLUDED.${c}`).join(', ')}`, cols.map((c) => row[c]));
+    return;
+  }
+  const doc = read(dataDir);
+  doc.targets = doc.targets.filter((t) => t.target_key !== row.target_key).concat(row);
+  write(dataDir, doc);
+}
+
+/* ---------- settings, sync status, sent alerts ---------- */
+function getSettings(dataDir) {
+  const s = docstore.readJson(dataDir, DOC(dataDir, 'settings'), {}) || {};
+  const alerts = {};
+  for (const k of Object.keys(DEFAULT_SETTINGS.alerts)) alerts[k] = { ...DEFAULT_SETTINGS.alerts[k], ...((s.alerts || {})[k] || {}) };
+  return {
+    workdays: Array.isArray(s.workdays) && s.workdays.length ? s.workdays : DEFAULT_SETTINGS.workdays.slice(),
+    dayStart: s.dayStart || DEFAULT_SETTINGS.dayStart,
+    dayEnd: s.dayEnd || DEFAULT_SETTINGS.dayEnd,
+    alerts,
+  };
+}
+const saveSettings = (dataDir, s) => docstore.writeJson(dataDir, DOC(dataDir, 'settings'), s);
+
+const getStatus = (dataDir) => docstore.readJson(dataDir, DOC(dataDir, 'status'), {}) || {};
+function patchStatus(dataDir, patch) {
+  const next = { ...getStatus(dataDir), ...patch };
+  docstore.writeJson(dataDir, DOC(dataDir, 'status'), next);
+  return next;
+}
+
+const sentOn = (dataDir, date) => {
+  const d = docstore.readJson(dataDir, DOC(dataDir, 'alerts'), {}) || {};
+  return d.date === date && Array.isArray(d.sent) ? d.sent : [];
+};
+/** Only today's keys are kept; an alert is sent at most once a day. */
+function markSent(dataDir, date, key) {
+  docstore.writeJson(dataDir, DOC(dataDir, 'alerts'), { date, sent: [...sentOn(dataDir, date), key] });
+}
+
+module.exports = {
+  METRICS, TARGET_KEYS, STARTER_TARGETS, DEFAULT_SETTINGS,
+  ensureSchema, savePeople, listPeople, setIncluded, saveDays, listDays, lastCallDate,
+  listLinks, setLink, removeLink, getTargets, setTarget,
+  getSettings, saveSettings, getStatus, patchStatus, sentOn, markSent,
+};

@@ -1218,6 +1218,8 @@ app.use('/api/whatsapp', require('./src/whatsapp/routes').createWhatsAppRouter({
 app.use('/api/broadcasts', require('./src/broadcasts/routes').createBroadcastsRouter({ dataDir: DATA_DIR }));
 // Phase 05.2 F — deals pipeline (Kanban per business, deals linked to contacts/chats).
 app.use('/api/deals', require('./src/deals/routes').createDealsRouter({ dataDir: DATA_DIR }));
+// Phase 05.3 — Sales Health: scores, leaderboard and targets from the LMS activity log.
+app.use('/api/sales-health', require('./src/salesHealth/routes').createSalesHealthRouter({ dataDir: DATA_DIR }));
 // The broadcast hook is filled in once the HTTP server exists (see below).
 let chatBroadcast = null;
 app.use('/api/chat', createChatRouter({ dataDir: DATA_DIR, broadcast: (...a) => chatBroadcast && chatBroadcast(...a) }));
@@ -1338,6 +1340,7 @@ async function initStorage() {
     await ensureTasksSchema();
     // Customer Executive tables: created, or repaired from the older design.
     await require('./src/customerExecutive/schema').ensureAll();
+    await require('./src/salesHealth/store').ensureSchema();
     const a = await authStore.migrateToPostgres(DATA_DIR);
     const b = await inboxStore.migrateToPostgres(DATA_DIR);
     // Keys, app connections, automations, approvals, check-ins, plans, usage.
@@ -1376,6 +1379,8 @@ initStorage()
       require('./src/automations/service').startScheduler(DATA_DIR);
       // Broadcast sender: picks up due WhatsApp broadcasts and sends them, throttled.
       require('./src/broadcasts/worker').createBroadcastWorker({ dataDir: DATA_DIR }).start();
+      // Sales Health clock: LMS activity sync every 15 minutes, plus its Inbox alerts.
+      require('./src/salesHealth/service').startScheduler(DATA_DIR);
       console.log(`  Provider : ${router.providerName}`);
       if (router.providerName === 'lmstudio') console.log(`  LM Studio: ${router.lmstudioBaseUrl}`);
       console.log(`  Langfuse : ${observability.configured ? 'tracing enabled' : 'disabled'}`);

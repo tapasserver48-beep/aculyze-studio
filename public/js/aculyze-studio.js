@@ -26,6 +26,7 @@ import { initDataView } from './data-view.js';
 import { initMeetingsView } from './meetings-view.js';
 import { initControlsView } from './controls-view.js';
 import { initDeckView } from './deck-view.js';
+import { initSalesHealthView } from './sales-health-view.js';
 import { initCustomersView } from './customers-view.js';
 import { initMemorySettings } from './memory-view.js';
 import { createMascot } from './mascot.js';
@@ -332,6 +333,8 @@ const els = {
   viewMeetings: document.getElementById('view-meetings'),
   viewControls: document.getElementById('view-controls'),
   viewDeck: document.getElementById('view-deck'),
+  navHealth: document.getElementById('navHealth'),
+  viewHealth: document.getElementById('view-health'),
   copilot: document.getElementById('copilot'),
   zaraConversations: document.getElementById('zaraConversations'),
   zaraEmptyState: document.getElementById('zaraEmptyState'),
@@ -560,6 +563,7 @@ els.navData?.addEventListener('click', () => setView('data'));
 els.navMeetings?.addEventListener('click', () => setView('meetings'));
 els.navControls?.addEventListener('click', () => setView('controls'));
 els.navDeck?.addEventListener('click', () => setView('deck'));
+els.navHealth?.addEventListener('click', () => setView('health'));
 els.navAutomations?.addEventListener('click', () => setView('automations'));
 
 /* ---------- Aculyze Store — contact / free-trial dialog ---------- */
@@ -914,7 +918,7 @@ document.querySelectorAll('.home-card[data-open]').forEach((card) => {
 });
 
 /* ---------- View/agent switching ---------- */
-const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true, sdr: true, data: true, meetings: true, controls: true, deck: true };
+const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true, sdr: true, data: true, meetings: true, controls: true, deck: true, health: true };
 function switchAgent(agent) {
   if (agent !== 'sales' && agent !== 'zara') return;
   setView(agent);
@@ -950,7 +954,7 @@ function setView(view) {
   state.activeView = next;
 
   // Keep sidebar active highlight in sync with the current view
-  const navMap = { home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr, data: els.navData, meetings: els.navMeetings, controls: els.navControls, deck: els.navDeck };
+  const navMap = { home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr, data: els.navData, meetings: els.navMeetings, controls: els.navControls, deck: els.navDeck, health: els.navHealth };
   Object.entries(navMap).forEach(([key, el]) => {
     if (!el) return;
     const isActive = key === next;
@@ -993,6 +997,8 @@ function setView(view) {
   if (next === 'meetings' && typeof meetingsView !== 'undefined' && meetingsView) meetingsView.onOpen();
   els.viewControls?.classList.toggle('active', next === 'controls');
   if (typeof controlsView !== 'undefined' && controlsView) { if (next === 'controls') controlsView.onOpen(); else controlsView.onClose(); }
+  els.viewHealth?.classList.toggle('active', next === 'health');
+  if (next === 'health' && typeof salesHealthView !== 'undefined' && salesHealthView) salesHealthView.onOpen();
   els.viewDeck?.classList.toggle('active', next === 'deck');
   if (next === 'deck' && typeof deckView !== 'undefined' && deckView) deckView.onOpen();
 
@@ -1221,6 +1227,11 @@ function setView(view) {
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Agent Controls';
   }
   // --- Deck Designer view ---
+  else if (next === 'health') {
+    showConversationList();
+    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
+    if (els.workspaceTitle) els.workspaceTitle.textContent = 'Sales Health';
+  }
   else if (next === 'deck') {
     showConversationList();
     if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
@@ -5944,6 +5955,7 @@ const adminEls = {
 const ADMIN_PAGE_LABELS = {
   home: 'Home', inbox: 'Inbox', zara: 'Zara Gen AI', sales: 'Sales Agent',
   apps: 'Apps', store: 'Store', command: 'Command Centre', settings: 'Settings', admin: 'Admin',
+  health: 'Sales Health',
 };
 
 function adminShowError(el, msg) {
@@ -6430,6 +6442,7 @@ const NAV_PAGE_EL = {
   meetings: () => els.navMeetings,
   controls: () => els.navControls,
   deck: () => els.navDeck,
+  health: () => els.navHealth,
 };
 
 function applyNavGating() {
@@ -8391,6 +8404,7 @@ var researchView = initResearchView({ toast, confirm: showAppConfirm });
 var sdrView = initSdrView({ toast, confirm: showAppConfirm });
 var dataView = initDataView({ toast });
 var deckView = initDeckView({ toast, confirm: showAppConfirm });
+var salesHealthView = initSalesHealthView({ toast });
 var customersView = initCustomersView({ toast });
 customersView.setAllowed(!!(authState.user && authState.user.pages && authState.user.pages.customer));
 var meetingsView = initMeetingsView({ toast, confirm: showAppConfirm });

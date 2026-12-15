@@ -56,6 +56,7 @@
   --agent-data: #c026d3;
   --agent-meetings: #0891b2;
   --agent-deck: #d97706;
+  --agent-health: #be185d;
   --on-agent: #ffffff;
 
   --glass: rgba(255, 255, 255, 0.72);
@@ -108,6 +109,7 @@
   --agent-data: #e879f9;
   --agent-meetings: #22d3ee;
   --agent-deck: #fbbf24;
+  --agent-health: #f472b6;
   --on-agent: #0e1630;
 
   --glass: rgba(14, 22, 48, 0.72);
@@ -224,6 +226,7 @@ html[data-theme] .page-header {
 [data-agent="data"] { --agent: var(--agent-data); }
 [data-agent="meetings"] { --agent: var(--agent-meetings); }
 [data-agent="deck"] { --agent: var(--agent-deck); }
+[data-agent="health"] { --agent: var(--agent-health); }
 
 /* Avatars: people are quiet grey, AI employees wear their colour. */
 .inbox-who, .inbox-detail-avatar, .chat-person-ava {
@@ -246,6 +249,7 @@ html[data-theme] .page-header {
 #navSdr .item-ico { color: var(--agent-sdr); }
 #navData .item-ico { color: var(--agent-data); }
 #navMeetings .item-ico { color: var(--agent-meetings); }
+#navHealth .item-ico { color: var(--agent-health); }
 #agentSales .item-ico, .agent-item[data-agent="sales"] .item-ico { color: var(--agent-sales); }
 
 /* Inbox thread with an AI employee: its replies carry the colour on the edge. */

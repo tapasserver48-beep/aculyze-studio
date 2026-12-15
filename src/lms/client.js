@@ -11,6 +11,7 @@
  *   GET /sales           sales:read     GET /customers   customers:read
  *   GET /sales/summary   sales:read     GET /leads       leads:read
  *   GET /employees       employees:read GET /lms/summary lms:read
+ *   GET /activity/daily  lms:read + reports:read (Sales Health sync only)
  *
  *   - Auth: `Authorization: Bearer <API key>` (key is server-side only)
  *   - Filters: page, per_page (maximum 100) + whitelisted per-endpoint params
@@ -60,6 +61,7 @@ const ENDPOINTS = {
   leads: '/leads',
   employees: '/employees',
   lmsSummary: '/lms/summary',
+  activityDaily: '/activity/daily',
 };
 
 /** Only these query params are ever forwarded, per endpoint. */
@@ -71,6 +73,7 @@ const QUERY_WHITELIST = {
              'per_page'],
   '/employees': ['role', 'manager_id', 'page', 'per_page'],
   '/lms/summary': ['date_from', 'date_to'],
+  '/activity/daily': ['date_from', 'date_to', 'employee'],
 };
 
 /** HTTP status → machine-readable category. */
@@ -264,7 +267,7 @@ function transportWhy(err) {
  * A5: one automatic retry with backoff on network failures / 5xx / 429 —
  * transient blips never surface to the user as an error.
  */
-async function lmsRequest(pathToLMS, { baseUrl, apiKey, query = null, timeoutMs = DEFAULT_TIMEOUT_MS, noCache = false } = {}) {
+async function lmsRequest(pathToLMS, { baseUrl, apiKey, query = null, timeoutMs = DEFAULT_TIMEOUT_MS, noCache = false, noStore = false } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) {
     throw lmsError('not_connected', 'Aculyze LMS is not connected — add your API key in Apps → Aculyze LMS.');
@@ -274,7 +277,7 @@ async function lmsRequest(pathToLMS, { baseUrl, apiKey, query = null, timeoutMs 
   const url = `${base}${pathToLMS}${qs ? `?${qs}` : ''}`;
 
   const ck = cacheKey(url, key);
-  if (!noCache) {
+  if (!noCache && !noStore) {
     const hit = cacheGet(ck);
     if (hit) return hit;
   }
@@ -331,6 +334,9 @@ async function lmsRequest(pathToLMS, { baseUrl, apiKey, query = null, timeoutMs 
     }
 
     const payload = { status: res.status, ok: true, json, text, pagination: normalizeEnvelope(json).pagination };
+    // Sales Health keeps its own copy: staff emails stay out of the cache file, and
+    // the dashboard's fallback (which holds one endpoint at a time) isn't overwritten.
+    if (noStore) return payload;
     cacheSet(ck, payload);
     // Persist to disk as a fallback for the dashboard (used when LMS is unreachable).
     try { saveCache({ timestamp: Date.now(), [pathToLMS]: payload }); } catch { /* quota */ }
