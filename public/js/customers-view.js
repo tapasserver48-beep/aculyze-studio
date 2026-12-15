@@ -209,8 +209,11 @@ export function initCustomersView({ toast }) {
       listEl.innerHTML = `<p class="cinbox-empty">${esc(empty)}</p>`;
       return;
     }
+    // The assistant's name only helps when chats come from more than one.
+    const manyBots = new Set(state.list.map((c) => c.chatbotId)).size > 1;
     listEl.innerHTML = state.list.map((c) => {
       const name = displayName(c);
+      const source = [c.contact && c.contact.company, manyBots ? c.chatbotName : ''].filter(Boolean).join(' · ');
       const chips = [];
       if (c.handoffLabel && c.status !== 'closed') chips.push(`<span class="cinbox-tag handoff" title="Handed to your team">${esc(c.handoffLabel)}</span>`);
       if (c.waiting) chips.push('<span class="cinbox-tag waiting">Waiting</span>');
@@ -222,15 +225,17 @@ export function initCustomersView({ toast }) {
         <span class="cinbox-avatar" aria-hidden="true">${esc(initials(name))}</span>
         <span class="cinbox-item-main">
           <span class="cinbox-item-top">
-            <span class="cinbox-item-name">${esc(name)}</span>
+            <span class="cinbox-item-name" title="${esc(name)}">${esc(name)}</span>
             <span class="cinbox-item-time">${esc(c.lastActivity ? relativeTime(c.lastActivity) : '')}</span>
           </span>
-          <span class="cinbox-item-preview">${esc(c.preview || 'No messages yet')}</span>
+          <span class="cinbox-item-line">
+            <span class="cinbox-item-preview">${esc(c.preview || 'No messages yet')}</span>
+            ${c.unread ? `<span class="cinbox-unread" aria-label="${c.unread} unread">${c.unread}</span>` : ''}
+          </span>
           <span class="cinbox-item-meta">
-            <span class="cinbox-item-bot">${isWhatsApp(c) ? `<span class="cinbox-ch" title="WhatsApp">${WA_ICON}</span>` : ''}${esc(c.contact && c.contact.company ? `${c.contact.company} · ` : '')}${esc(c.chatbotName)}${c.assignedName ? ` · ${esc(c.assignedName)}` : ''}</span>
+            <span class="cinbox-item-who" title="${esc([c.assignedName ? `Assigned to ${c.assignedName}` : 'Not assigned', source].filter(Boolean).join(' · '))}">${isWhatsApp(c) ? `<span class="cinbox-ch" title="WhatsApp">${WA_ICON}</span>` : ''}${esc([c.assignedName || 'Unassigned', source].filter(Boolean).join(' · '))}</span>
             ${chips.join('')}
             ${((c.contact && c.contact.tags) || []).slice(0, 2).map((t) => tagChip(t)).join('')}
-            ${c.unread ? `<span class="cinbox-unread" aria-label="${c.unread} unread">${c.unread}</span>` : ''}
           </span>
         </span>
       </button>`;

@@ -1249,7 +1249,6 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .cinbox-item-preview { color: var(--text-muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cinbox-item.unread .cinbox-item-preview { color: var(--text); }
 .cinbox-item-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-muted); }
-.cinbox-item-bot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .cinbox-tag { padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--surface-2); color: var(--text-muted); }
 .cinbox-tag.waiting { background: color-mix(in srgb, #ef4444 14%, var(--surface)); color: #b91c1c; }
 .cinbox-tag.pending { background: color-mix(in srgb, #f59e0b 16%, var(--surface)); color: var(--text); }
@@ -1725,3 +1724,21 @@ body.pipeline-focus #customerPage { max-width: none; }
   .dl-row, .dl-row:has(.dl-cur) { grid-template-columns: minmax(0, 1fr); }
   .dl-stage-row { grid-template-columns: minmax(0, 1fr) 84px 28px 28px 28px; }
 }
+
+/* ===== Customer Inbox chat list: rows never grow wider than the list ===== */
+.cinbox-list { overflow-x: hidden; min-width: 0; }
+.cinbox-item { box-sizing: border-box; width: 100%; min-width: 0; }
+.cinbox-item .cinbox-avatar { flex: none; }
+.cinbox-item-main { grid-template-columns: minmax(0, 1fr); }
+.cinbox-item-top, .cinbox-item-line, .cinbox-item-meta { min-width: 0; }
+.cinbox-item-top { align-items: baseline; }
+.cinbox-item-name, .cinbox-item-preview { flex: 1 1 auto; min-width: 0; }
+.cinbox-item-time { white-space: nowrap; }
+.cinbox-item-line { display: flex; align-items: center; gap: 8px; }
+.cinbox-item-line .cinbox-unread { flex: none; margin-left: 0; }
+.cinbox-item-who, .cinbox-item-meta .cinbox-ctag, .cinbox-item-meta .cinbox-tag {
+  min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cinbox-item-who { flex: 0 0 100%; }
+.cinbox-item-meta .cinbox-ctag { display: inline-block; }
+.cinbox-item.active { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); }
