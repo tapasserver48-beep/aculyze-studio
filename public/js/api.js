@@ -1745,4 +1745,10 @@ export async function healthAdmin() { return authRequest(sh('/admin')); }
 export async function healthSync() { return authRequest(sh('/admin/sync'), { method: 'POST' }); }
 export async function healthLink(userId, lmsId) { return authRequest(sh(`/admin/links/${enc(userId)}`), { method: 'PUT', body: { lmsId } }); }
 export async function healthOnBoard(id, onBoard) { return authRequest(sh(`/admin/people/${enc(id)}`), { method: 'PATCH', body: { onBoard } }); }
+export async function healthStartDate(id, startDate) { return authRequest(sh(`/admin/people/${enc(id)}`), { method: 'PATCH', body: { startDate } }); }
+export async function healthCalendar() { return authRequest(sh('/calendar')); }
+export async function healthSaveHoliday(date, name) { return authRequest(sh(`/holidays/${enc(date)}`), { method: 'PUT', body: { name } }); }
+export async function healthRemoveHoliday(date) { return authRequest(sh(`/holidays/${enc(date)}`), { method: 'DELETE' }); }
+export async function healthAddLeave(leave) { return authRequest(sh('/leave'), { method: 'POST', body: leave }); }
+export async function healthRemoveLeave(id) { return authRequest(sh(`/leave/${enc(id)}`), { method: 'DELETE' }); }
 export async function healthSaveSettings(settings) { return authRequest(sh('/admin/settings'), { method: 'PUT', body: settings }); }

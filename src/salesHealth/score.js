@@ -42,22 +42,39 @@ function dayWeight(date, { today, hm, settings }) {
   return Math.min(1, Math.max(0, (minutes(hm) - start) / (end - start)));
 }
 
-const workdaysIn = (from, to, settings) => eachDay(from, to).filter((d) => settings.workdays.includes(weekdayOf(d))).length;
+/** A weekly workday that is not a company holiday. */
+const isWorkday = (d, ctx) => ctx.settings.workdays.includes(weekdayOf(d)) && !(ctx.holidays && ctx.holidays.has(d));
+/** Part of the day this person is expected to work: 0 before the start date or on leave, 0.5 on half-day leave. */
+function presence(d, person) {
+  if (!person) return 1;
+  if (person.start && d < person.start) return 0;
+  return person.leave && person.leave.has(d) ? person.leave.get(d) : 1;
+}
+/** What is left to work, counting every day in full. */
+const daysLeft = (from, to, ctx) => eachDay(from, to).reduce((a, d) => a + (isWorkday(d, ctx) ? presence(d, ctx.person) : 0), 0);
 
-/** elapsed = workdays passed; monthShare = fraction of a monthly target due by now. */
+/**
+ * Walks the period once. ctx: { today, hm, settings, holidays?: Set, person?: { start, leave: Map } }.
+ *   elapsed     counted days so far (leave and days before the start date left out)
+ *   available   the same without this person's leave: was there a workday at all?
+ *   monthShare  fraction of a fixed monthly target due by now
+ *   days        [{ date, weight, monthDays }] for targets that change over time
+ */
 function pace(from, to, ctx) {
-  let elapsed = 0;
-  let monthShare = 0;
+  const out = { elapsed: 0, available: 0, monthShare: 0, days: [] };
   const perMonth = new Map();
-  for (const d of eachDay(from, to)) {
-    const w = dayWeight(d, ctx);
-    if (!w) continue;
-    const m = d.slice(0, 7);
-    if (!perMonth.has(m)) perMonth.set(m, workdaysIn(monthStart(d), monthEnd(d), ctx.settings) || 1);
-    elapsed += w;
-    monthShare += w / perMonth.get(m);
+  for (const date of eachDay(from, to)) {
+    const passed = isWorkday(date, ctx) ? dayWeight(date, ctx) : 0;
+    if (!passed) continue;
+    const m = date.slice(0, 7);
+    if (!perMonth.has(m)) perMonth.set(m, eachDay(monthStart(date), monthEnd(date)).filter((d) => isWorkday(d, ctx)).length || 1);
+    const weight = passed * presence(date, ctx.person);
+    out.available += passed;
+    out.elapsed += weight;
+    out.monthShare += weight / perMonth.get(m);
+    if (weight) out.days.push({ date, weight, monthDays: perMonth.get(m) });
   }
-  return { elapsed, monthShare };
+  return out;
 }
 
 const SUMS = ['calls', 'calls_connected', 'follow_ups_completed', 'follow_ups_on_time', 'appointments', 'demos', 'leads', 'proposals', 'sales', 'sales_value'];
@@ -72,6 +89,21 @@ function effectiveTargets(def, own) {
   const out = {};
   for (const k of Object.keys(def)) if (k !== 'starter') out[k] = own && own[k] != null ? own[k] : def[k];
   return out;
+}
+
+const latestOn = (list, date) => { let hit = null; for (const r of list || []) if (r.from <= date) hit = r; return hit; };
+/**
+ * The targets in force for a person on a date.
+ * Before the first company default the first one is used. A person's own target
+ * never reaches back: before it, the company default of that day applies.
+ */
+function targetsOn(history, starter, lmsId, date) {
+  const def = latestOn(history.default, date) || history.default[0] || starter;
+  const own = latestOn(history.byPerson.get(lmsId), date);
+  return Object.fromEntries(Object.keys(starter).map((k) => {
+    const base = def[k] != null ? def[k] : starter[k];
+    return [k, own && own[k] != null ? own[k] : base];
+  }));
 }
 
 /** The numbers that have a target. */
@@ -92,18 +124,29 @@ const statusOf = (score) => (score == null ? null : score >= 80 ? 'on_track' : s
 
 /**
  * One person in one period.
+ * @param {object|function} o.targets one set of targets, or (date) => the targets in force that day.
  * @param {boolean} o.idle nobody on the team logged anything: a logging gap, so no score.
  */
 function evaluate({ totals, targets, overdue = 0, period, ctx, idle = false }) {
-  const { elapsed, monthShare } = pace(period.from, period.to, ctx);
+  const on = typeof targets === 'function' ? targets : () => targets;
+  const { elapsed, available, days } = pace(period.from, period.to, ctx);
+  const plan = days.map((d) => ({ ...d, targets: on(d.date) }));
+  const latest = on(period.to);
   const goals = GOALS.map((g) => {
-    const target = Number(targets[g.target]) || 0;
-    const expected = target * (g.per === 'day' ? elapsed : monthShare);
+    const target = Number(latest[g.target]) || 0;
+    let expected = 0;
+    let changed = false;
+    for (const d of plan) {
+      const t = Number(d.targets[g.target]) || 0;
+      if (t !== target) changed = true;
+      expected += g.per === 'day' ? t * d.weight : (t * d.weight) / d.monthDays;
+    }
+    expected = Math.round(expected * 1e6) / 1e6; // adding fractions of a day must not turn 100% into 99.99%
     const actual = totals[g.key];
     return {
-      key: g.key, label: g.label, per: g.per, part: g.part, weight: g.weight, money: !!g.money, target, actual,
+      key: g.key, label: g.label, per: g.per, part: g.part, weight: g.weight, money: !!g.money, target, changed, actual,
       expected: g.money ? Math.round(expected) : Math.round(expected * 10) / 10,
-      percent: target > 0 && expected > 0 ? Math.round((actual / expected) * 100) : null,
+      percent: expected > 0 ? Math.round((actual / expected) * 100) : null,
     };
   });
 
@@ -119,7 +162,7 @@ function evaluate({ totals, targets, overdue = 0, period, ctx, idle = false }) {
 
   let reason = '';
   if (period.key === 'today') reason = 'today';
-  else if (elapsed < 1) reason = 'too_early';
+  else if (elapsed < 1) reason = available >= 1 ? 'away' : 'too_early';
   else if (idle) reason = 'idle';
   else if (!used.length) reason = 'no_targets';
   const score = reason ? null : average(used);
@@ -161,7 +204,7 @@ function tips({ evaluation, totals, person, targets, period, ctx }) {
       : `You average ${Math.round((calls.actual / Math.max(1, evaluation.elapsed)) * 10) / 10} calls a workday. The target is ${targets.calls_day}.`);
   }
   if (period.key === 'month') {
-    const left = workdaysIn(period.to, monthEnd(period.to), ctx.settings); // today included
+    const left = Math.floor(daysLeft(period.to, monthEnd(period.to), ctx)); // today included, days off not
     for (const g of evaluation.goals) {
       if (g.per !== 'month' || g.money || g.percent == null || g.percent >= 80 || left < 1) continue;
       const need = Math.ceil(g.target - g.actual);
@@ -177,5 +220,5 @@ function tips({ evaluation, totals, person, targets, period, ctx }) {
 
 module.exports = {
   PERIODS, PARTS, GOALS, addDays, eachDay, weekdayOf, monthStart, monthEnd, minutes,
-  periodRange, dayWeight, pace, sumDays, effectiveTargets, evaluate, statusOf, rank, tips,
+  periodRange, dayWeight, pace, sumDays, effectiveTargets, targetsOn, isWorkday, presence, evaluate, statusOf, rank, tips,
 };

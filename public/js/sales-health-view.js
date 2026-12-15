@@ -2,14 +2,15 @@
  * Sales Health page (Phase 05.3).
  *
  *  Everyone: own score, progress against targets, daily calls, activity log, leaderboard.
- *  Managers: their team, each person in detail, and their targets.
- *  Admins:   everyone, company targets, account linking, sync and alert settings.
+ *  Managers: their team, each person in detail, their targets and leave.
+ *  Admins:   everyone, company targets, holidays, account linking, sync and alert settings.
  *
  * The server decides what each role receives; this file only draws it.
  */
 import {
   healthOverview, healthPerson, healthTargets, healthSaveTargets,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
+  healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
@@ -21,6 +22,7 @@ const STATUS = {
 };
 const NO_SCORE = {
   today: 'There is no score for a single day. Choose Last 7 days or This month.',
+  away: 'No counted workdays in this period because of leave or the start date, so there is no score.',
   too_early: 'The score starts after one full workday in this period.',
   idle: 'Nobody on the team has logged activity in this period, so there is no score yet.',
   no_targets: 'No targets are set, so there is nothing to score against.',
@@ -39,6 +41,7 @@ const ALERTS = [
 const icon = (n) => `<span class="material-symbols-outlined" aria-hidden="true">${n}</span>`;
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 1 });
 const dayText = (d, o = { day: 'numeric', month: 'short' }) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+const longDay = (d) => dayText(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 function cash(n, cur) {
   try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur || 'INR', maximumFractionDigits: 0, notation: Math.abs(n) >= 100000 ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
 }
@@ -48,7 +51,7 @@ export function initSalesHealthView({ toast }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, cal: null, error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -58,11 +61,12 @@ export function initSalesHealthView({ toast }) {
     try {
       const data = await healthOverview(state.period);
       const person = state.person ? await healthPerson(state.person, state.period).catch(() => null) : null;
-      let { targets, admin } = state;
+      let { targets, admin, cal } = state;
       if (state.tab === 'targets') targets = await healthTargets();
       if (state.tab === 'setup') admin = await healthAdmin();
+      if (state.tab === 'daysoff') cal = await healthCalendar();
       if (mine !== loadNo) return; // a newer choice was made meanwhile
-      Object.assign(state, { data, targets, admin, personData: person, person: person ? state.person : null });
+      Object.assign(state, { data, targets, admin, cal, personData: person, person: person ? state.person : null });
     } catch (err) {
       if (mine !== loadNo) return;
       state.error = err.message || 'Could not load Sales Health.';
@@ -90,14 +94,14 @@ export function initSalesHealthView({ toast }) {
   /* ---------------- one person ---------------- */
   function goalHtml(g, cur) {
     const show = (n) => (g.money ? cash(n, cur) : fmt(n));
-    if (!g.target) return `<li class="sh-goal"><span class="sh-goal-name">${g.label}</span><span class="sh-goal-val"><strong>${show(g.actual)}</strong> <small>no target</small></span></li>`;
+    if (!g.target && !g.expected) return `<li class="sh-goal"><span class="sh-goal-name">${g.label}</span><span class="sh-goal-val"><strong>${show(g.actual)}</strong> <small>no target</small></span></li>`;
     const due = show(Math.round(g.expected));
     const note = state.period === 'last_month' ? `of ${due} planned` : `of ${due} expected by now`;
     return `<li class="sh-goal">
       <span class="sh-goal-name">${g.label}</span>
       <span class="sh-goal-val"><strong>${show(g.actual)}</strong> <small>${note}</small></span>
       <span class="sh-meter" role="img" aria-label="${g.percent == null ? 'Not started' : `${g.percent}% of the pace`}"><span style="width:${Math.min(100, g.percent || 0)}%"></span></span>
-      <small class="sh-goal-target">Target ${show(g.target)} a ${g.per}</small>
+      <small class="sh-goal-target">Target ${show(g.target)} a ${g.per}${g.changed ? '. It changed during this period; each day uses its own target.' : ''}</small>
     </li>`;
   }
 
@@ -120,11 +124,11 @@ export function initSalesHealthView({ toast }) {
   }
 
   function logHtml(p, cur) {
-    const rows = p.days.filter((d) => d.workday || d.calls || d.appointments || d.proposals || d.follow_ups_completed || d.sales).reverse();
+    const rows = p.days.filter((d) => d.workday || d.off || d.calls || d.appointments || d.proposals || d.follow_ups_completed || d.sales).reverse();
     return `<details class="sh-log" open><summary>Daily activity log</summary>
       <div class="sh-scroll" tabindex="0" role="region" aria-label="Daily activity log"><table class="sh-table">
         <thead><tr><th scope="col">Day</th><th scope="col">Calls</th><th scope="col">Connected</th><th scope="col">Follow-ups done</th><th scope="col">On time</th><th scope="col">Appointments</th><th scope="col">Proposals</th><th scope="col">Sales</th><th scope="col">Sales value</th></tr></thead>
-        <tbody>${rows.map((d) => `<tr><th scope="row">${dayText(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}</th>
+        <tbody>${rows.map((d) => `<tr><th scope="row">${dayText(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}${d.off ? `<small>${esc(d.off)}</small>` : ''}</th>
           ${[d.calls, d.calls_connected, d.follow_ups_completed, d.follow_ups_on_time, d.appointments, d.proposals, d.sales].map((n) => `<td class="${n ? '' : 'is-zero'}">${fmt(n)}</td>`).join('')}
           <td class="${d.sales_value ? '' : 'is-zero'}">${cash(d.sales_value, cur)}</td></tr>`).join('') || '<tr><td colspan="9">No workdays in this period yet.</td></tr>'}</tbody>
       </table></div></details>`;
@@ -201,7 +205,7 @@ export function initSalesHealthView({ toast }) {
     const inputs = (row, label, def) => TARGETS.map(([k, name]) => `<td><input type="number" inputmode="decimal" min="0" step="1" name="${k}" value="${val(row[k])}" ${def ? 'required' : `placeholder="${val(t.default[k])}"`} aria-label="${esc(label)}: ${name.toLowerCase()}"></td>`).join('');
     return `<section class="sh-block">
       ${t.default.starter ? `<div class="sh-note">${icon('info')}<p><strong>These are starter values.</strong> ${admin ? 'Check the company default and save it to confirm.' : 'An admin has not confirmed the company default yet.'}</p></div>` : ''}
-      <p class="ex-note">Leave a box empty to use the company default. Enter 0 to leave that number out of the score. Sales value is in ${esc(t.currency)}.</p>
+      <p class="ex-note">Leave a box empty to use the company default. Enter 0 to leave that number out of the score. A change applies from today; earlier days keep the target they had. Sales value is in ${esc(t.currency)}.</p>
       <div class="sh-scroll" tabindex="0" role="region" aria-label="Targets"><table class="sh-table sh-targets">
         <thead><tr><th scope="col">Name</th>${TARGETS.map(([, n, per]) => `<th scope="col">${n}<small>${per}</small></th>`).join('')}<th scope="col" aria-label="Save"></th></tr></thead>
         <tbody>
@@ -210,6 +214,26 @@ export function initSalesHealthView({ toast }) {
           ${t.people.map((p) => `<tr data-sh-target="${esc(p.id)}"><th scope="row">${esc(p.name)}</th>${inputs(p, p.name)}<td><button type="button" class="utility-secondary" data-sh-save="target" aria-label="Save targets for ${esc(p.name)}">Save</button></td></tr>`).join('')}
         </tbody></table></div>
       ${t.people.length ? '' : `<p class="ex-note">${admin ? 'Nobody is on the leaderboard yet.' : 'Nobody reports to you yet.'}</p>`}</section>`;
+  }
+
+  /* ---------------- days off ---------------- */
+  function daysOffHtml(c, admin) {
+    const span = (l) => (l.from === l.to ? `${longDay(l.from)}${l.half ? ', half day' : ''}` : `${longDay(l.from)} to ${longDay(l.to)}`);
+    const leaveForm = c.people.length ? `<form class="sh-row-form" id="shLeave" novalidate>
+        <label class="ex-field">Person<select name="personId" required><option value="">Choose a person</option>${c.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+        <label class="ex-field">First day<input type="date" name="from" required></label>
+        <label class="ex-field">Last day<input type="date" name="to"></label>
+        <label class="sh-inline"><input type="checkbox" name="half"> Half day</label>
+        <button type="submit" class="utility-primary" data-sh-save="leave">Add leave</button></form>` : '<p class="ex-empty">Nobody reports to you yet.</p>';
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Leave</h3></div>
+        <p class="ex-note">Leave days are taken out of that person's target, and they get no alerts on those days. For a single day, leave the last day empty.</p>
+        ${leaveForm}
+        ${c.leave.length ? `<ul class="sh-list">${c.leave.map((l) => `<li><strong>${esc(l.name)}</strong><span>${span(l)}</span><button type="button" class="utility-secondary" data-sh-save="unleave" data-id="${esc(l.id)}" aria-label="Remove leave: ${esc(l.name)}, ${span(l)}">Remove</button></li>`).join('')}</ul>` : (c.people.length ? '<p class="ex-note">No leave added yet.</p>' : '')}</section>
+      <section class="sh-block"><div class="cs-section-head"><h3>Company holidays</h3></div>
+        <p class="ex-note">On a holiday nobody has a target, and no alerts are sent.${admin ? '' : ' An admin keeps this list.'}</p>
+        ${admin ? `<form class="sh-row-form" id="shHoliday" novalidate><label class="ex-field">Date<input type="date" name="date" required></label><label class="ex-field">Name<input type="text" name="name" maxlength="60" placeholder="Republic Day" required></label>
+        <button type="submit" class="utility-primary" data-sh-save="holiday">Add holiday</button></form>` : ''}
+        ${c.holidays.length ? `<ul class="sh-list">${c.holidays.map((h) => `<li><strong>${esc(h.name)}</strong><span>${longDay(h.date)}</span>${admin ? `<button type="button" class="utility-secondary" data-sh-save="unholiday" data-id="${esc(h.date)}" aria-label="Remove ${esc(h.name)}">Remove</button>` : ''}</li>`).join('')}</ul>` : '<p class="ex-note">No holidays added yet.</p>'}</section>`;
   }
 
   /* ---------------- people and settings (admins) ---------------- */
@@ -221,7 +245,9 @@ export function initSalesHealthView({ toast }) {
       .map((p) => `<option value="${esc(p.id)}" ${p.id === u.linkedTo ? 'selected' : ''}>${esc(p.name)} (${esc(p.role)})</option>`).join('')}`;
     const working = s.lastSuccessAt ? `${icon('check_circle')}<span>Working. Last update ${relativeTime(s.lastSuccessAt)}. It updates every 15 minutes.</span>` : `${icon('schedule')}<span>Waiting for the first sync.</span>`;
     return `<section class="sh-block"><div class="cs-section-head"><h3>LMS connection</h3><button type="button" class="utility-primary" data-sh-save="sync">Sync now</button></div>
-        <p class="sh-sync ${s.error ? 'is-err' : ''}">${s.error ? `${icon('error')}<span>${esc(s.error)}</span>` : working}</p></section>
+        <p class="sh-sync ${s.error ? 'is-err' : ''}">${s.error ? `${icon('error')}<span>${esc(s.error)}</span>` : working}</p>
+        ${s.history.from ? `<p class="sh-sync ${s.historyError && !s.history.done ? 'is-err' : ''}">${s.history.done ? `${icon('history')}<span>History is complete from ${longDay(s.history.from)}.</span>`
+    : `${icon(s.historyError ? 'error' : 'history')}<span>Copying older months. Ready from ${longDay(s.history.from)}, going back to ${longDay(s.history.goal)}.${s.historyError ? ` It paused and will continue at the next update. ${esc(s.historyError)}` : ''}</span>`}</p>` : ''}</section>
       <section class="sh-block"><div class="cs-section-head"><h3>Link accounts</h3></div>
         <p class="ex-note">Connect each Studio user to the same person in the LMS. People see their own numbers only after they are linked.</p>
         ${a.people.length ? `<div class="sh-scroll" tabindex="0" role="region" aria-label="Link accounts"><table class="sh-table sh-people"><thead><tr><th scope="col">Studio user</th><th scope="col" class="is-text">Role</th><th scope="col" class="is-text">LMS person</th></tr></thead><tbody>
@@ -229,8 +255,12 @@ export function initSalesHealthView({ toast }) {
             <td class="is-text"><span class="sh-linkcell"><select data-sh-linkuser="${esc(u.id)}" aria-label="LMS person for ${esc(u.name)}">${options(u)}</select>
             ${u.suggestion ? `<button type="button" class="utility-secondary" data-sh-suggest="${esc(u.suggestion)}" data-user="${esc(u.id)}">Link to ${esc(name.get(u.suggestion))} (same email)</button>` : ''}</span></td></tr>`).join('')}
         </tbody></table></div>` : '<p class="ex-empty">LMS people appear here after the first sync.</p>'}</section>
-      ${a.people.length ? `<section class="sh-block"><div class="cs-section-head"><h3>Who is on the leaderboard</h3></div><p class="ex-note">LMS employees are on it by default.</p>
-        <div class="sh-checks">${a.people.map((p) => `<label><input type="checkbox" data-sh-onboard="${esc(p.id)}" ${p.onBoard ? 'checked' : ''}> ${esc(p.name)} <small>${esc(p.role)}</small></label>`).join('')}</div></section>` : ''}
+      ${a.people.length ? `<section class="sh-block"><div class="cs-section-head"><h3>Leaderboard and start dates</h3></div><p class="ex-note">LMS employees are on the leaderboard by default. Set a start date for someone new, so the days before it don't count against them.</p>
+        <div class="sh-scroll" tabindex="0" role="region" aria-label="Leaderboard and start dates"><table class="sh-table"><thead><tr><th scope="col">LMS person</th><th scope="col" class="is-text">Role</th><th scope="col" class="is-text">On the leaderboard</th><th scope="col" class="is-text">Start date</th></tr></thead><tbody>
+          ${a.people.map((p) => `<tr><th scope="row">${esc(p.name)}</th><td class="is-text">${esc(p.role)}</td>
+            <td class="is-text"><input type="checkbox" data-sh-onboard="${esc(p.id)}" ${p.onBoard ? 'checked' : ''} aria-label="${esc(p.name)} on the leaderboard"></td>
+            <td class="is-text"><input type="date" class="sh-date" data-sh-start="${esc(p.id)}" value="${esc(p.startDate || '')}" aria-label="Start date for ${esc(p.name)}"></td></tr>`).join('')}
+        </tbody></table></div></section>` : ''}
       <section class="sh-block"><div class="cs-section-head"><h3>Workdays and alerts</h3></div>
         <form class="sh-settings" id="shSettings" novalidate>
           <fieldset class="ex-field ex-days"><legend>Workdays</legend>${DAYS.map(([v, l]) => `<label><input type="checkbox" name="workdays" value="${v}" ${a.settings.workdays.includes(v) ? 'checked' : ''}> ${l}</label>`).join('')}</fieldset>
@@ -251,11 +281,12 @@ export function initSalesHealthView({ toast }) {
     const fresh = d.freshness.lastSuccessAt;
     summary.textContent = fresh ? `From the LMS activity log, updated ${relativeTime(fresh)}.${d.freshness.problem ? ' The latest update did not go through.' : ''}` : 'Your calls, follow-ups and results from the LMS, compared with your targets.';
     const tabs = d.can.lead ? `<div class="cs-tabs" role="tablist" aria-label="Sales Health">
-      ${[['overview', 'Overview'], ['targets', 'Targets'], ...(d.can.admin ? [['setup', 'People and settings']] : [])].map(([k, l]) => `<button type="button" role="tab" id="shTab-${k}" aria-controls="shPanel" data-sh-tab="${k}" aria-selected="${k === state.tab}" ${k === state.tab ? '' : 'tabindex="-1"'}>${l}</button>`).join('')}</div>` : '';
+      ${[['overview', 'Overview'], ['targets', 'Targets'], ['daysoff', 'Days off'], ...(d.can.admin ? [['setup', 'People and settings']] : [])].map(([k, l]) => `<button type="button" role="tab" id="shTab-${k}" aria-controls="shPanel" data-sh-tab="${k}" aria-selected="${k === state.tab}" ${k === state.tab ? '' : 'tabindex="-1"'}>${l}</button>`).join('')}</div>` : '';
     const err = state.error ? `<p class="tm-form-error" role="alert">${esc(state.error)}</p>` : '';
     let body = '';
     if (state.tab === 'overview') body = overviewHtml(d);
     else if (state.tab === 'targets') body = state.targets ? targetsHtml(state.targets, d.can.admin) : '';
+    else if (state.tab === 'daysoff') body = state.cal ? daysOffHtml(state.cal, d.can.admin) : '';
     else body = state.admin ? setupHtml(state.admin) : '';
     root.innerHTML = `${tabs}${err}<div id="shPanel" ${tabs ? `role="tabpanel" aria-labelledby="shTab-${state.tab}"` : ''}>${body || (err ? '' : '<p class="ex-note" role="status">Loading…</p>')}</div>`;
   }
@@ -299,6 +330,10 @@ export function initSalesHealthView({ toast }) {
       const others = [...root.querySelectorAll('[data-sh-target]')].filter((r) => r !== row).map((r) => [r.dataset.shTarget, [...r.querySelectorAll('input')].map((i) => i.value)]);
       const ok = await act(async () => { state.targets = await healthSaveTargets(row.dataset.shTarget, body); }, 'Targets saved.');
       if (ok) for (const [key, values] of others) root.querySelectorAll(`[data-sh-target="${CSS.escape(key)}"] input`).forEach((i, n) => { i.value = values[n]; });
+    } else if (ds.shSave === 'unleave') {
+      act(async () => { state.cal = await healthRemoveLeave(ds.id); }, 'Leave removed.');
+    } else if (ds.shSave === 'unholiday') {
+      act(async () => { state.cal = await healthRemoveHoliday(ds.id); }, 'Holiday removed.');
     } else if (ds.shSave === 'sync') {
       b.textContent = 'Syncing…';
       await act(() => healthSync(), 'Up to date with the LMS.');
@@ -314,14 +349,26 @@ export function initSalesHealthView({ toast }) {
   root.addEventListener('change', async (e) => {
     const el = e.target;
     let ok = true;
+    if (el.dataset.shStart && el.value && el.value < '2000') return; // the year is still being typed
     if (el.dataset.shLinkuser) ok = await act(async () => { state.admin = await healthLink(el.dataset.shLinkuser, el.value || null); }, el.value ? 'Linked.' : 'Link removed.');
     else if (el.dataset.shOnboard) ok = await act(async () => { state.admin = await healthOnBoard(el.dataset.shOnboard, el.checked); }, 'Leaderboard updated.');
+    else if (el.dataset.shStart) ok = await act(async () => { state.admin = await healthStartDate(el.dataset.shStart, el.value || null); }, el.value ? 'Start date saved.' : 'Start date removed.');
     if (!ok) render(); // put the control back to what is saved
   });
   root.addEventListener('submit', (e) => {
-    if (e.target.id !== 'shSettings') return;
     e.preventDefault();
     const f = new FormData(e.target);
+    if (e.target.id === 'shLeave') {
+      if (!f.get('personId') || !f.get('from')) { toast('Choose a person and the first day.'); return; }
+      act(async () => { state.cal = await healthAddLeave({ personId: f.get('personId'), from: f.get('from'), to: f.get('to') || null, half: f.get('half') === 'on' }); }, 'Leave added.');
+      return;
+    }
+    if (e.target.id === 'shHoliday') {
+      if (!f.get('date') || !f.get('name').trim()) { toast('Enter the date and the name of the holiday.'); return; }
+      act(async () => { state.cal = await healthSaveHoliday(f.get('date'), f.get('name')); }, 'Holiday added.');
+      return;
+    }
+    if (e.target.id !== 'shSettings') return;
     const body = {
       workdays: f.getAll('workdays').map(Number), dayStart: f.get('dayStart'), dayEnd: f.get('dayEnd'),
       alerts: Object.fromEntries(ALERTS.map(([k]) => [k, { on: f.get(`${k}-on`) === 'on', time: f.get(`${k}-time`) }])),
@@ -344,7 +391,7 @@ export function initSalesHealthView({ toast }) {
     const tip = root.querySelector('.sh-tip');
     if (!day || !tip) return;
     col.classList.add('is-on');
-    tip.innerHTML = `<strong>${fmt(day.calls)} calls</strong><span>${fmt(day.calls_connected)} connected</span>${p.callsTarget ? `<span>Target ${fmt(p.callsTarget)}</span>` : ''}<span>${dayText(day.date, { weekday: 'short', day: 'numeric', month: 'short' })}${day.workday ? '' : ', day off'}</span>`;
+    tip.innerHTML = `<strong>${fmt(day.calls)} calls</strong><span>${fmt(day.calls_connected)} connected</span>${p.callsTarget ? `<span>Target ${fmt(p.callsTarget)}</span>` : ''}<span>${dayText(day.date, { weekday: 'short', day: 'numeric', month: 'short' })}${day.off ? `, ${esc(day.off)}` : (day.workday ? '' : ', day off')}</span>`;
     tip.hidden = false;
     const plot = tip.parentElement.getBoundingClientRect();
     const c = col.getBoundingClientRect();

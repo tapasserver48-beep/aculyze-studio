@@ -7,6 +7,7 @@
  * documents and always go through the docstore (a table row on Render).
  * Column names are fixed lists here; they never come from a caller.
  */
+const crypto = require('crypto');
 const path = require('path');
 const pg = require('../db/pg');
 const docstore = require('../db/docstore');
@@ -29,6 +30,7 @@ const DEFAULT_SETTINGS = {
   },
 };
 
+const BEGINNING = '2000-01-01';
 const DOC = (dataDir, name) => path.join(dataDir, 'sales-health', `${name}.json`);
 const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const marks = (n, from = 1) => Array.from({ length: n }, (_, i) => `$${i + from}`).join(', ');
@@ -50,11 +52,32 @@ async function ensureSchema() {
   await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_targets (
     target_key TEXT PRIMARY KEY, ${TARGET_KEYS.map((k) => `${k} DOUBLE PRECISION`).join(', ')},
     updated_by TEXT, updated_at BIGINT NOT NULL DEFAULT 0)`);
+  // 05.4: targets keep their history; holidays and leave leave the ideal.
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_target_history (
+    target_key TEXT NOT NULL, from_date TEXT NOT NULL, ${TARGET_KEYS.map((k) => `${k} DOUBLE PRECISION`).join(', ')},
+    updated_by TEXT, updated_at BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (target_key, from_date))`);
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_holidays (
+    date TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', created_by TEXT, created_at BIGINT NOT NULL DEFAULT 0)`);
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_leave (
+    id TEXT PRIMARY KEY, lms_id TEXT NOT NULL, from_date TEXT NOT NULL, to_date TEXT NOT NULL, half BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by TEXT, created_at BIGINT NOT NULL DEFAULT 0)`);
+  await pg.query('ALTER TABLE sales_health_people ADD COLUMN IF NOT EXISTS start_date TEXT');
+  // Targets saved before 05.4 applied to every day, so they start at the beginning.
+  const { rows } = await pg.query('SELECT * FROM sales_health_targets');
+  const cols = ['target_key', 'from_date', ...TARGET_KEYS, 'updated_by', 'updated_at'];
+  for (const r of rows) {
+    await pg.query(`INSERT INTO sales_health_target_history (${cols.join(', ')}) VALUES (${marks(cols.length)}) ON CONFLICT (target_key, from_date) DO NOTHING`,
+      cols.map((c) => (c === 'from_date' ? BEGINNING : r[c])));
+  }
 }
 
 /* ---------- file backend ---------- */
-const EMPTY = () => ({ people: [], daily: [], links: [], targets: [] });
-const read = (dataDir) => ({ ...EMPTY(), ...docstore.readJson(dataDir, DOC(dataDir, 'records'), {}) });
+const EMPTY = () => ({ people: [], daily: [], links: [], targets: [], holidays: [], leave: [] });
+function read(dataDir) {
+  const doc = { ...EMPTY(), ...docstore.readJson(dataDir, DOC(dataDir, 'records'), {}) };
+  if (!doc.targetHistory) doc.targetHistory = doc.targets.map((t) => ({ ...t, from_date: BEGINNING }));
+  return doc;
+}
 const write = (dataDir, doc) => docstore.writeJson(dataDir, DOC(dataDir, 'records'), doc);
 
 /* ---------- people ---------- */
@@ -71,6 +94,7 @@ const fixPerson = (r) => ({
   lms_id: String(r.lms_id), name: r.name || '', email: r.email || '', role: r.role || '',
   manager_lms_id: r.manager_lms_id || null, active: r.active !== false,
   included: typeof r.included === 'boolean' ? r.included : null,
+  start_date: r.start_date || null,
   pending: Number(r.pending) || 0, due_today: Number(r.due_today) || 0, overdue: Number(r.overdue) || 0,
 });
 
@@ -104,7 +128,7 @@ async function savePeople(dataDir, employees, followUps, at = Date.now()) {
   const next = rows.map((p) => {
     const was = old.get(p.lms_id) || {};
     old.delete(p.lms_id);
-    return { ...p, email: p.email || was.email || '', included: was.included ?? null, active: true, updated_at: at };
+    return { ...p, email: p.email || was.email || '', included: was.included ?? null, start_date: was.start_date || null, active: true, updated_at: at };
   });
   for (const gone of old.values()) next.push({ ...gone, active: false, pending: 0, due_today: 0, overdue: 0 });
   doc.people = next;
@@ -129,6 +153,20 @@ async function setIncluded(dataDir, lmsId, included) {
   const p = doc.people.find((x) => x.lms_id === String(lmsId));
   if (!p) return false;
   p.included = v;
+  write(dataDir, doc);
+  return true;
+}
+
+/** First day that counts for this person ('YYYY-MM-DD'), or null for no limit. */
+async function setStartDate(dataDir, lmsId, date) {
+  if (pg.enabled()) {
+    const r = await pg.query('UPDATE sales_health_people SET start_date = $2 WHERE lms_id = $1 RETURNING lms_id', [String(lmsId), date || null]);
+    return r.rows.length > 0;
+  }
+  const doc = read(dataDir);
+  const p = doc.people.find((x) => x.lms_id === String(lmsId));
+  if (!p) return false;
+  p.start_date = date || null;
   write(dataDir, doc);
   return true;
 }
@@ -223,32 +261,83 @@ async function setLink(dataDir, userId, lmsId, by) {
 
 /* ---------- targets ---------- */
 const fixTarget = (r) => {
-  const out = { key: String(r.target_key), updated_by: r.updated_by || null, updated_at: Number(r.updated_at) || 0 };
+  const out = { key: String(r.target_key), from: String(r.from_date), updated_by: r.updated_by || null, updated_at: Number(r.updated_at) || 0 };
   for (const k of TARGET_KEYS) out[k] = r[k] == null ? null : Number(r[k]);
   return out;
 };
 
-/** { default: {numbers, starter}, byPerson: Map(lmsId → {numbers, null = use the default}) } */
-async function getTargets(dataDir) {
-  const rows = (pg.enabled() ? (await pg.query('SELECT * FROM sales_health_targets')).rows : read(dataDir).targets).map(fixTarget);
-  const saved = rows.find((r) => r.key === 'default');
-  const def = { starter: !saved };
-  for (const k of TARGET_KEYS) def[k] = saved && saved[k] != null ? saved[k] : STARTER_TARGETS[k];
-  return { default: def, byPerson: new Map(rows.filter((r) => r.key !== 'default').map((r) => [r.key, r])) };
+/** { default: [oldest … newest], byPerson: Map(lmsId → [oldest … newest]) }; null in a person's row = the company default. */
+async function targetHistory(dataDir) {
+  const rows = (pg.enabled() ? (await pg.query('SELECT * FROM sales_health_target_history')).rows : read(dataDir).targetHistory)
+    .map(fixTarget).sort((a, b) => a.from.localeCompare(b.from));
+  const byPerson = new Map();
+  for (const r of rows) {
+    if (r.key === 'default') continue;
+    if (!byPerson.has(r.key)) byPerson.set(r.key, []);
+    byPerson.get(r.key).push(r);
+  }
+  return { default: rows.filter((r) => r.key === 'default'), byPerson };
 }
 
-/** values: { calls_day: number|null, … }; null means "use the company default". */
-async function setTarget(dataDir, key, values, by) {
-  const row = { target_key: String(key), updated_by: by ? String(by) : null, updated_at: Date.now() };
+/** In force from `from` until the next change. values: { calls_day: number|null, … } */
+async function setTarget(dataDir, key, values, by, from) {
+  const row = { target_key: String(key), from_date: from, updated_by: by ? String(by) : null, updated_at: Date.now() };
   for (const k of TARGET_KEYS) row[k] = values[k] == null ? null : Number(values[k]);
   if (pg.enabled()) {
-    const cols = ['target_key', ...TARGET_KEYS, 'updated_by', 'updated_at'];
-    await pg.query(`INSERT INTO sales_health_targets (${cols.join(', ')}) VALUES (${marks(cols.length)})
-      ON CONFLICT (target_key) DO UPDATE SET ${cols.slice(1).map((c) => `${c} = EXCLUDED.${c}`).join(', ')}`, cols.map((c) => row[c]));
+    const cols = ['target_key', 'from_date', ...TARGET_KEYS, 'updated_by', 'updated_at'];
+    await pg.query(`INSERT INTO sales_health_target_history (${cols.join(', ')}) VALUES (${marks(cols.length)})
+      ON CONFLICT (target_key, from_date) DO UPDATE SET ${cols.slice(2).map((c) => `${c} = EXCLUDED.${c}`).join(', ')}`, cols.map((c) => row[c]));
     return;
   }
   const doc = read(dataDir);
-  doc.targets = doc.targets.filter((t) => t.target_key !== row.target_key).concat(row);
+  doc.targetHistory = doc.targetHistory.filter((t) => t.target_key !== row.target_key || t.from_date !== from).concat(row);
+  write(dataDir, doc);
+}
+
+/* ---------- days off ---------- */
+async function listHolidays(dataDir) {
+  const rows = pg.enabled() ? (await pg.query('SELECT * FROM sales_health_holidays')).rows : read(dataDir).holidays;
+  return rows.map((r) => ({ date: String(r.date), name: r.name || '' })).sort((a, b) => a.date.localeCompare(b.date));
+}
+async function saveHoliday(dataDir, { date, name }, by) {
+  const row = { date, name, created_by: by ? String(by) : null, created_at: Date.now() };
+  if (pg.enabled()) {
+    await pg.query(`INSERT INTO sales_health_holidays (date, name, created_by, created_at) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (date) DO UPDATE SET name = EXCLUDED.name`, [row.date, row.name, row.created_by, row.created_at]);
+    return;
+  }
+  const doc = read(dataDir);
+  doc.holidays = doc.holidays.filter((h) => h.date !== date).concat(row);
+  write(dataDir, doc);
+}
+async function removeHoliday(dataDir, date) {
+  if (pg.enabled()) { await pg.query('DELETE FROM sales_health_holidays WHERE date = $1', [date]); return; }
+  const doc = read(dataDir);
+  doc.holidays = doc.holidays.filter((h) => h.date !== date);
+  write(dataDir, doc);
+}
+
+/** Dates only. No reason is stored: why someone is away is not this page's business. */
+async function listLeave(dataDir) {
+  const rows = pg.enabled() ? (await pg.query('SELECT * FROM sales_health_leave')).rows : read(dataDir).leave;
+  return rows.map((r) => ({ id: String(r.id), lms_id: String(r.lms_id), from: String(r.from_date), to: String(r.to_date), half: r.half === true }))
+    .sort((a, b) => b.from.localeCompare(a.from));
+}
+async function addLeave(dataDir, { lmsId, from, to, half }, by) {
+  const row = { id: `lv-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, lms_id: String(lmsId), from_date: from, to_date: to, half: !!half, created_by: by ? String(by) : null, created_at: Date.now() };
+  if (pg.enabled()) {
+    await pg.query('INSERT INTO sales_health_leave (id, lms_id, from_date, to_date, half, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [row.id, row.lms_id, row.from_date, row.to_date, row.half, row.created_by, row.created_at]);
+    return;
+  }
+  const doc = read(dataDir);
+  doc.leave.push(row);
+  write(dataDir, doc);
+}
+async function removeLeave(dataDir, id) {
+  if (pg.enabled()) { await pg.query('DELETE FROM sales_health_leave WHERE id = $1', [String(id)]); return; }
+  const doc = read(dataDir);
+  doc.leave = doc.leave.filter((l) => l.id !== String(id));
   write(dataDir, doc);
 }
 
@@ -284,7 +373,8 @@ function markSent(dataDir, date, key) {
 
 module.exports = {
   METRICS, TARGET_KEYS, STARTER_TARGETS, DEFAULT_SETTINGS,
-  ensureSchema, savePeople, listPeople, setIncluded, saveDays, listDays, lastCallDate,
-  listLinks, setLink, removeLink, getTargets, setTarget,
+  ensureSchema, savePeople, listPeople, setIncluded, setStartDate, saveDays, listDays, lastCallDate,
+  listLinks, setLink, removeLink, targetHistory, setTarget,
+  listHolidays, saveHoliday, removeHoliday, listLeave, addLeave, removeLeave,
   getSettings, saveSettings, getStatus, patchStatus, sentOn, markSent,
 };

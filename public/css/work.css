@@ -1844,8 +1844,8 @@ body.pipeline-focus #customerPage { max-width: none; }
 .sh-board-nums { font-size: 13.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .sh-board-score { text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
 
-.sh-targets input, .sh-people select, .sh-settings input[type="time"] { padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
-[data-theme="dark"] .sh-settings input[type="time"] { color-scheme: dark; }
+.sh-targets input, .sh-people select, .sh-date, .sh-row-form select, .sh-row-form input:not([type="checkbox"]), .sh-settings input[type="time"] { padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+[data-theme="dark"] #shRoot :is(input[type="time"], input[type="date"]) { color-scheme: dark; }
 .sh-targets input { width: 72px; text-align: right; -moz-appearance: textfield; appearance: textfield; }
 .sh-targets input::-webkit-inner-spin-button, .sh-targets input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .sh-targets input[name="sales_value_month"] { width: 104px; }
@@ -1855,9 +1855,15 @@ body.pipeline-focus #customerPage { max-width: none; }
 .sh-sync { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 14px; }
 .sh-sync .material-symbols-outlined { color: var(--st-done); }
 .sh-sync.is-err .material-symbols-outlined { color: var(--danger); }
-.sh-checks { display: flex; flex-wrap: wrap; gap: 10px 20px; font-size: 14px; }
-.sh-checks label { display: inline-flex; align-items: center; gap: 6px; }
-.sh-checks small, .sh-alerts small { color: var(--text-muted); font-size: 12.5px; }
+.sh-sync + .sh-sync { margin-top: 8px; }
+.sh-row-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 14px; }
+.sh-row-form .utility-primary { min-height: 38px; }
+.sh-inline { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; font-size: 14px; }
+.sh-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.sh-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 12px; min-height: 36px; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 14px; overflow-wrap: anywhere; }
+.sh-list li:last-child { border-bottom: 0; }
+.sh-list span { color: var(--text-sub); }
+.sh-alerts small { color: var(--text-muted); font-size: 12.5px; }
 .sh-settings { padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); display: grid; gap: 18px; justify-items: start; }
 .sh-settings .ex-note { margin: 0; }
 .sh-times { display: flex; flex-wrap: wrap; gap: 14px; }
@@ -1871,6 +1877,13 @@ body.pipeline-focus #customerPage { max-width: none; }
   .sh-score { border-right: 0; border-bottom: 1px solid var(--border); }
   .sh-score, .sh-goals-wrap { padding: 16px; }
   .sh-chart { padding: 16px 16px 12px; }
+  .sh-row-form .ex-field { flex: 1 1 140px; }
+  #shRoot .cs-tabs { overflow-x: auto; overflow-y: hidden; }
+  #shRoot .cs-tabs [role="tab"] { flex: none; white-space: nowrap; padding: 0 10px; }
+  #shRoot .cs-tabs [role="tab"][aria-selected="true"]::after { bottom: 0; }
+  .sh-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+  .sh-list li span { grid-row: 2; }
+  .sh-list li button { grid-row: 1 / span 2; grid-column: 2; }
   .sh-axis .is-extra { visibility: hidden; }
   /* Wide tables scroll sideways; the name or day stays in view. */
   .sh-table th:first-child { position: sticky; left: 0; z-index: 1; max-width: 130px; overflow-wrap: anywhere; border-right: 1px solid var(--border); }

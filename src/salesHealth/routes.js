@@ -5,10 +5,14 @@
  *   GET    /people/:id?period=        one person in detail: yourself, your team, or anyone for admins
  *   GET    /targets                   managers: their team; admins: everyone
  *   PUT    /targets/:key              { calls_day, … } :key = LMS person id, or "default" (admins)
+ *   GET    /calendar                  managers and admins: holidays, and leave of the people they manage
+ *   PUT    /holidays/:date            { name } admins; DELETE removes it
+ *   POST   /leave                     { personId, from, to, half } own team, or anyone for admins
+ *   DELETE /leave/:id
  *   GET    /admin                     admins: sync status, settings, users and links
  *   POST   /admin/sync                sync now
  *   PUT    /admin/links/:userId       { lmsId } or { lmsId: null } to unlink
- *   PATCH  /admin/people/:id          { onBoard: true | false }
+ *   PATCH  /admin/people/:id          { onBoard: true | false } or { startDate: 'YYYY-MM-DD' | null }
  *   PUT    /admin/settings            { workdays, dayStart, dayEnd, alerts }
  *
  *   period: today | 7d | month | last_month
@@ -18,12 +22,29 @@ const { requirePage } = require('../auth/authorize');
 const store = require('./store');
 const service = require('./service');
 const sync = require('./sync');
-const { PERIODS, minutes } = require('./score');
+const { PERIODS, minutes, addDays } = require('./score');
 
 const LIMITS = { calls_day: 1000, connected_day: 1000, appointments_month: 10000, proposals_month: 10000, sales_value_month: 1e12 };
 const LABELS = { calls_day: 'Calls a day', connected_day: 'Connected calls a day', appointments_month: 'Appointments a month', proposals_month: 'Proposals a month', sales_value_month: 'Sales value a month' };
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+
+/** A real calendar date, or an error. 31 February is not a date. */
+function cleanDate(v, label) {
+  const s = String(v || '');
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(`${s}T12:00:00Z`)) || new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) !== s) throw bad(`${label} must be a valid date.`);
+  return s;
+}
+
+function cleanLeave(body) {
+  const from = cleanDate(body.from, 'The first day');
+  const to = body.to ? cleanDate(body.to, 'The last day') : from;
+  if (to < from) throw bad('The last day must not be before the first day.');
+  if (to > addDays(from, 365)) throw bad('Leave can be at most one year long.');
+  const half = body.half === true;
+  if (half && to !== from) throw bad('A half day must be a single date.');
+  return { personId: String(body.personId || ''), from, to, half };
+}
 
 function cleanTargets(body, isDefault) {
   const out = {};
@@ -80,8 +101,31 @@ function createSalesHealthRouter({ dataDir }) {
   router.put('/targets/:key', wrap(async (req, res) => {
     const { key } = req.params;
     if (!(await service.mayTarget(dataDir, req.user, key))) throw bad('You can set targets only for people in your team.', 403);
-    await store.setTarget(dataDir, key, cleanTargets(req.body || {}, key === 'default'), req.user.id);
-    res.json(await service.targets(dataDir, req.user));
+    res.json(await service.saveTargets(dataDir, req.user, key, cleanTargets(req.body || {}, key === 'default')));
+  }));
+
+  const leadOnly = need(service.isLead, 'Only managers and admins can see days off.');
+  const calendar = async (req, res) => res.json(await service.calendar(dataDir, req.user));
+  router.get('/calendar', leadOnly, wrap(calendar));
+  router.put('/holidays/:date', adminOnly, wrap(async (req, res) => {
+    const name = String((req.body || {}).name || '').trim().slice(0, 60);
+    if (!name) throw bad('Enter a name for the holiday.');
+    await store.saveHoliday(dataDir, { date: cleanDate(req.params.date, 'The holiday'), name }, req.user.id);
+    return calendar(req, res);
+  }));
+  router.delete('/holidays/:date', adminOnly, wrap(async (req, res) => {
+    await store.removeHoliday(dataDir, cleanDate(req.params.date, 'The holiday'));
+    return calendar(req, res);
+  }));
+  router.post('/leave', leadOnly, wrap(async (req, res) => {
+    const r = await service.addLeave(dataDir, req.user, cleanLeave(req.body || {}));
+    if (r.error) throw bad(r.error, r.status);
+    return calendar(req, res);
+  }));
+  router.delete('/leave/:id', leadOnly, wrap(async (req, res) => {
+    const r = await service.removeLeave(dataDir, req.user, req.params.id);
+    if (r.error) throw bad(r.error, r.status);
+    return calendar(req, res);
   }));
 
   router.use('/admin', adminOnly);
@@ -96,9 +140,12 @@ function createSalesHealthRouter({ dataDir }) {
     res.json(await service.adminPeople(dataDir));
   }));
   router.patch('/admin/people/:id', wrap(async (req, res) => {
-    const { onBoard } = req.body || {};
-    if (typeof onBoard !== 'boolean') throw bad('onBoard must be true or false.');
-    if (!(await store.setIncluded(dataDir, req.params.id, onBoard))) throw bad('Person not found.', 404);
+    const body = req.body || {};
+    let found;
+    if ('startDate' in body) found = await store.setStartDate(dataDir, req.params.id, body.startDate ? cleanDate(body.startDate, 'The start date') : null);
+    else if (typeof body.onBoard === 'boolean') found = await store.setIncluded(dataDir, req.params.id, body.onBoard);
+    else throw bad('onBoard must be true or false.');
+    if (!found) throw bad('Person not found.', 404);
     res.json(await service.adminPeople(dataDir));
   }));
   router.put('/admin/settings', wrap(async (req, res) => {
@@ -109,4 +156,4 @@ function createSalesHealthRouter({ dataDir }) {
   return router;
 }
 
-module.exports = { createSalesHealthRouter, cleanTargets, cleanSettings };
+module.exports = { createSalesHealthRouter };

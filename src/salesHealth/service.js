@@ -23,14 +23,15 @@ const BEHIND_AT = 60; // percent of the pace
 /* ---------------- shared data ---------------- */
 
 async function base(dataDir, now) {
-  const [people, allLinks, targets, users] = await Promise.all([
-    store.listPeople(dataDir), store.listLinks(dataDir), store.getTargets(dataDir), listUsers(dataDir),
+  const [people, allLinks, targetHistory, users, holidays, leave] = await Promise.all([
+    store.listPeople(dataDir), store.listLinks(dataDir), store.targetHistory(dataDir), listUsers(dataDir), store.listHolidays(dataDir), store.listLeave(dataDir),
   ]);
   const userById = new Map(users.map((u) => [String(u.id), u]));
   const links = allLinks.filter((l) => userById.has(l.user_id));
   const parts = localParts(now, sync.zone(dataDir));
   return {
-    people, links, targets, users, userById,
+    people, links, targetHistory, users, userById, leave,
+    holidays: new Map(holidays.map((h) => [h.date, h.name])),
     byId: new Map(people.map((p) => [p.lms_id, p])),
     lmsOf: new Map(links.map((l) => [l.user_id, l.lms_id])),
     userOf: new Map(links.map((l) => [l.lms_id, userById.get(l.user_id)])),
@@ -61,7 +62,23 @@ function scopeOf(b, user) {
   return ids;
 }
 
-const ctxOf = (b) => ({ today: b.today, hm: b.hm, settings: b.settings });
+/** lmsId → Map(date → part of the day still worked: 0 or 0.5) */
+function leaveDays(b, lmsId, from, to) {
+  const out = new Map();
+  for (const l of b.leave) {
+    if (l.lms_id !== lmsId || l.to < from || l.from > to) continue;
+    for (const d of score.eachDay(l.from > from ? l.from : from, l.to < to ? l.to : to)) out.set(d, l.half ? 0.5 : 0);
+  }
+  return out;
+}
+/** Everything the score needs to know about days; with a person, also their own days off. */
+function ctxOf(b, person, period) {
+  const ctx = { today: b.today, hm: b.hm, settings: b.settings, holidays: b.holidays };
+  // Tips look ahead to the end of the month, so leave is read up to there.
+  if (person) ctx.person = { start: person.start_date, leave: leaveDays(b, person.lms_id, period.from, score.monthEnd(period.to)) };
+  return ctx;
+}
+const targetsFor = (b, lmsId) => (date) => score.targetsOn(b.targetHistory, store.STARTER_TARGETS, lmsId, date);
 const hasActivity = (t) => t.calls + t.follow_ups_completed + t.appointments + t.proposals + t.sales > 0;
 
 /** Every active person with totals and score for a period. */
@@ -79,13 +96,24 @@ async function evaluateAll(dataDir, b, periodKey) {
   const board = rows.filter((r) => onBoard(r.person));
   const idle = !board.some((r) => hasActivity(r.totals));
   for (const r of rows) {
-    r.targets = score.effectiveTargets(b.targets.default, b.targets.byPerson.get(r.person.lms_id));
-    r.evaluation = score.evaluate({ totals: r.totals, targets: r.targets, overdue: r.person.overdue, period, ctx: ctxOf(b), idle });
+    const on = targetsFor(b, r.person.lms_id);
+    r.targets = on(period.to);
+    r.ctx = ctxOf(b, r.person, period);
+    r.evaluation = score.evaluate({ totals: r.totals, targets: on, overdue: r.person.overdue, period, ctx: r.ctx, idle });
   }
   return { period, rows, idle };
 }
 
 /* ---------------- what leaves the server ---------------- */
+
+/** Why a normal workday is not (fully) counted, or '' . Shown only to people who may open this person. */
+function offReason(b, ctx, date) {
+  if (!b.settings.workdays.includes(score.weekdayOf(date))) return '';
+  if (b.holidays.has(date)) return b.holidays.get(date) || 'Holiday';
+  if (ctx.person.start && date < ctx.person.start) return 'Before start date';
+  const part = score.presence(date, ctx.person);
+  return part === 1 ? '' : (part ? 'Half-day leave' : 'On leave');
+}
 
 function detail(b, r, period) {
   const { person, totals, evaluation } = r;
@@ -95,11 +123,12 @@ function detail(b, r, period) {
     score: evaluation.score, status: evaluation.status, reason: evaluation.reason,
     parts: evaluation.parts, goals: evaluation.goals, totals,
     followUps: { pending: person.pending, dueToday: person.due_today, overdue: person.overdue },
-    tips: score.tips({ evaluation, totals, person, targets: r.targets, period, ctx: ctxOf(b) }),
+    tips: score.tips({ evaluation, totals, person, targets: r.targets, period, ctx: r.ctx }),
+    workdays: evaluation.elapsed,
     days: score.eachDay(period.from, period.to).map((date) => {
       const d = byDate.get(date);
       return {
-        date, workday: b.settings.workdays.includes(score.weekdayOf(date)),
+        date, workday: score.isWorkday(date, r.ctx), off: offReason(b, r.ctx, date),
         ...Object.fromEntries(store.METRICS.map((m) => [m, d ? d[m] : 0])),
       };
     }),
@@ -167,14 +196,22 @@ async function targets(dataDir, user) {
   const b = await base(dataDir, Date.now());
   const own = b.lmsOf.get(String(user.id));
   const scope = scopeOf(b, user);
+  const current = (list) => (list || []).filter((t) => t.from <= b.today).pop();
+  const def = current(b.targetHistory.default);
   return {
-    default: b.targets.default,
+    default: { ...Object.fromEntries(store.TARGET_KEYS.map((k) => [k, def && def[k] != null ? def[k] : store.STARTER_TARGETS[k]])), starter: !def },
     currency: b.status.currency || 'INR',
     people: b.people.filter((p) => onBoard(p) && scope.has(p.lms_id) && (isAdmin(user) || p.lms_id !== own)).map((p) => {
-      const t = b.targets.byPerson.get(p.lms_id);
+      const t = current(b.targetHistory.byPerson.get(p.lms_id));
       return { id: p.lms_id, name: p.name, ...Object.fromEntries(store.TARGET_KEYS.map((k) => [k, t ? t[k] : null])) };
     }),
   };
+}
+
+/** In force from today; earlier days keep the target they had. */
+async function saveTargets(dataDir, user, key, values) {
+  await store.setTarget(dataDir, key, values, user.id, localParts(Date.now(), sync.zone(dataDir)).date);
+  return targets(dataDir, user);
 }
 
 /** Managers set targets for their team, not for themselves. */
@@ -184,13 +221,45 @@ async function mayTarget(dataDir, user, key) {
   return teamOf(await base(dataDir, Date.now()), user).has(key);
 }
 
+/* ---------------- holidays and leave ---------------- */
+
+/** For managers and admins: the holiday list, and leave of the people they manage. */
+async function calendar(dataDir, user) {
+  const b = await base(dataDir, Date.now());
+  const own = b.lmsOf.get(String(user.id));
+  const scope = scopeOf(b, user);
+  const mine = b.people.filter((p) => p.active && scope.has(p.lms_id) && (isAdmin(user) || p.lms_id !== own));
+  const name = new Map(mine.map((p) => [p.lms_id, p.name]));
+  return {
+    today: b.today,
+    holidays: [...b.holidays].map(([date, n]) => ({ date, name: n })),
+    people: mine.map((p) => ({ id: p.lms_id, name: p.name })),
+    leave: b.leave.filter((l) => name.has(l.lms_id)).map((l) => ({ id: l.id, personId: l.lms_id, name: name.get(l.lms_id), from: l.from, to: l.to, half: l.half })),
+  };
+}
+
+async function addLeave(dataDir, user, { personId, from, to, half }) {
+  if (personId === 'default' || !(await mayTarget(dataDir, user, personId))) return { status: 403, error: 'You can add leave only for people in your team.' };
+  const clash = (await store.listLeave(dataDir)).find((l) => l.lms_id === personId && l.from <= to && l.to >= from);
+  if (clash) return { status: 409, error: `This person already has leave from ${prettyDate(clash.from)} to ${prettyDate(clash.to)}.` };
+  await store.addLeave(dataDir, { lmsId: personId, from, to, half }, user.id);
+  return { ok: true };
+}
+
+async function removeLeave(dataDir, user, id) {
+  const l = (await store.listLeave(dataDir)).find((x) => x.id === id);
+  if (!l || !(await mayTarget(dataDir, user, l.lms_id))) return { status: 404, error: 'That leave entry was not found.' };
+  await store.removeLeave(dataDir, id);
+  return { ok: true };
+}
+
 async function adminPeople(dataDir) {
   const b = await base(dataDir, Date.now());
   const free = b.people.filter((p) => p.active && !b.userOf.has(p.lms_id));
   return {
-    status: { ...b.status, timezone: sync.zone(dataDir) },
+    status: { ...b.status, timezone: sync.zone(dataDir), history: sync.historyState(b.status, b.today, sync.zone(dataDir)) },
     settings: b.settings,
-    people: b.people.filter((p) => p.active).map((p) => ({ id: p.lms_id, name: p.name, email: p.email, role: p.role, onBoard: onBoard(p) })),
+    people: b.people.filter((p) => p.active).map((p) => ({ id: p.lms_id, name: p.name, email: p.email, role: p.role, onBoard: onBoard(p), startDate: p.start_date })),
     users: b.users.map((u) => {
       const linked = b.lmsOf.get(String(u.id)) || null;
       const email = String(u.email || '').toLowerCase();
@@ -227,6 +296,7 @@ async function post(agent, dataDir, userId, body) {
 }
 
 const inWindow = (hm, at) => { const d = score.minutes(hm) - score.minutes(at); return d >= 0 && d < CATCH_UP_MIN; };
+const fmtNum = (n) => Number(n).toLocaleString('en-IN');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Runs every minute; each alert goes to each person at most once a day. */
@@ -239,7 +309,9 @@ async function runAlerts(dataDir, now = Date.now()) {
   if (!lastSuccessAt || now - lastSuccessAt > STALE_MS) return []; // never nag from old numbers
 
   const b = await base(dataDir, now);
+  if (b.holidays.has(b.today)) return [];
   const { rows } = await evaluateAll(dataDir, b, 'today');
+  const away = (lmsId) => leaveDays(b, lmsId, b.today, b.today).get(b.today) === 0;
   const board = rows.filter((r) => onBoard(r.person));
   const last = await store.lastCallDate(dataDir);
   const quiet = !last || last < score.addDays(b.today, -6);
@@ -249,21 +321,21 @@ async function runAlerts(dataDir, now = Date.now()) {
 
   for (const r of board) {
     const user = b.userOf.get(r.person.lms_id);
-    if (!user || (user.pages && user.pages.health === false)) continue;
+    if (!user || (user.pages && user.pages.health === false) || away(r.person.lms_id)) continue;
     if (due.includes('overdue') && r.person.overdue > 0) {
       add('overdue', user, `⏰ **${plural(r.person.overdue, 'follow-up is', 'follow-ups are')} overdue**${r.person.due_today ? `, and ${r.person.due_today} more due today` : ''}.\n\nPlease update them in the LMS. Overdue follow-ups lower your Sales Health score.`);
     }
     const calls = r.evaluation.goals.find((g) => g.key === 'calls');
     if (due.includes('behind') && !quiet && calls.percent != null && calls.percent < BEHIND_AT) {
-      add('behind', user, `📞 **${calls.actual} of ${plural(calls.target, 'call')} logged today.** By now the plan was about ${Math.round(calls.expected)}.\n\nIf you made calls that aren't in the LMS yet, please log them.`);
+      add('behind', user, `📞 **${plural(calls.actual, 'call')} logged today. Your target is ${fmtNum(calls.target)}.** By now the plan was about ${Math.round(calls.expected)}.\n\nIf you made calls that aren't in the LMS yet, please log them.`);
     }
   }
   if (due.includes('summary')) {
     for (const lead of b.users.filter(isLead)) {
       const ids = teamOf(b, lead);
       const team = score.rank(board.filter((r) => ids.has(r.person.lms_id)), (r) => r.totals.calls);
-      if (!team.length || (lead.pages && lead.pages.health === false)) continue;
-      const lines = team.slice(0, 30).map((r) => `- ${r.person.name}: ${plural(r.totals.calls, 'call')}, ${r.totals.calls_connected} connected, ${plural(r.totals.appointments, 'appointment')}${r.person.overdue ? `, ${plural(r.person.overdue, 'follow-up')} overdue` : ''}`);
+      if (!team.length || (lead.pages && lead.pages.health === false) || away(b.lmsOf.get(String(lead.id)))) continue;
+      const lines = team.slice(0, 30).map((r) => `- ${r.person.name}: ${plural(r.totals.calls, 'call')}, ${r.totals.calls_connected} connected, ${plural(r.totals.appointments, 'appointment')}${r.person.overdue ? `, ${plural(r.person.overdue, 'follow-up')} overdue` : ''}${away(r.person.lms_id) ? ' (on leave)' : ''}`);
       const sum = (f) => team.reduce((a, r) => a + f(r), 0);
       add('summary', lead, `📊 **Team summary** (${prettyDate(b.today)})\n\n${plural(sum((r) => r.totals.calls), 'call')}, ${plural(sum((r) => r.totals.appointments), 'appointment')}, ${plural(sum((r) => r.totals.proposals), 'proposal')}.${quiet ? ' Nobody has logged a call in the LMS for 7 days or more.' : ''}\n\n${lines.join('\n')}${team.length > 30 ? `\n- and ${team.length - 30} more` : ''}\n\nOpen Sales Health for the details.`);
     }
@@ -303,4 +375,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, person, targets, mayTarget, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, person, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

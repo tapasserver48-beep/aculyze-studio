@@ -1,7 +1,8 @@
 /**
  * Sales Health (Phase 05.3). Runs twice: JSON files, then Postgres (pg-mem).
  *   - score maths: pace, weights, caps, re-weighting, ranks, when no score is shown
- *   - sync against a mock LMS: backfill, stale rows, errors, emails never cached to disk
+ *   - days off: holidays, leave, start dates and target changes inside a period
+ *   - sync against a mock LMS: 12-month copy, pause and continue, weekly re-check, upgrade from 05.3, stale rows, errors, emails never cached to disk
  *   - who sees what: employee, unlinked, manager, admin
  *   - targets, links, settings
  *   - alerts: right person, once a day, never from old numbers
@@ -83,6 +84,39 @@ async function scoreTests() {
     const r = score.rank([{ name: 'A', s: 70 }, { name: 'B', s: null }, { name: 'C', s: 90 }, { name: 'D', s: 70 }, { name: 'E', s: 10 }], (x) => x.s);
     assert.deepStrictEqual(r.map((x) => [x.name, x.rank]), [['C', 1], ['A', 2], ['D', 2], ['E', 4], ['B', null]]);
   });
+  const dec = { key: 'custom', from: '2026-12-01', to: '2026-12-15' };
+  const after = { today: '2026-12-16', hm: '14:00', settings: SETTINGS, holidays: new Set(['2026-12-08']), person: { start: null, leave: new Map([['2026-12-10', 0]]) } };
+  const callsOf = (e) => e.goals.find((g) => g.key === 'calls');
+  await test("the plan's example: 13 workdays, 1 holiday, 1 leave day, 297 calls = 330 ideal, 90%", () => {
+    const e = score.evaluate({ totals: { ...ZERO, calls: 297 }, targets: T, period: dec, ctx: after });
+    assert.strictEqual(e.elapsed, 11);
+    assert.deepStrictEqual([callsOf(e).expected, callsOf(e).percent], [330, 90]);
+  });
+  await test('half-day leave counts half; days before the start date do not count', () => {
+    const e = (person) => callsOf(score.evaluate({ totals: ZERO, targets: T, period: dec, ctx: { ...after, person } })).expected;
+    assert.strictEqual(e({ leave: new Map([['2026-12-10', 0.5]]) }), 345);
+    assert.strictEqual(e({ start: '2026-12-14', leave: new Map() }), 60);
+  });
+  await test('a full month: a holiday does not lower the monthly ideal, leave does', () => {
+    const nov = { key: 'custom', from: '2026-11-01', to: '2026-11-30' }; // 25 workdays, 24 after the holiday
+    const ap = (person) => score.evaluate({ totals: ZERO, targets: T, period: nov, ctx: { ...after, holidays: new Set(['2026-11-09']), person } }).goals.find((g) => g.key === 'appointments').expected;
+    assert.strictEqual(ap(null), 15);
+    assert.strictEqual(ap({ leave: new Map([['2026-11-10', 0], ['2026-11-11', 0], ['2026-11-12', 0], ['2026-11-13', 0], ['2026-11-14', 0], ['2026-11-16', 0]]) }), 11.3); // 18 of 24 days
+  });
+  await test('a target changed inside the period counts from its own day', () => {
+    const h = { default: [{ from: '2026-12-01', ...T }, { from: '2026-12-09', ...T, calls_day: 40 }], byPerson: new Map([['7', [{ from: '2026-12-14', calls_day: 10 }]]]) };
+    const on = (id) => (d) => score.targetsOn(h, T, id, d);
+    const ctx2 = { today: '2026-12-16', hm: '14:00', settings: SETTINGS };
+    const all = callsOf(score.evaluate({ totals: ZERO, targets: on('1'), period: dec, ctx: ctx2 }));
+    assert.deepStrictEqual([all.expected, all.target, all.changed], [7 * 30 + 6 * 40, 40, true]);
+    // own target from the 14th; the company default before that
+    assert.strictEqual(callsOf(score.evaluate({ totals: ZERO, targets: on('7'), period: dec, ctx: ctx2 })).expected, 7 * 30 + 4 * 40 + 2 * 10);
+    assert.strictEqual(score.targetsOn(h, T, '1', '2026-01-01').calls_day, 30); // before the first default
+  });
+  await test('away for the whole period: no score, not 0', () => {
+    const e = score.evaluate({ totals: ZERO, targets: T, period: dec, ctx: { ...after, person: { start: '2027-01-01', leave: new Map() } } });
+    assert.deepStrictEqual([e.score, e.reason], [null, 'away']);
+  });
   await test('tips name the gap in plain numbers', () => {
     const totals = { ...ZERO, calls: 135, calls_connected: 20, appointments: 2, proposals: 8 };
     const e = score.evaluate({ totals, targets: T, period: month, ctx });
@@ -104,7 +138,7 @@ function startMock() {
     const err = (s, m) => res.status(s).json({ success: false, error: { message: m } });
     if (mock.mode === '404') return err(404, 'Not found');
     if (mock.mode === '403') return err(403, 'Forbidden');
-    if (mock.mode === '500') return err(500, 'Oops');
+    if (mock.mode === '500' || (mock.failBefore && req.query.date_from < mock.failBefore)) return err(500, 'Oops');
     if (String(req.get('authorization')) !== `Bearer ${mock.goodKey}`) return err(401, 'Bad key');
     const { date_from: f, date_to: t } = req.query;
     res.json({
@@ -207,16 +241,25 @@ function startMock() {
     assert.strictEqual(sync.isDue(dataDir), false);
     assert.strictEqual(sync.isDue(dataDir, clock + 15 * 60000), true);
   });
-  await test("a bad server key falls back to an admin's saved connection; first run covers 90 days", async () => {
+  await test("a bad server key falls back to an admin's saved connection; the first run stops at a problem and continues later", async () => {
     const integ = require('../src/integrations/store');
     const u = integ.loadUser(dataDir, admin.id);
     u.connections['aculyze-lms'] = { apiKey: integ.encrypt(dataDir, 'good-key'), baseUrl: process.env.ACULYZE_LMS_BASE_URL };
     integ.saveUser(dataDir, admin.id, u);
-    mock.hits = [];
-    const r = await sync.runSync(dataDir);
-    assert.strictEqual(r.ok, true, JSON.stringify(r));
-    assert.deepStrictEqual(mock.hits.map((h) => h.key), ['wrong-key', 'good-key', 'good-key', 'good-key']);
-    assert.deepStrictEqual([mock.hits[1].date_from, mock.hits[3].date_to], ['2026-09-18', '2026-12-16']);
+    mock.hits = []; mock.failBefore = '2026-06-01';
+    let r = await sync.runSync(dataDir);
+    assert.strictEqual(r.ok, true, JSON.stringify(r)); // fresh numbers are fine even when old months fail
+    assert.deepStrictEqual(mock.hits.slice(0, 3).map((h) => [h.key, h.date_from, h.date_to]), [['wrong-key', '2026-11-16', '2026-12-16'], ['good-key', '2026-11-16', '2026-12-16'], ['good-key', '2026-11-12', '2026-11-15']]);
+    let st = store.getStatus(dataDir);
+    assert.strictEqual(st.error, null);
+    assert.ok(st.historyError && st.historyFrom >= '2026-06-01' && st.historyFrom < '2026-07-15', st.historyFrom);
+    const reached = st.historyFrom;
+    mock.hits = []; mock.failBefore = '';
+    r = await sync.runSync(dataDir);
+    st = store.getStatus(dataDir);
+    assert.deepStrictEqual([st.historyFrom, st.historyGoal, st.historyError], ['2025-12-16', '2025-12-16', null]);
+    const old = mock.hits.filter((h) => h.key === 'good-key').slice(1);
+    assert.strictEqual(old[0].date_to, score.addDays(reached, -1)); // continues, does not start over
     for (const h of mock.hits) assert.ok((Date.parse(h.date_to) - Date.parse(h.date_from)) / 864e5 <= 30);
     const days = await store.listDays(dataDir, '2026-09-01', '2026-12-31');
     assert.strictEqual(days.length, 4);
@@ -264,9 +307,54 @@ function startMock() {
     const was = clock;
     clock = ist('2026-12-17', '02:05'); mock.hits = [];
     await sync.runSync(dataDir); await sync.runSync(dataDir);
-    assert.deepStrictEqual(mock.hits.map((h) => h.date_from), ['2026-11-13', '2026-12-14', '2026-12-16']);
+    assert.deepStrictEqual(mock.hits.map((h) => h.date_from), ['2026-11-17', '2026-11-13', '2026-12-16']);
     clock = was;
     store.patchStatus(dataDir, { lastSuccessAt: was });
+  });
+
+  await test('Sunday re-check: an edited old sale moves, it is not counted twice', async () => {
+    const was = clock; const kept = mock.days;
+    mock.days = kept.concat(day(2, '2026-08-03', { sales: 1, sales_value: 900 }));
+    clock = ist('2026-12-20', '02:05'); // Sunday
+    await sync.runSync(dataDir);
+    mock.days = kept.concat(day(2, '2026-12-20', { sales: 1, sales_value: 900 }));
+    clock = ist('2026-12-21', '02:05'); mock.hits = [];
+    await sync.runSync(dataDir);
+    assert.strictEqual(mock.hits.length, 2); // a normal night reads 35 days only
+    clock = ist('2026-12-27', '02:05');
+    await sync.runSync(dataDir);
+    const sold = (await store.listDays(dataDir, '2026-01-01', '2026-12-31')).filter((d) => d.sales_value === 900);
+    assert.deepStrictEqual(sold.map((d) => d.date), ['2026-12-20']);
+    mock.days = kept; clock = was;
+    await store.saveDays(dataDir, '2026-12-17', '2026-12-31', []);
+    store.patchStatus(dataDir, { lastSuccessAt: was, lastAttemptAt: was, lastFullDate: '2026-12-16', lastWeeklyDate: '2026-12-16' });
+  });
+  await test('upgrade from 05.3: the 90 days already copied are kept, only older months are read', async () => {
+    const st = store.getStatus(dataDir);
+    store.patchStatus(dataDir, { historyFrom: undefined, historyGoal: undefined, lastWeeklyDate: undefined });
+    mock.hits = [];
+    await sync.runSync(dataDir);
+    assert.deepStrictEqual(mock.hits.slice(0, 2).map((h) => [h.date_from, h.date_to]), [['2026-12-15', '2026-12-16'], ['2026-08-18', '2026-09-17']]);
+    assert.strictEqual(store.getStatus(dataDir).historyFrom, '2025-12-16');
+    store.patchStatus(dataDir, st);
+  });
+  await test('upgrade from 05.3: saved targets keep applying to every day', async () => {
+    const old = { target_key: '2', calls_day: 22, connected_day: null, appointments_month: null, proposals_month: null, sales_value_month: null, updated_by: null, updated_at: 5 };
+    if (PG) {
+      await require('../src/db/pg').query('INSERT INTO sales_health_targets (target_key, calls_day, updated_at) VALUES ($1, $2, $3)', ['2', 22, 5]);
+      const pg = require('../src/db/pg'); const q = pg.query; // pg-mem rejects CREATE … IF NOT EXISTS for a table that exists
+      pg.query = (sql, x) => (/^\s*CREATE/i.test(sql) ? Promise.resolve({ rows: [] }) : q(sql, x));
+      await store.ensureSchema(); await store.ensureSchema();
+      pg.query = q;
+    } else {
+      const f = path.join(dataDir, 'sales-health', 'records.json');
+      const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+      delete doc.targetHistory; doc.targets = [old];
+      fs.writeFileSync(f, JSON.stringify(doc));
+    }
+    const h = await store.targetHistory(dataDir);
+    assert.deepStrictEqual(h.byPerson.get('2').map((t) => [t.from, t.calls_day]), [['2000-01-01', 22]]);
+    await store.setTarget(dataDir, '2', {}, admin.id, '2000-01-01');
   });
 
   console.log('linking and visibility');
@@ -339,6 +427,11 @@ function startMock() {
     assert.strictEqual((await call('PUT', '/targets/1', boss, { calls_day: 50 })).status, 200);
     const { body } = await call('GET', '/people/1', asha);
     assert.deepStrictEqual(body.person.goals.map((g) => g.target), [50, 10, 10, 5, 0]);
+    // The first company default covers earlier days; a personal target starts today.
+    const calls = body.person.goals[0];
+    assert.ok(calls.changed && calls.expected > 13 * 20 && calls.expected < 14 * 50, JSON.stringify(calls));
+    const last = await call('GET', '/people/1?period=last_month', asha);
+    assert.strictEqual(last.body.person.goals[0].target, 20);
   });
   await test('managers cannot set the default, other teams or themselves; bad numbers refused', async () => {
     for (const key of ['default', '2', '3']) assert.strictEqual((await call('PUT', `/targets/${key}`, boss, { calls_day: 1 })).status, 403);
@@ -355,12 +448,70 @@ function startMock() {
     }
   });
 
+  console.log('days off');
+  await test('holidays: admins change them, managers read them, employees neither', async () => {
+    assert.strictEqual((await call('GET', '/calendar', asha)).status, 403);
+    assert.strictEqual((await call('PUT', '/holidays/2026-12-08', boss, { name: 'X' })).status, 403);
+    assert.strictEqual((await call('DELETE', '/holidays/2026-12-08', boss)).status, 403);
+    for (const d of ['2026-02-31', 'today', '2026-13-01']) assert.strictEqual((await call('PUT', `/holidays/${d}`, admin, { name: 'X' })).status, 400);
+    assert.strictEqual((await call('PUT', '/holidays/2026-12-08', admin, { name: ' ' })).status, 400);
+    const before = (await call('GET', '/people/1', asha)).body.person;
+    await call('PUT', '/holidays/2026-12-08', admin, { name: 'Festival' });
+    assert.deepStrictEqual((await call('GET', '/calendar', boss)).body.holidays, [{ date: '2026-12-08', name: 'Festival' }]);
+    const now = (await call('GET', '/people/1', asha)).body.person;
+    assert.strictEqual(Math.round((before.workdays - now.workdays) * 10) / 10, 1);
+    const d = now.days.find((x) => x.date === '2026-12-08');
+    assert.deepStrictEqual([d.workday, d.off], [false, 'Festival']);
+  });
+  await test('leave: own team only, checked, no overlap', async () => {
+    const add = (as, b) => call('POST', '/leave', as, b);
+    assert.strictEqual((await add(asha, { personId: '1', from: '2026-12-10' })).status, 403);
+    assert.strictEqual((await add(boss, { personId: '2', from: '2026-12-10' })).status, 403);
+    assert.strictEqual((await add(boss, { personId: '3', from: '2026-12-10' })).status, 403); // not for yourself
+    assert.strictEqual((await add(admin, { personId: 'default', from: '2026-12-10' })).status, 403);
+    for (const b of [{ from: 'x' }, { from: '2026-12-10', to: '2026-12-09' }, { from: '2026-12-10', to: '2028-12-10' }, { from: '2026-12-10', to: '2026-12-11', half: true }]) {
+      assert.strictEqual((await add(boss, { personId: '1', ...b })).status, 400);
+    }
+    const r = await add(boss, { personId: '1', from: '2026-12-10', to: '2026-12-11' });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual((await add(admin, { personId: '1', from: '2026-12-11', half: true })).status, 409);
+    assert.strictEqual((await call('GET', '/people/1', asha)).body.person.days.find((x) => x.date === '2026-12-11').off, 'On leave');
+    await add(admin, { personId: '2', from: '2026-12-11' });
+    const seen = (await call('GET', '/calendar', boss)).body;
+    assert.deepStrictEqual(seen.leave.map((l) => l.personId), ['1']);
+    const other = (await call('GET', '/calendar', admin)).body.leave.find((l) => l.personId === '2');
+    assert.strictEqual((await call('DELETE', `/leave/${other.id}`, boss)).status, 404);
+    for (const l of (await call('GET', '/calendar', admin)).body.leave) assert.strictEqual((await call('DELETE', `/leave/${l.id}`, admin)).status, 200);
+    await call('DELETE', '/holidays/2026-12-08', admin);
+  });
+  await test('start date: admins only, survives a sync', async () => {
+    assert.strictEqual((await call('PATCH', '/admin/people/1', boss, { startDate: '2026-12-14' })).status, 403);
+    assert.strictEqual((await call('PATCH', '/admin/people/1', admin, { startDate: '2026-02-30' })).status, 400);
+    await call('PATCH', '/admin/people/1', admin, { startDate: '2026-12-14' });
+    await sync.runSync(dataDir);
+    const p = (await call('GET', '/people/1', asha)).body.person;
+    assert.deepStrictEqual([p.days[0].off, p.workdays], ['Before start date', 2.7]);
+    await call('PATCH', '/admin/people/1', admin, { startDate: null });
+    assert.strictEqual((await store.listPeople(dataDir)).find((x) => x.lms_id === '1').start_date, null);
+  });
+
   console.log('alerts');
+  await test('no alerts on a holiday or to someone on leave', async () => {
+    await store.saveHoliday(dataDir, { date: '2026-12-16', name: 'Off' });
+    assert.deepStrictEqual(await service.runAlerts(dataDir, clock), []);
+    await store.removeHoliday(dataDir, '2026-12-16');
+    const t = ist('2026-12-18', '09:31');
+    store.patchStatus(dataDir, { lastSuccessAt: t });
+    await store.addLeave(dataDir, { lmsId: '1', from: '2026-12-18', to: '2026-12-18' });
+    assert.deepStrictEqual(await service.runAlerts(dataDir, t), []);
+    for (const l of await store.listLeave(dataDir)) await store.removeLeave(dataDir, l.id);
+    store.patchStatus(dataDir, { lastSuccessAt: clock });
+  });
   await test('15:30: behind target reaches only the person who is behind, once', async () => {
     assert.deepStrictEqual((await service.runAlerts(dataDir, clock)).sort(), [`behind:${asha.id}`, `behind:${ravi.id}`].sort());
     assert.deepStrictEqual(await service.runAlerts(dataDir, clock + 60000), []);
     const [msg] = await alertsFor(asha);
-    assert.match(msg, /5 of 50 calls logged today.*about 33/);
+    assert.match(msg, /5 calls logged today\. Your target is 50\..*about 33/);
   });
   await test('09:30: overdue follow-ups, next day again', async () => {
     const t = ist('2026-12-17', '09:31');
