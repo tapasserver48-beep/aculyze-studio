@@ -73,6 +73,7 @@ export function initCustomerView({ toast, confirm, openChat = null, onWide = () 
   /* ---------------- tabs ---------------- */
   function setTab(next) {
     state.tab = next;
+    root.dataset.tab = next; // the website numbers only belong above the website tabs
     root.querySelectorAll('[data-ce-tab]').forEach((b) => {
       const on = b.dataset.ceTab === next;
       b.setAttribute('aria-selected', String(on));

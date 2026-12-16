@@ -17,7 +17,7 @@ import {
   STATUS_LABEL, PRIORITY_LABEL, PENDING_REASON_LABEL, LOAD_STATES,
   isOpen, isLate, loadState, countLoad, workloadBarHtml, dueText,
   shortDate, dateTime, relativeTime, toDateInput, fromDateInput, initials,
-  escapeHtml as esc,
+  escapeHtml as esc, agentKey as agentKeyOf,
 } from './work-ui.js';
 
 const MANAGER_ROLES = ['admin', 'founder', 'manager'];
@@ -120,12 +120,7 @@ export function initTasksView({ toast, confirm, getUser }) {
   const person = (id) => state.people.get(id);
   const personName = (id) => person(id)?.name || 'Unknown person';
   /** Identity colour key for an AI employee (theme-aurora.css --agent-*). */
-  const agentKey = (id) => {
-    const p = person(id);
-    if (!p || p.kind !== 'ai') return '';
-    const hay = `${p.code || ''} ${p.name || ''}`.toLowerCase();
-    return /chief/.test(hay) ? 'chief' : /customer/.test(hay) ? 'customer' : /exec/.test(hay) ? 'exec' : /sales/.test(hay) ? 'sales' : 'chief';
-  };
+  const agentKey = (id) => (person(id)?.kind === 'ai' ? agentKeyOf(person(id).name) : '');
   const agentAttr = (id) => (agentKey(id) ? ` data-agent="${agentKey(id)}"` : '');
 
   function readLayout() {
@@ -222,6 +217,9 @@ export function initTasksView({ toast, confirm, getUser }) {
     const list = sortTasks(filtered());
     const count = activeFilterCount();
     $('tmClear').hidden = count === 0;
+    const hidden = ['assignee', 'status', 'priority', 'kind'].filter((k) => state.filters[k]).length; // behind the Filters button on a phone
+    $('tmFilterCount').hidden = !hidden;
+    $('tmFilterCount').textContent = hidden;
     $('tmResultCount').textContent = count
       ? `Showing ${list.length} of ${state.tasks.length}`
       : `${state.tasks.length} task${state.tasks.length === 1 ? '' : 's'}`;
@@ -246,10 +244,10 @@ export function initTasksView({ toast, confirm, getUser }) {
 
   function assigneeHtml(t) {
     const p = person(t.assigned_to_id);
-    const kind = (p?.kind || t.assigned_to_type) === 'ai' ? 'AI employee' : 'Person';
+    const kind = (p?.kind || t.assigned_to_type) === 'ai' ? '<span class="tm-who-kind">AI employee</span>' : '';
     return `<span class="tm-who">
       <span class="tm-avatar tm-avatar-${(p?.kind || t.assigned_to_type) === 'ai' ? 'ai' : 'human'}"${agentAttr(t.assigned_to_id)} aria-hidden="true">${esc(initials(p?.name))}</span>
-      <span class="tm-who-text"><span class="tm-who-name">${esc(personName(t.assigned_to_id))}</span><span class="tm-who-kind">${kind}</span></span>
+      <span class="tm-who-text"><span class="tm-who-name">${esc(personName(t.assigned_to_id))}</span>${kind}</span>
     </span>`;
   }
 
@@ -274,7 +272,6 @@ export function initTasksView({ toast, confirm, getUser }) {
       <tr data-tm-open="${esc(t.id)}" tabindex="0" class="${isLate(t) ? 'is-late' : ''} ${isOpen(t) ? '' : 'is-closed'}">
         <td data-label="Task">
           <span class="tm-title">${esc(t.title || 'Untitled')}</span>
-          <span class="tm-sub">${esc(t.task_code || t.id)}</span>
         </td>
         <td data-label="Assignee">${assigneeHtml(t)}</td>
         <td data-label="Priority">${priorityHtml(t)}</td>
@@ -977,6 +974,11 @@ export function initTasksView({ toast, confirm, getUser }) {
   $('tmStatus').addEventListener('change', (e) => setFilter('status', e.target.value));
   $('tmPriority').addEventListener('change', (e) => setFilter('priority', e.target.value));
   $('tmKind').addEventListener('change', (e) => setFilter('kind', e.target.value));
+
+  $('tmFilterBtn').addEventListener('click', () => {
+    const open = $('tmFilterMore').classList.toggle('is-open');
+    $('tmFilterBtn').setAttribute('aria-expanded', String(open));
+  });
 
   function clearFilters() {
     state.filters = { q: '', assignee: '', status: '', priority: '', kind: '', load: '' };

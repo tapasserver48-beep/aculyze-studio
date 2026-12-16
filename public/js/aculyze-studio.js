@@ -15,6 +15,7 @@ import {
 } from './voice.js';
 import { streamChat, salesChat, resolveIntegrations, classifyOrchestrator, runOrchestrator, classifyResearch, researchQuestion, listIntegrations, integrationDetail, integrationConnect, integrationTest, integrationDisconnect, executeIntegration, gmailSearch, gmailGetMessage, gmailCreateDraft, gmailSendMessage, fetchStatus, fetchConfig, fetchModels, salesQuery, salesStatus, salesConnect, lmsStatus, loadEmployees as apiLoadEmployees, loadTokenUsage, authMe, authLogin, authRegister, authLogout, authSetupStatus, authSetup, adminListUsers, adminPages, adminCreateUser, adminUpdateUser, adminDeleteUser, adminGetPermissions, adminSetPermissions, inboxThreads, inboxContacts, inboxMessages, inboxSend, inboxRead, inboxDelete, chatDepartments, chatCreateDepartment, chatJoinDepartment, chatLeaveDepartment, chatChannels, chatCreateChannel, chatChannel, chatJoinChannel, chatLeaveChannel, chatMessages, chatSend, chatRead, chatPeople, chatUnread, chatAddMember, chatRemoveMember, chatFind, employeesList, employeesGet, employeesStatus, employeesProfile, employeesInitialize, employeesUpdate, employeesUpdatePermissions, employeesDelete, agentAsk, documentsCreate, documentsConvert, documentsExtract, memoryCommand, memoryContext, memoryLearn, webResearch } from './api.js';
 import { renderMarkdown, enhanceCodeBlocks } from './markdown.js';
+import { initHomeView } from './home-view.js';
 import { initTasksView } from './tasks-view.js';
 import { initChiefView } from './chief-view.js';
 import { initExecutiveView } from './executive-view.js';
@@ -31,6 +32,8 @@ import { initCustomersView } from './customers-view.js';
 import { initMemorySettings } from './memory-view.js';
 import { createMascot } from './mascot.js';
 import { loadConversations, saveConversations, createConversation, autoTitleFrom, groupConversations, loadSettings, saveSettings, uid } from './store.js';
+import { refreshMenu } from './shell.js';
+import { agentKey } from './work-ui.js';
 
 const SYSTEM_PROMPTS = {
   sales: `You are the Sales Agent of Aculyze Studio, a business-intelligence assistant powered by Aculyze LMS. Answer sales/customer/lead/performance questions using ONLY Aculyze LMS data. Never invent revenue, customer, lead, employee, or conversion statistics. If not available in the business data, say exactly: "I don't have that information in the available Aculyze business data." Be concise, professional, helpful.`,
@@ -334,6 +337,7 @@ const els = {
   viewControls: document.getElementById('view-controls'),
   viewDeck: document.getElementById('view-deck'),
   navHealth: document.getElementById('navHealth'),
+  navZara: document.getElementById('navZara'),
   viewHealth: document.getElementById('view-health'),
   copilot: document.getElementById('copilot'),
   zaraConversations: document.getElementById('zaraConversations'),
@@ -421,7 +425,7 @@ document.querySelector('#themeToggle')?.addEventListener('click', () => {
   savePrefs();
   applyTheme(next);
 });
-els.sidebarCollapse?.addEventListener('click', toggleSidebar);
+els.sidebarCollapse?.addEventListener('click', () => (isDrawerViewport() ? closeSidebarDrawer() : toggleSidebar()));
 
 /* Mobile drawer (<=1024px): sidebar is off-canvas, slides in over content */
 const isDrawerViewport = () => window.matchMedia('(max-width: 1024px)').matches;
@@ -471,7 +475,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Zara copilot panel open/close (independent of the sidebar) ---------- */
-const K_COPILOT = 'zara:copilot-collapsed:v1';
+// v2: the panel starts closed. v1 was written on every visit, so it never held a real choice.
+const K_COPILOT = 'zara:copilot-collapsed:v2';
 // Focus modes fold Zara away for room, without touching the saved choice:
 // Inbox › Customers ('inbox-focus') and Customer Executive › Pipeline ('pipeline-focus').
 let copilotAutoFolded = false;
@@ -509,13 +514,21 @@ function openCopilot() {
 }
 function closeCopilot() { setCopilotCollapsed(true); }
 
-// Restore persisted Zara state; default to open on desktop, closed as an overlay
-// on tablet/mobile (which have no room for a permanent third column).
+// Zara's panel: closed until asked for, then as the person left it. On tablet and
+// phone it is always an overlay that starts closed.
 const compactMq = window.matchMedia('(max-width: 1024px)');
-try {
-  const stored = localStorage.getItem(K_COPILOT);
-  setCopilotCollapsed(stored === null ? compactMq.matches : stored === '1');
-} catch { setCopilotCollapsed(compactMq.matches); }
+// Pages whose conversations live in this panel: it opens with them, without changing the saved choice.
+const PANEL_VIEWS = ['zara', 'sales'];
+function panelForView(view) {
+  if (FOCUS_MODES.some((c) => document.body.classList.contains(c))) return;
+  let open = false;
+  try { open = localStorage.getItem(K_COPILOT) === '0'; } catch { /* closed */ }
+  // On a small screen the panel covers the page, so only Zara's own page opens it.
+  open = compactMq.matches ? view === 'zara' : open || PANEL_VIEWS.includes(view);
+  els.copilot?.classList.toggle('collapsed', !open);
+  document.body.classList.toggle('copilot-collapsed', !open);
+}
+panelForView('home');
 
 // The existing controls: close in the panel header, reopen on the collapsed rail.
 document.getElementById('copilotCollapse')?.addEventListener('click', closeCopilot);
@@ -564,6 +577,7 @@ els.navMeetings?.addEventListener('click', () => setView('meetings'));
 els.navControls?.addEventListener('click', () => setView('controls'));
 els.navDeck?.addEventListener('click', () => setView('deck'));
 els.navHealth?.addEventListener('click', () => setView('health'));
+els.navZara?.addEventListener('click', () => setView('zara'));
 els.navAutomations?.addEventListener('click', () => setView('automations'));
 
 /* ---------- Aculyze Store — contact / free-trial dialog ---------- */
@@ -909,14 +923,6 @@ ccEls.refresh?.addEventListener('click', () => {
   toast('Command Centre refreshed', 'info');
 });
 
-// Home quick-open cards (Zara + Sales)
-document.querySelectorAll('.home-card[data-open]').forEach((card) => {
-  card.addEventListener('click', () => {
-    const target = card.getAttribute('data-open');
-    if (target === 'zara' || target === 'sales') setView(target);
-  });
-});
-
 /* ---------- View/agent switching ---------- */
 const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true, sdr: true, data: true, meetings: true, controls: true, deck: true, health: true };
 function switchAgent(agent) {
@@ -954,7 +960,8 @@ function setView(view) {
   state.activeView = next;
 
   // Keep sidebar active highlight in sync with the current view
-  const navMap = { home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr, data: els.navData, meetings: els.navMeetings, controls: els.navControls, deck: els.navDeck, health: els.navHealth };
+  document.body.dataset.view = next; // the aurora image shows on Home only
+  const navMap = { zara: els.navZara, home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr, data: els.navData, meetings: els.navMeetings, controls: els.navControls, deck: els.navDeck, health: els.navHealth };
   Object.entries(navMap).forEach(([key, el]) => {
     if (!el) return;
     const isActive = key === next;
@@ -964,6 +971,7 @@ function setView(view) {
   });
 
   els.viewHome.classList.toggle('active', next === 'home');
+  if (next === 'home' && typeof homeView !== 'undefined' && homeView) homeView.refresh();
   els.viewZara.classList.toggle('active', next === 'zara');
   els.viewSales.classList.toggle('active', next === 'sales');
   els.viewApps.classList.toggle('active', next === 'apps');
@@ -1002,10 +1010,13 @@ function setView(view) {
   els.viewDeck?.classList.toggle('active', next === 'deck');
   if (next === 'deck' && typeof deckView !== 'undefined' && deckView) deckView.onOpen();
 
-  // On compact viewports the Zara panel is an overlay: close it on navigation.
-  // On desktop the persisted open/closed state is left untouched.
-  if (compactMq.matches) {
-    els.copilot?.classList.add('collapsed');
+  panelForView(next);
+  refreshMenu();
+  if (next !== 'sales' && els.zaraInput) { // away from Sales, the panel talks to Zara
+    els.zaraInput.placeholder = 'Message Zara…';
+    els.zaraInput.setAttribute('aria-label', 'Message Zara');
+    document.getElementById('copilotAgent').textContent = 'Zara';
+    document.getElementById('copilotSubtitle').textContent = 'Research · General AI';
   }
 
   // --- Zara view ---
@@ -1249,7 +1260,7 @@ function setView(view) {
     showConversationList();
     if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'block';
     if (els.workspaceTitle) {
-      els.workspaceTitle.textContent = 'Home • AI workspace';
+      els.workspaceTitle.textContent = 'Home';
     }
   }
 }
@@ -3143,8 +3154,6 @@ function renderInboxList() {
   if (els.inboxEmpty) els.inboxEmpty.style.display = 'none';
 
   for (const user of users) {
-    // AI employees have no login session: they are always available.
-    const online = user.status === 'online' || String(user.id || '').startsWith('emp-ai-');
     const initial = String(user.avatar || user.name || '?').trim().charAt(0).toUpperCase() || '?';
 
     const li = document.createElement('li');
@@ -3164,15 +3173,16 @@ function renderInboxList() {
 
     const nameRow = document.createElement('span');
     nameRow.className = 'inbox-name-row';
-    const dot = document.createElement('span');
-    dot.className = `inbox-status-dot ${online ? 'online' : 'offline'}`;
-    const statusLabel = String(user.id || '').startsWith('emp-ai-') ? 'AI employee, always available' : (online ? 'Online' : 'Offline');
-    dot.title = statusLabel;
-    dot.setAttribute('aria-label', statusLabel);
     const name = document.createElement('strong');
     name.className = 'inbox-name';
     name.textContent = user.name || 'Unknown';
-    nameRow.append(dot, name);
+    nameRow.append(name);
+    if (agentKey) {
+      const tag = document.createElement('span');
+      tag.className = 'inbox-chan-tag';
+      tag.textContent = 'AI';
+      nameRow.append(tag);
+    }
 
     const preview = document.createElement('small');
     preview.className = 'inbox-preview';
@@ -3189,7 +3199,7 @@ function renderInboxList() {
     side.className = 'inbox-side';
     const time = document.createElement('span');
     time.className = 'inbox-meta';
-    time.textContent = timeAgo(user.updatedAt || user.timestamp || Date.now());
+    time.textContent = user.updatedAt ? timeAgo(user.updatedAt) : '';
     side.appendChild(time);
 
     if (Number(user.unread) > 0) {
@@ -3210,6 +3220,7 @@ function renderInboxList() {
     });
     els.inboxList.appendChild(li);
   }
+  filterInboxRows(); // a new message must not undo the search
 }
 
 /* ---------- Load inbox contacts: registered local accounts only ----------
@@ -3289,7 +3300,10 @@ function showInboxUserDetail(userId) {
   if (!user) return;
 
   if (els.inboxDetailName) els.inboxDetailName.textContent = user.name;
-  if (els.inboxDetailRole) els.inboxDetailRole.textContent = user.role || 'User';
+  if (els.inboxDetailRole) { // the role of an AI employee is usually its name again
+    const role = user.role === 'Human employee' ? 'Team member' : user.role;
+    els.inboxDetailRole.textContent = role && role !== user.name ? role : '';
+  }
   if (els.inboxDetailAvatar) {
     els.inboxDetailAvatar.textContent = user.avatar || user.name.charAt(0).toUpperCase();
     const agentKey = agentKeyOf(user);
@@ -3299,8 +3313,9 @@ function showInboxUserDetail(userId) {
   if (els.inboxDetailStatusDot && els.inboxDetailStatusText) {
     const isAi = String(user.id || '').startsWith('emp-ai-');
     const isOnline = isAi || user.status === 'online';
+    els.inboxDetailStatusDot.parentElement.hidden = !isOnline; // nobody reports being online, so "Offline" would say nothing
     els.inboxDetailStatusDot.className = `status-dot ${isOnline ? 'online' : 'offline'}`;
-    els.inboxDetailStatusText.textContent = isAi ? 'AI employee · always available' : (isOnline ? 'Online' : 'Offline');
+    els.inboxDetailStatusText.textContent = isAi ? 'AI employee, always available' : (isOnline ? 'Online' : 'Offline');
   }
 
   renderInboxMessages(userId);
@@ -3607,14 +3622,7 @@ els.inboxMessages?.addEventListener('click', async (e) => {
 
 /** Identity colour key for an AI employee contact (see theme-aurora.css --agent-*). */
 function agentKeyOf(user) {
-  if (!user || !String(user.id || '').startsWith('emp-ai-')) return null;
-  const hay = `${user.employee_code || ''} ${user.name || ''}`.toLowerCase();
-  if (/chief/.test(hay)) return 'chief';
-  if (/customer/.test(hay)) return 'customer';
-  if (/exec/.test(hay)) return 'exec';
-  if (/sales/.test(hay)) return 'sales';
-  if (/zara/.test(hay)) return 'zara';
-  return 'chief';
+  return String(user?.id || '').startsWith('emp-ai-') ? agentKey(user.name) : '';
 }
 
 function wireMessageActions(msgEl, msg) {
@@ -4200,6 +4208,7 @@ function renderChannelList() {
     });
     els.inboxList.appendChild(li);
   }
+  filterInboxRows(); // a new message must not undo the search
 }
 
 function renderDepartments() {
@@ -4210,13 +4219,7 @@ function renderDepartments() {
   wrap.hidden = false;
   list.innerHTML = '';
 
-  if (!chatState.departments.length) {
-    const none = document.createElement('div');
-    none.className = 'inbox-depts-empty';
-    none.textContent = 'No departments yet.';
-    list.appendChild(none);
-    return;
-  }
+  wrap.hidden = !chatState.departments.length;
 
   for (const dep of chatState.departments) {
     const row = document.createElement('div');
@@ -4310,6 +4313,7 @@ async function showChannelDetail(id) {
   if (membersBtn) membersBtn.hidden = false;
   const statusText = els.inboxDetailStatusText;
   const statusDot = els.inboxDetailStatusDot;
+  if (statusDot) statusDot.parentElement.hidden = false;
   if (statusText) statusText.textContent = 'Connecting…';
   if (statusDot) statusDot.className = 'status-dot offline';
 
@@ -6424,7 +6428,7 @@ function adminCloseEmployeeProfile() {
 const NAV_PAGE_EL = {
   home: () => els.navHome,
   inbox: () => els.navInbox,
-  zara: null,              // reached via the copilot menu, not a nav row
+  zara: () => els.navZara,
   sales: () => els.agentSales,
   apps: () => els.navApps,
   store: () => els.navStore,
@@ -6459,13 +6463,12 @@ function applyNavGating() {
     // No map (signed out / old session shape) → keep everything visible.
     el.hidden = pages ? !pages[page] : false;
   }
+  // The voice assistant talks to the Sales Agent.
+  const voice = document.getElementById('topVoice');
+  if (voice) voice.hidden = !!pages && pages.sales === false;
+  refreshMenu();
 
-  // Home quick-open cards target zara/sales — hide the denied ones so a
-  // click can't just bounce back with an error toast.
-  document.querySelectorAll('.home-card[data-open]').forEach((card) => {
-    const target = card.getAttribute('data-open');
-    card.hidden = pages ? pages[target] === false : false;
-  });
+  if (typeof homeView !== 'undefined' && homeView) homeView.refresh();
 
   // Customers tab in the Inbox follows the Customer page permission.
   if (typeof customersView !== 'undefined' && customersView) {
@@ -6479,38 +6482,6 @@ function applyNavGating() {
     setView('home');
   }
 }
-
-/* ==========================================================================
-   HOME GREETING — time-aware (was hardcoded "Good morning" 24/7)
-   ========================================================================== */
-/** morning < 12:00 · afternoon < 17:00 · evening otherwise */
-function greetingWordForNow(d = new Date()) {
-  const h = d.getHours();
-  if (h < 12) return 'Morning';
-  if (h < 17) return 'Afternoon';
-  return 'Evening';
-}
-
-function renderHomeGreeting() {
-  const el = document.getElementById('homeGreeting');
-  if (!el) return;
-  const word = greetingWordForNow();
-  if (el.dataset.greeting === word) return; // already showing the right word
-  el.dataset.greeting = word;
-
-  // Rebuild the heading instead of assigning textContent, so the
-  // .greet-accent gradient span keeps its styling.
-  el.textContent = '';
-  el.append('Good ');
-  const accent = document.createElement('span');
-  accent.className = 'greet-accent';
-  accent.textContent = word;
-  el.append(accent);
-}
-
-renderHomeGreeting();
-// re-check every minute so the greeting rolls over if the tab stays open
-setInterval(renderHomeGreeting, 60 * 1000);
 
 /* ---------- Apps marketplace (uses existing /api/integrations) ---------- */
 const appsState = { categories: [], apps: [], selectedId: null, query: '', activeCategory: 'all' };
@@ -6686,7 +6657,6 @@ function renderApps() {
     root.appendChild(sectionHeader('Featured Integrations', 'Handpicked for your workspace'));
     const featuredGrid = document.createElement('div');
     featuredGrid.className = 'apps-grid';
-    featuredGrid.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
     featuredApps.forEach((a) => featuredGrid.appendChild(buildCard(a)));
     root.appendChild(featuredGrid);
   }
@@ -7607,14 +7577,15 @@ async function refreshAccountProvider() {
 }
 
 /* ---------- Inbox search + back + attach listeners ---------- */
-els.inboxSearch?.addEventListener('input', () => {
+function filterInboxRows() {
   const q = els.inboxSearch.value.trim().toLowerCase();
   const rows = els.inboxList?.querySelectorAll('.inbox-row') || [];
   rows.forEach((row) => {
     const name = row.querySelector('.inbox-name')?.textContent?.toLowerCase() || '';
     row.style.display = name.includes(q) ? '' : 'none';
   });
-});
+}
+els.inboxSearch?.addEventListener('input', filterInboxRows);
 els.inboxBack?.addEventListener('click', () => {
   if (chatState.mode === 'channels') {
     closeChannelDetail();
@@ -8384,6 +8355,14 @@ $('#salesDateTo')?.addEventListener('change', () => loadSalesDashboard());
    `var` so setView() can safely call these before this point has run.
    ========================================================================== */
 var tasksView = initTasksView({ toast, confirm: showAppConfirm, getUser: () => authState.user });
+var homeView = initHomeView({
+  getUser: () => authState.user,
+  openView: setView,
+  openTask: (id) => { setView('tasks'); if (tasksView) tasksView.openTaskById(id); },
+  openPeer: openPeerConversation,
+  openInbox: (mode) => { setView('inbox'); setInboxMode(mode); },
+});
+homeView.refresh();
 var chiefView = initChiefView({
   toast,
   showTasksFor: (id) => { setView('tasks'); tasksView.showAssignee(id); },

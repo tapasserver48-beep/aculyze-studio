@@ -129,6 +129,14 @@ export function fromDateInput(value) {
   return value ? new Date(`${value}T23:59:59`).getTime() : null;
 }
 
+/** Identity colour key of an AI employee, from its name (theme-aurora.css --agent-*). */
+export function agentKey(name) {
+  const n = String(name || '').toLowerCase();
+  const hit = [['chief', 'chief'], ['customer', 'customer'], ['exec', 'exec'], ['research', 'research'], ['sales dev', 'sdr'], ['sales', 'sales'],
+    ['data', 'data'], ['meeting', 'meetings'], ['deck', 'deck'], ['zara', 'zara']].find(([word]) => n.includes(word));
+  return hit ? hit[1] : 'chief';
+}
+
 export function initials(name) {
   return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 }

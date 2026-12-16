@@ -162,27 +162,6 @@ html[data-theme] .agent-item.active {
 html[data-theme] .sidebar-item.active .item-ico,
 html[data-theme] .agent-item.active .item-ico { color: var(--accent-ink); }
 
-/* ---------- home ---------- */
-html[data-theme] .home-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-}
-html[data-theme] .home-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
-.home-card::after { display: none !important; }            /* shimmer */
-.home-card::before { background: var(--agent, var(--accent)) !important; opacity: 1 !important; } /* identity strip */
-.home-card[data-open="zara"] { --agent: var(--agent-zara); }
-.home-card[data-open="sales"] { --agent: var(--agent-sales); }
-.home-card[data-open] .hc-ico { background: var(--agent, var(--accent)) !important; color: var(--on-agent) !important; box-shadow: none !important; }
-html[data-theme] .hc-tags span { background: var(--surface-2); color: var(--text-sub); }
-.home-card .hc-tags span:first-child { color: var(--agent, var(--accent-ink)) !important; background: color-mix(in srgb, var(--agent, var(--accent)) 12%, transparent) !important; }
-.home-hero h1 .greet-accent {
-  background: linear-gradient(100deg, var(--agent-exec), var(--agent-chief) 55%, var(--agent-zara));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
 /* ---------- primary controls ---------- */
 .btn-send, .ac-btn-primary, .store-btn.primary, .cc-mini-btn.primary, .auth-submit,
 .inbox-tab.active, .apps-category-pill.active, .snav-item.active,
@@ -303,18 +282,6 @@ html[data-theme] .inbox-messages { background: color-mix(in srgb, var(--surface)
 @media (prefers-reduced-transparency: reduce) {
   html[data-theme] .sidebar, html[data-theme] .copilot, html[data-theme] .topbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
-
-/* ---------- after visual review ---------- */
-/* The greeting is one voice: no single highlighted word. */
-.home-hero h1 .greet-accent {
-  background: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  -webkit-text-fill-color: currentColor;
-  color: inherit;
-}
-/* Card links take their card's identity colour. */
-.home-card[data-open] .hc-open { color: var(--agent, var(--accent-ink)); }
 
 /* ---------- Zara documents: Create menu, file chips, download cards ---------- */
 .doc-tools { position: relative; display: inline-flex; }

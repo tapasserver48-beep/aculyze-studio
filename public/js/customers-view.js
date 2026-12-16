@@ -70,7 +70,7 @@ function mediaHtml(m) {
   }
   if (m.kind === 'audio') return `<audio class="cmsg-media" controls preload="none" src="${url}"></audio>`;
   if (m.kind === 'video') return `<video class="cmsg-media" controls preload="none" src="${url}"></video>`;
-  return `<a class="cmsg-file" href="${url}" download>📄 ${esc(md.filename || 'Download file')}</a>`;
+  return `<a class="cmsg-file" href="${url}" download><span class="material-symbols-outlined" aria-hidden="true">description</span>${esc(md.filename || 'Download file')}</a>`;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -216,11 +216,11 @@ export function initCustomersView({ toast }) {
       const source = [c.contact && c.contact.company, manyBots ? c.chatbotName : ''].filter(Boolean).join(' · ');
       const chips = [];
       if (c.handoffLabel && c.status !== 'closed') chips.push(`<span class="cinbox-tag handoff" title="Handed to your team">${esc(c.handoffLabel)}</span>`);
-      if (c.waiting) chips.push('<span class="cinbox-tag waiting">Waiting</span>');
+      else if (c.waiting) chips.push('<span class="cinbox-tag waiting">Waiting</span>');
+      else if (c.aiPaused && c.status !== 'closed') chips.push('<span class="cinbox-tag human" title="AI paused: your team answers">Your team answers</span>');
       const win = windowInfo(c);
       if (win && win.expiring && c.waiting && c.status !== 'closed') chips.push(`<span class="cinbox-tag expiring" title="WhatsApp's reply window closes soon">${fmtLeft(win.left)} left</span>`);
       if (c.status !== 'open') chips.push(`<span class="cinbox-tag ${c.status}">${STATUS_LABEL[c.status]}</span>`);
-      if (c.aiPaused && c.status !== 'closed') chips.push('<span class="cinbox-tag human">Human</span>');
       return `<button type="button" class="cinbox-item${c.id === state.selectedId ? ' active' : ''}${c.unread ? ' unread' : ''}" data-id="${esc(c.id)}">
         <span class="cinbox-avatar" aria-hidden="true">${esc(initials(name))}</span>
         <span class="cinbox-item-main">
@@ -380,9 +380,9 @@ export function initCustomersView({ toast }) {
             <button type="button" role="tab" data-mode="note" aria-selected="${state.mode === 'note'}" class="${state.mode === 'note' ? 'active' : ''}">Internal note</button>
           </div>
           ${state.mode === 'reply' && !templateOnly ? `<div class="cinbox-tools">
-            <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''} title="Let the AI write a reply from your website knowledge. You check it before sending.">✨ <span>${state.drafting ? 'Drafting…' : 'Draft reply'}</span></button>
-            <button type="button" class="cinbox-draft" data-act="qr" title="Quick replies (or type / in the box)">⚡ <span>Quick replies</span></button>
-            ${win ? `<button type="button" class="cinbox-draft" data-act="attach"${state.attaching ? ' disabled' : ''} title="Send a photo, PDF, document, video or voice note (max 16 MB)">📎 <span>${state.attaching ? 'Sending…' : 'Attach'}</span></button>
+            <button type="button" class="cinbox-draft" data-act="draft"${state.drafting ? ' disabled' : ''} title="Let the AI write a reply from your website knowledge. You check it before sending."><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>${state.drafting ? 'Drafting…' : 'Draft reply'}</span></button>
+            <button type="button" class="cinbox-draft" data-act="qr" title="Quick replies (or type / in the box)"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span>Quick replies</span></button>
+            ${win ? `<button type="button" class="cinbox-draft" data-act="attach"${state.attaching ? ' disabled' : ''} title="Send a photo, PDF, document, video or voice note (max 16 MB)"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span><span>${state.attaching ? 'Sending…' : 'Attach'}</span></button>
               <input type="file" class="cinbox-file" hidden accept="image/jpeg,image/png,application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg">` : ''}
           </div>` : ''}
         </div>
@@ -391,7 +391,7 @@ export function initCustomersView({ toast }) {
         <div class="cinbox-qr" role="listbox" aria-label="Quick replies" hidden></div>
         <div class="cinbox-compose-row"${templateOnly ? ' hidden' : ''}>
           <textarea class="cinbox-input" rows="1" maxlength="2000" aria-label="${state.mode === 'note' ? 'Internal note' : 'Reply to the customer'}"
-            placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : `Reply ${win ? 'on WhatsApp' : 'to the customer'}…  Enter to send · Shift+Enter new line · / for quick replies`}">${esc(draft)}</textarea>
+            placeholder="${state.mode === 'note' ? 'Write a note only your team can see…' : `Reply ${win ? 'on WhatsApp' : 'to the customer'}…${matchMedia('(pointer: coarse)').matches ? '' : '  Enter to send, Shift+Enter for a new line, / for quick replies'}`}">${esc(draft)}</textarea>
           <button type="submit" class="cinbox-send"${state.sending ? ' disabled' : ''} aria-label="${state.mode === 'note' ? 'Add note' : 'Send'}">
             <span>${state.mode === 'note' ? 'Add note' : 'Send'}</span>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>

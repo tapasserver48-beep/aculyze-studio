@@ -16,12 +16,12 @@ import {
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
 const PERIODS = [['today', 'Today'], ['7d', 'Last 7 days'], ['month', 'This month'], ['last_month', 'Last month']];
-const STATUS = {
+export const STATUS = {
   on_track: ['On track', 'check_circle', 'is-ok'],
   watch: ['Watch', 'visibility', 'is-warn'],
   needs_help: ['Needs help', 'flag', 'is-err'],
 };
-const NO_SCORE = {
+export const NO_SCORE = {
   today: 'There is no score for a single day. Choose Last 7 days or This month.',
   away: 'No counted workdays in this period because of leave or the start date, so there is no score.',
   too_early: 'A score needs at least one full workday in these dates.',
