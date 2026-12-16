@@ -4,8 +4,8 @@ Every workday evening, managers get their team's sales numbers by email, and adm
 get everyone's. Builds on [plan-sales-health.md](plan-sales-health.md) and
 [plan-sales-health-reports.md](plan-sales-health-reports.md).
 
-**Status:** stage 1 (report, settings, preview) built and tested locally on 16 Dec 2026. Stage 2
-(sending) is not started, so no email goes out yet.
+**Status:** stage 1 (report, settings, preview) is live since 16 Dec 2026. Stage 2 (sending) is built
+and tested against a pretend Google. It starts switched off; a real test email is still needed.
 
 ## Decisions
 
@@ -64,7 +64,8 @@ in one browser. If that browser has one, it is offered as an extra address, not 
 | No double emails | Each receiver is recorded per day, before and after sending. If it is unclear whether Gmail accepted an email, it is not sent again |
 | One failure | Tried 3 times. Other receivers still get theirs |
 | Gmail broken | Inbox copy for managers and admins. One message a day to admins. Extra addresses cannot get a copy, and the log says so |
-| Storage | Settings and log in Postgres, through the existing document store. The Gmail key is encrypted like other connections |
+| Two servers | During a deploy two copies of the Studio can run. Each email is claimed in the database first, so only one copy sends it |
+| Storage | Settings in the document store, the log in its own Postgres table (`sales_health_mail`). The Gmail key is encrypted like other connections |
 
 **Privacy.** Each manager's email is made from only the people they may see. Everyone gets a
 separate email, so no one sees the other addresses. Adding an extra address asks for

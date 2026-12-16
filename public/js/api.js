@@ -1752,6 +1752,10 @@ async function shExcel(path) {
 export async function healthOverallExcel(range) { return shExcel(`/report/overall.xlsx?${shDates(range)}`); }
 export async function healthDailyEmail() { return authRequest(sh('/admin/daily-email')); }
 export async function healthSaveDailyEmail(settings) { return authRequest(sh('/admin/daily-email'), { method: 'PUT', body: settings }); }
+/** Returns { url } of Google's page. */
+export async function healthConnectMail() { return authRequest(sh('/admin/daily-email/connect'), { method: 'POST' }); }
+export async function healthDisconnectMail() { return authRequest(sh('/admin/daily-email/connect'), { method: 'DELETE' }); }
+export async function healthTestMail() { return authRequest(sh('/admin/daily-email/test'), { method: 'POST' }); }
 export async function healthEmailPreview(user, date) { return authRequest(sh(`/admin/daily-email/preview?user=${enc(user)}&date=${enc(date)}`)); }
 export async function healthEmailExcel(user, date) { return shExcel(`/admin/daily-email/preview.xlsx?user=${enc(user)}&date=${enc(date)}`); }
 export async function healthTargets() { return authRequest(sh('/targets')); }

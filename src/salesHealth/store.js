@@ -62,6 +62,11 @@ async function ensureSchema() {
     id TEXT PRIMARY KEY, lms_id TEXT NOT NULL, from_date TEXT NOT NULL, to_date TEXT NOT NULL, half BOOLEAN NOT NULL DEFAULT FALSE,
     created_by TEXT, created_at BIGINT NOT NULL DEFAULT 0)`);
   await pg.query('ALTER TABLE sales_health_people ADD COLUMN IF NOT EXISTS start_date TEXT');
+  // 05.5: the daily email. One row per receiver per day; it decides who may send, so it is a table, not a document.
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_mail (
+    date TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0, next_at BIGINT NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', inbox BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (date, key))`);
   // Targets saved before 05.4 applied to every day, so they start at the beginning.
   const { rows } = await pg.query('SELECT * FROM sales_health_targets');
   const cols = ['target_key', 'from_date', ...TARGET_KEYS, 'updated_by', 'updated_at'];
@@ -355,12 +360,84 @@ function getSettings(dataDir) {
 }
 const saveSettings = (dataDir, s) => docstore.writeJson(dataDir, DOC(dataDir, 'settings'), s);
 
-/** The daily report email: when, and which addresses besides managers and admins. */
+/** The daily report email: on or off, when, and which addresses besides managers and admins. since: the last change of on or time. */
 function getDailyEmail(dataDir) {
   const s = docstore.readJson(dataDir, DOC(dataDir, 'daily-email'), {}) || {};
-  return { time: s.time || '19:30', extra: Array.isArray(s.extra) ? s.extra : [] };
+  return { on: s.on === true, time: s.time || '19:30', extra: Array.isArray(s.extra) ? s.extra : [], since: s.since || 0 };
 }
-const saveDailyEmail = (dataDir, s) => docstore.writeJson(dataDir, DOC(dataDir, 'daily-email'), { time: s.time, extra: s.extra });
+function saveDailyEmail(dataDir, s, now = Date.now()) {
+  const old = getDailyEmail(dataDir);
+  const on = s.on === true;
+  docstore.writeJson(dataDir, DOC(dataDir, 'daily-email'), { on, time: s.time, extra: s.extra, since: on && (!old.on || old.time !== s.time) ? now : old.since });
+}
+
+/* ---------- daily email log ---------- */
+const MAIL = ['date', 'key', 'name', 'email', 'status', 'tries', 'next_at', 'error', 'inbox', 'updated_at'];
+const mailRow = (r) => ({ date: String(r.date), key: String(r.key), name: r.name || '', email: r.email || '', status: r.status, tries: Number(r.tries) || 0, next_at: Number(r.next_at) || 0, error: r.error || '', inbox: r.inbox === true, updated_at: Number(r.updated_at) || 0 });
+const readMail = (dataDir) => docstore.readJson(dataDir, DOC(dataDir, 'daily-email-log'), []);
+const writeMail = (dataDir, rows) => docstore.writeJson(dataDir, DOC(dataDir, 'daily-email-log'), rows);
+
+async function listMail(dataDir, from) {
+  const rows = pg.enabled() ? (await pg.query('SELECT * FROM sales_health_mail WHERE date >= $1', [from])).rows : readMail(dataDir).filter((r) => r.date >= from);
+  return rows.map(mailRow).sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+}
+/** False when the row exists already. */
+async function addMail(dataDir, row) {
+  const r = mailRow({ ...row, updated_at: Date.now() });
+  if (pg.enabled()) {
+    try {
+      await pg.query(`INSERT INTO sales_health_mail (${MAIL.join(', ')}) VALUES (${marks(MAIL.length)})`, MAIL.map((k) => r[k]));
+      return true;
+    } catch (err) {
+      if (pg.isUniqueViolation(err) || /unique|duplicate/i.test(err.message)) return false;
+      throw err;
+    }
+  }
+  const all = readMail(dataDir);
+  if (all.some((x) => x.date === r.date && x.key === r.key)) return false;
+  writeMail(dataDir, [...all, r]);
+  return true;
+}
+/**
+ * Takes a row for sending, so that only one server handles it. Null when it is not free.
+ * was: 'waiting', or 'sending' when the one who took it before never finished.
+ * any: also a row whose next try is later.
+ */
+async function claimMail(dataDir, date, key, { now, stuckMs, any = false }) {
+  for (const was of ['waiting', 'sending']) {
+    const col = was === 'sending' ? 'updated_at' : 'next_at';
+    const limit = was === 'sending' ? now - stuckMs : (any ? Number.MAX_SAFE_INTEGER : now);
+    if (pg.enabled()) {
+      const { rows } = await pg.query(`UPDATE sales_health_mail SET status = 'sending', tries = tries + 1, updated_at = $1
+        WHERE date = $2 AND key = $3 AND status = $4 AND ${col} <= $5 RETURNING *`, [now, date, key, was, limit]);
+      if (rows[0]) return { ...mailRow(rows[0]), was };
+    } else {
+      const all = readMail(dataDir);
+      const r = all.find((x) => x.date === date && x.key === key);
+      if (r && r.status === was && r[col] <= limit) {
+        Object.assign(r, { status: 'sending', tries: r.tries + 1, updated_at: now });
+        writeMail(dataDir, all);
+        return { ...r, was };
+      }
+    }
+  }
+  return null;
+}
+async function setMail(dataDir, date, key, patch) {
+  const p = { ...patch, updated_at: Date.now() };
+  const cols = Object.keys(p).filter((k) => MAIL.includes(k));
+  if (pg.enabled()) {
+    await pg.query(`UPDATE sales_health_mail SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')} WHERE date = $1 AND key = $2`, [date, key, ...cols.map((c) => p[c])]);
+    return;
+  }
+  const all = readMail(dataDir);
+  const r = all.find((x) => x.date === date && x.key === key);
+  if (r) { Object.assign(r, p); writeMail(dataDir, all); }
+}
+async function pruneMail(dataDir, before) {
+  if (pg.enabled()) { await pg.query('DELETE FROM sales_health_mail WHERE date < $1', [before]); return; }
+  writeMail(dataDir, readMail(dataDir).filter((r) => r.date >= before));
+}
 
 const getStatus = (dataDir) => docstore.readJson(dataDir, DOC(dataDir, 'status'), {}) || {};
 function patchStatus(dataDir, patch) {
@@ -383,5 +460,5 @@ module.exports = {
   ensureSchema, savePeople, listPeople, setIncluded, setStartDate, saveDays, listDays, lastCallDate,
   listLinks, setLink, removeLink, targetHistory, setTarget,
   listHolidays, saveHoliday, removeHoliday, listLeave, addLeave, removeLeave,
-  getSettings, saveSettings, getDailyEmail, saveDailyEmail, getStatus, patchStatus, sentOn, markSent,
+  getSettings, saveSettings, getDailyEmail, saveDailyEmail, listMail, addMail, claimMail, setMail, pruneMail, getStatus, patchStatus, sentOn, markSent,
 };

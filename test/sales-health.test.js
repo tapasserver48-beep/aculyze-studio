@@ -601,7 +601,7 @@ function startMock() {
       { time: '19:00', extra: ['<b>@y.test'] }, { time: '19:00', extra: [''] }, { time: '19:00', extra: ['MAYA@x.test'] }, { time: '19:00', extra: Array.from({ length: 21 }, (_, i) => `p${i}@y.test`) }]) assert.strictEqual((await put(b)).status, 400, JSON.stringify(b));
     const { body } = await put({ time: '20:15', extra: [' Boss@Head.test ', 'boss@head.test'], evil: 1 });
     assert.deepStrictEqual([body.time, body.extra], ['20:15', ['boss@head.test']]);
-    assert.deepStrictEqual(store.getDailyEmail(dataDir), { time: '20:15', extra: ['boss@head.test'] });
+    assert.deepStrictEqual(store.getDailyEmail(dataDir), { on: false, time: '20:15', extra: ['boss@head.test'], since: 0 });
   });
   await test('who gets it, and why someone does not', async () => {
     const { receivers } = (await call('GET', '/admin/daily-email', admin)).body;

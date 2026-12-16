@@ -14,8 +14,10 @@
  *   PUT    /admin/links/:userId       { lmsId } or { lmsId: null } to unlink
  *   PATCH  /admin/people/:id          { onBoard: true | false } or { startDate: 'YYYY-MM-DD' | null }
  *   PUT    /admin/settings            { workdays, dayStart, dayEnd, alerts }
- *   GET    /admin/daily-email         time, extra addresses, and who gets the report (nothing is sent yet)
- *   PUT    /admin/daily-email         { time, extra: [email] }
+ *   GET    /admin/daily-email         settings, who gets the report, the Gmail account and the last 14 days
+ *   PUT    /admin/daily-email         { on, time, extra: [email] }
+ *   POST   /admin/daily-email/connect     returns { url } of Google's page; DELETE disconnects and turns sending off
+ *   POST   /admin/daily-email/test        today's report, only to the admin who asks
  *   GET    /admin/daily-email/preview?user=&date=       the email that person would get
  *   GET    /admin/daily-email/preview.xlsx?user=&date=  and its Excel file
  *
@@ -30,6 +32,8 @@ const { requirePage } = require('../auth/authorize');
 const store = require('./store');
 const service = require('./service');
 const sync = require('./sync');
+const dailyMail = require('./dailyEmail');
+const gmail = require('./reportMail');
 const { publicOrigin } = require('../auth/google');
 const { PERIODS, minutes, addDays } = require('./score');
 
@@ -96,7 +100,7 @@ function cleanDailyEmail(body, leads) {
   if (wrong !== undefined) throw bad(`"${wrong.slice(0, 80)}" is not a full email address.`);
   const lead = extra.find((v) => leads.some((l) => l.email.toLowerCase() === v));
   if (lead) throw bad(`${lead} belongs to a manager or admin, who is already in the list.`);
-  return { time: body.time, extra };
+  return { on: body.on === true, time: body.time, extra };
 }
 
 function sendExcel(res, { name, file }) {
@@ -200,13 +204,35 @@ function createSalesHealthRouter({ dataDir }) {
   }));
 
   const dailyEmail = async () => {
-    const { list, ...rest } = await service.reportReceivers(dataDir);
-    return { ...rest, ...store.getDailyEmail(dataDir), receivers: list };
+    const r = await service.reportReceivers(dataDir);
+    const { on, time, extra } = store.getDailyEmail(dataDir);
+    return {
+      today: r.today, min: r.min, dayOff: r.dayOff, timeZone: r.timeZone, receivers: r.list, on, time, extra,
+      gmail: gmail.connection(dataDir), next: await dailyMail.nextDate(dataDir), log: await dailyMail.log(dataDir),
+    };
   };
   router.get('/admin/daily-email', wrap(async (_req, res) => res.json(await dailyEmail())));
   router.put('/admin/daily-email', wrap(async (req, res) => {
     const { list } = await service.reportReceivers(dataDir);
-    store.saveDailyEmail(dataDir, cleanDailyEmail(req.body || {}, list));
+    const settings = cleanDailyEmail(req.body || {}, list);
+    const was = store.getDailyEmail(dataDir).on;
+    if (settings.on && !was && !gmail.connection(dataDir).connected) throw bad('Connect a Gmail account before you turn the email on.', 409);
+    store.saveDailyEmail(dataDir, settings);
+    if (was && !settings.on) await dailyMail.cancel(dataDir);
+    res.json(await dailyEmail());
+  }));
+  router.post('/admin/daily-email/connect', wrap(async (req, res) => {
+    if (!gmail.connection(dataDir).configured) throw bad('Google is not set up on this server, so Gmail cannot be connected.', 409);
+    res.json({ url: gmail.startConnect(dataDir, req.user, publicOrigin(req)) });
+  }));
+  router.delete('/admin/daily-email/connect', wrap(async (_req, res) => {
+    store.saveDailyEmail(dataDir, { ...store.getDailyEmail(dataDir), on: false });
+    await dailyMail.cancel(dataDir);
+    await gmail.disconnect(dataDir);
+    res.json(await dailyEmail());
+  }));
+  router.post('/admin/daily-email/test', wrap(async (req, res) => {
+    await dailyMail.sendTest(dataDir, req.user);
     res.json(await dailyEmail());
   }));
   /** The receiver and the day of a preview. The report is made as that person, never as the admin who looks. */
@@ -227,4 +253,13 @@ function createSalesHealthRouter({ dataDir }) {
   return router;
 }
 
-module.exports = { createSalesHealthRouter };
+/** GET /api/integrations/reportmail/callback: Google sends the admin back here. */
+function reportMailCallback({ dataDir }) {
+  return async (req, res) => {
+    let status = 'failed';
+    try { status = await gmail.finishConnect(dataDir, req.user, req.query); } catch (err) { console.warn(`[daily-email] connecting failed: ${err.message}`); }
+    res.set('Cache-Control', 'no-store').redirect(302, `/?reportmail=${status}`);
+  };
+}
+
+module.exports = { createSalesHealthRouter, reportMailCallback };

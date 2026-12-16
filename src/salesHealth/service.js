@@ -373,11 +373,13 @@ function dayOffOn(b, date) {
   return b.settings.workdays.includes(score.weekdayOf(date)) ? '' : 'Not a workday';
 }
 
+const dayOff = async (dataDir, date) => dayOffOn(await base(dataDir, Date.now()), date);
+
 /** Managers and admins, with how many people are in their report, or why they get none. */
 async function reportReceivers(dataDir, now = Date.now()) {
   const b = await base(dataDir, now);
   return {
-    today: b.today, min: bounds(b).min, dayOff: dayOffOn(b, b.today), timeZone: sync.zone(dataDir),
+    today: b.today, min: bounds(b).min, dayOff: dayOffOn(b, b.today), timeZone: sync.zone(dataDir), anyone: b.people.some((p) => p.active && onBoard(p)),
     list: b.users.filter(isLead).map((u) => {
       const people = reportTeam(b, u).size;
       const lmsId = b.lmsOf.get(String(u.id));
@@ -534,6 +536,12 @@ async function post(agent, dataDir, userId, body) {
   }
 }
 
+/** A message from the Executive Agent in someone's Inbox. False when it did not arrive. */
+async function postToUser(dataDir, userId, body) {
+  const agent = await executiveAgent(dataDir);
+  return !!(agent && await post(agent, dataDir, userId, body));
+}
+
 const inWindow = (hm, at) => { const d = score.minutes(hm) - score.minutes(at); return d >= 0 && d < CATCH_UP_MIN; };
 const fmtNum = (n) => Number(n).toLocaleString('en-IN');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -603,6 +611,11 @@ async function tick(dataDir, now = Date.now()) {
     await runAlerts(dataDir, now);
   } catch (err) {
     console.warn(`[sales-health] tick failed: ${err.message}`);
+  }
+  try { // a problem above must not stop the evening email
+    await require('./dailyEmail').run(dataDir, now);
+  } catch (err) {
+    console.warn(`[daily-email] ${err.message}`);
   } finally {
     busy = false;
   }
@@ -614,4 +627,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, dayOff, postToUser, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

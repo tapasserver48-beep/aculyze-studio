@@ -1227,6 +1227,8 @@ app.use('/api/chat', createChatRouter({ dataDir: DATA_DIR, broadcast: (...a) => 
 // ============ APPS & INTEGRATIONS (OAuth / API-key app connections) ============
 // UI → backend → IntegrationManager → provider adapter → external API.
 // Tokens are stored encrypted server-side; none of them ever reach the browser.
+// The daily sales email has its own Gmail connection; Google returns to this address.
+app.get('/api/integrations/reportmail/callback', require('./src/salesHealth/routes').reportMailCallback({ dataDir: DATA_DIR }));
 app.use('/api/integrations', createIntegrationsRouter({ dataDir: DATA_DIR, provider }));
 
 // ============ LOCAL BROWSER AUTOMATION (Python + Playwright, 127.0.0.1:8735) ============

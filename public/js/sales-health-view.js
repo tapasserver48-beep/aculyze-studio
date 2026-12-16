@@ -13,6 +13,7 @@ import {
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
+  healthConnectMail, healthDisconnectMail, healthTestMail,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
@@ -61,6 +62,14 @@ function cash(n, cur) {
 }
 const statusChip = (s) => (STATUS[s] ? `<span class="ex-chip sh-status ${STATUS[s][2]}">${icon(STATUS[s][1])}${STATUS[s][0]}</span>` : '');
 
+const MAIL_STATUS = { sent: ['Sent', 'is-ok'], waiting: ['Waiting', 'is-muted'], sending: ['Sending', 'is-muted'], unclear: ['Not certain', 'is-warn'], failed: ['Not sent', 'is-err'], off: ['Not sent', 'is-muted'], missed: ['Missed', 'is-err'], nobody: ['Nobody', 'is-muted'] };
+/** An address typed in the old Command Centre box, which never sent anything. */
+const OLD_ADDRESS = 'cc.reportTo';
+function oldAddress() {
+  try { return String(JSON.parse(localStorage.getItem(OLD_ADDRESS)) || '').trim().toLowerCase(); } catch { return ''; }
+}
+const forgetOldAddress = () => { try { localStorage.removeItem(OLD_ADDRESS); } catch { /* private mode */ } };
+
 function saveFile(blob, download) {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download });
@@ -70,7 +79,7 @@ function saveFile(blob, download) {
 
 export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
-  if (!root) return { onOpen() {} };
+  if (!root) return { onOpen() {}, openSettings() {} };
   const summary = document.getElementById('shSummary');
   const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], error: '', busy: false };
   let loadNo = 0;
@@ -413,18 +422,51 @@ export function initSalesHealthView({ toast, confirm }) {
         </form></section>${state.mail ? mailHtml(state.mail) : ''}`;
   }
 
+  function mailAccountHtml(m) {
+    const g = m.gmail;
+    const button = (what, label, cls = 'utility-secondary') => `<button type="button" class="${cls}" data-sh-save="${what}">${label}</button>`;
+    let account;
+    if (!g.configured) account = `<p class="sh-sync is-err">${icon('error')}<span>Google is not set up on this server, so Gmail cannot be connected.</span></p>`;
+    else if (!g.connected) account = `<p class="sh-sync is-off">${icon('mail')}<span>No Gmail account is connected. Use one that is only for these reports. The Studio can send from it, but cannot read it.</span></p><div class="sh-mail-acts">${button('mailconnect', 'Connect Gmail', 'utility-primary')}</div>`;
+    else if (g.problem) account = `<p class="sh-sync is-err">${icon('error')}<span><strong>${esc(g.account)}</strong> does not work. ${esc(g.problem.message)}${m.on ? ' Until then, managers and admins get the report in their Inbox.' : ''}</span></p><div class="sh-mail-acts">${button('mailconnect', 'Connect again', 'utility-primary')}${button('mailtest', 'Send me a test')}${button('maildisconnect', 'Disconnect')}</div>`;
+    else account = `<p class="sh-sync">${icon('check_circle')}<span>Sends from <strong>${esc(g.account)}</strong></span></p><div class="sh-mail-acts">${button('mailtest', 'Send me a test')}${button('maildisconnect', 'Disconnect')}</div>`;
+    const sending = m.on
+      ? `<p class="sh-sync">${icon('check_circle')}<span><strong>Sending is on.</strong> ${m.next ? `Next email: ${longDay(m.next)}, ${esc(m.time)}.` : 'No workday in the next 60 days.'}</span></p><div class="sh-mail-acts">${button('mailoff', 'Turn off')}</div>`
+      : `<p class="sh-sync is-off">${icon('pause_circle')}<span><strong>Sending is off.</strong> Nobody gets this email. ${g.connected ? 'Send yourself a test first, then turn it on.' : 'You can turn it on after you connect Gmail.'}</span></p>${g.connected ? `<div class="sh-mail-acts">${button('mailon', 'Turn on', 'utility-primary')}</div>` : ''}`;
+    return `<h4 class="sh-h4">Gmail account</h4>${account}<h4 class="sh-h4">Sending</h4>${sending}`;
+  }
+
+  function mailLogHtml(m) {
+    if (!m.log.length) return '<h4 class="sh-h4">Last 14 days</h4><p class="ex-note">No emails yet.</p>';
+    const time = (at) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: m.timeZone });
+    const chip = (r) => `<span class="ex-chip ${MAIL_STATUS[r.status][1]}">${MAIL_STATUS[r.status][0]}</span>`;
+    const sum = (rows) => {
+      const day = rows.find((r) => r.kind === 'day');
+      if (day) return MAIL_STATUS[day.status][0];
+      const real = rows.filter((r) => r.kind !== 'test');
+      if (!real.length) return rows.length === 1 ? 'Test' : `${rows.length} tests`;
+      const sent = real.filter((r) => r.status === 'sent').length;
+      return `${sent} of ${real.length} sent`;
+    };
+    return `<h4 class="sh-h4">Last 14 days</h4>${m.log.map((d, i) => `<details class="sh-log" ${i ? '' : 'open'}><summary>${longDay(d.date)}<span class="sh-sub">${sum(d.rows)}</span></summary>
+      <ul class="sh-list sh-mail-log">${d.rows.map((r) => `<li><strong>${r.kind === 'day' ? 'Daily email' : `${esc(r.name || r.email)}${r.name ? `<small>${esc(r.email)}</small>` : ''}`}</strong><span>${r.kind === 'test' ? 'Test. ' : ''}${time(r.at)}${r.error ? `. ${esc(r.error)}` : ''}${r.inbox ? ' A copy is in their Inbox.' : ''}</span>${chip(r)}</li>`).join('')}</ul></details>`).join('')}`;
+  }
+
   function mailHtml(m) {
     const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+    const saved = oldAddress();
+    const old = saved && !m.extra.includes(saved) && !m.receivers.some((r) => r.email.toLowerCase() === saved) ? saved : '';
     const p = state.preview;
     const chosen = p || { user: (m.receivers.find((r) => !r.skip) || m.receivers[0] || {}).id, date: m.today };
     return `<section class="sh-block"><div class="cs-section-head"><h3>Daily email</h3></div>
-        <div class="sh-note">${icon('info')}<p><strong>No emails are sent yet.</strong> A Gmail account has to be connected first, and that part is not built. Check the report and choose who gets it here.</p></div>
         <p class="ex-note">A sales report about the same day, on workdays. Managers get their own team. Admins get everyone.</p>
+        ${mailAccountHtml(m)}
         <form class="sh-row-form" id="shMailTime" novalidate><label class="ex-field">Send at (${esc(m.timeZone)})<input type="time" name="time" value="${esc(m.time)}"></label>
           <button type="submit" class="utility-primary" data-sh-save="mailtime">Save time</button></form>
         <h4 class="sh-h4">Who gets it</h4>
         <ul class="sh-list sh-mail-list">${m.receivers.map((r) => `<li><strong>${esc(r.name)}<small>${esc(r.email)}</small></strong><span>${r.skip ? `Gets no email. ${esc(r.skip)}.` : `${r.everyone ? 'Everyone' : 'Their team'}, ${people(r.people)}`}</span></li>`).join('')}
           ${m.extra.map((e) => `<li><strong>${esc(e)}</strong><span>Everyone, extra address</span><button type="button" class="utility-secondary" data-sh-save="unmail" data-id="${esc(e)}" aria-label="Remove ${esc(e)}">Remove</button></li>`).join('')}</ul>
+        ${old ? `<div class="sh-note sh-mail-old">${icon('info')}<p><strong>${esc(old)}</strong> was saved in Command Centre in this browser. That box is gone; it never sent anything.</p><button type="button" class="utility-secondary" data-sh-save="mailold">Add it here</button><button type="button" class="utility-secondary" data-sh-save="mailforget">Ignore</button></div>` : ''}
         <form class="sh-row-form sh-mail-add" id="shMailAdd" novalidate><label class="ex-field">Another address<input type="email" name="email" maxlength="254" placeholder="name@company.com" autocomplete="off"></label>
           <button type="submit" class="utility-secondary" data-sh-save="mailadd">Add address</button></form>
         <h4 class="sh-h4">Preview</h4>
@@ -435,7 +477,8 @@ export function initSalesHealthView({ toast, confirm }) {
         ${p ? `<div class="sh-mail">
           ${p.dayOff ? `<div class="sh-note">${icon('event_busy')}<p><strong>No email goes out for this day.</strong> ${esc(p.dayOff)}.</p></div>` : ''}
           <p class="sh-mail-head"><span><small>Subject</small>${esc(p.subject)}</span><button type="button" class="utility-secondary sh-tool" data-sh-mailexcel>${icon('download')}Attached Excel file</button></p>
-          <iframe title="Preview of the email" sandbox="allow-same-origin" srcdoc="${esc(p.html)}"></iframe></div>` : ''}</section>`;
+          <iframe title="Preview of the email" sandbox="allow-same-origin" srcdoc="${esc(p.html)}"></iframe></div>` : ''}
+        ${mailLogHtml(m)}</section>`;
   }
 
   /* ---------------- draw ---------------- */
@@ -487,11 +530,36 @@ export function initSalesHealthView({ toast, confirm }) {
   /** Saves one part of the daily email settings; a time that is typed but not saved stays in its box. */
   async function saveMail(change, done) {
     const typed = root.querySelector('#shMailTime [name="time"]').value;
-    const { time, extra } = state.mail;
-    const ok = await act(async () => { state.mail = await healthSaveDailyEmail({ time, extra, ...change }); }, done);
+    const { on, time, extra } = state.mail;
+    const ok = await act(async () => { state.mail = await healthSaveDailyEmail({ on, time, extra, ...change }); }, done);
     const box = root.querySelector('#shMailTime [name="time"]');
     if (ok && box) box.value = typed;
     return ok;
+  }
+
+  async function addAddress(email) {
+    const yes = await confirm({ title: `Add ${email}?`, detail: `${state.mail.on ? 'This' : 'Once sending is on, this'} address gets the names and sales numbers of everyone on the leaderboard, every workday. Anyone who can read that mailbox can see them, also without a Studio account.`, okLabel: 'Add address' });
+    return !!yes && saveMail({ extra: [...state.mail.extra, email] }, 'Address added.');
+  }
+
+  async function mailAction(what, b) {
+    const m = state.mail;
+    if (what === 'mailconnect') {
+      await act(async () => { const { url } = await healthConnectMail(); window.location.assign(url); });
+    } else if (what === 'mailtest') {
+      b.textContent = 'Sending…';
+      const ok = await act(async () => { state.mail = await healthTestMail(); }, 'Test sent. It should be in your mailbox in a minute. Look in the spam folder too.');
+      if (!ok) { state.mail = await healthDailyEmail().catch(() => state.mail); render(); } // the log has the reason
+    } else if (what === 'maildisconnect') {
+      const yes = await confirm({ title: `Disconnect ${m.gmail.account}?`, detail: 'This also turns sending off. Nobody gets the daily email until you connect an account and turn it on again.', okLabel: 'Disconnect' });
+      if (yes) await act(async () => { state.mail = await healthDisconnectMail(); }, 'Gmail disconnected. Sending is off.');
+    } else if (what === 'mailon') {
+      const n = m.receivers.filter((r) => !r.skip).length + m.extra.length;
+      const yes = await confirm({ title: 'Turn on the daily email?', detail: `Every workday at ${m.time}, ${n} ${n === 1 ? 'person gets' : 'people get'} the report from ${m.gmail.account}. If today's time has passed, it starts on the next workday.`, okLabel: 'Turn on' });
+      if (yes) await saveMail({ on: true }, 'Sending is on.');
+    } else if (what === 'mailoff') await saveMail({ on: false }, 'Sending is off.');
+    else if (what === 'mailold') { const old = oldAddress(); if (await addAddress(old)) { forgetOldAddress(); render(); } }
+    else if (what === 'mailforget') { forgetOldAddress(); render(); }
   }
 
   /* ---------------- events ---------------- */
@@ -526,6 +594,9 @@ export function initSalesHealthView({ toast, confirm }) {
       const { user, date } = state.preview;
       b.disabled = true;
       try { saveFile(await healthEmailExcel(user, date), `sales-report_${date}.xlsx`); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+    } else if (/^mail(connect|test|disconnect|on|off|old|forget)$/.test(ds.shSave || '')) {
+      await mailAction(ds.shSave, b);
+      (root.querySelector(`[data-sh-save="${ds.shSave}"]`) || root.querySelector(ds.shSave === 'mailon' ? '[data-sh-save="mailoff"]' : '[data-sh-save="mailon"], [data-sh-save="mailconnect"]'))?.focus({ preventScroll: true });
     } else if (ds.shSave === 'unmail') {
       saveMail({ extra: state.mail.extra.filter((x) => x !== ds.id) }, 'Address removed.');
     } else if (ds.shSort) {
@@ -608,8 +679,7 @@ export function initSalesHealthView({ toast, confirm }) {
       const email = f.get('email').trim().toLowerCase();
       if (!/^\S+@\S+\.\S+$/.test(email)) { toast('Enter a full email address.'); return; }
       if (state.mail.extra.includes(email)) { toast('That address is already in the list.'); return; }
-      const yes = await confirm({ title: `Add ${email}?`, detail: "Once emails are switched on, this address gets the names and sales numbers of everyone on the leaderboard, every workday. Anyone who can read that mailbox can see them, also without a Studio account.", okLabel: 'Add address' });
-      if (yes && await saveMail({ extra: [...state.mail.extra, email] }, 'Address added.')) root.querySelector('#shMailAdd input')?.focus();
+      if (await addAddress(email)) root.querySelector('#shMailAdd input')?.focus();
       return;
     }
     if (e.target.id === 'shMailPreview') {
@@ -680,5 +750,11 @@ export function initSalesHealthView({ toast, confirm }) {
   });
   root.addEventListener('pointerleave', hideTip);
 
-  return { onOpen() { render(); load(); } };
+  return {
+    onOpen() { render(); load(); },
+    async openSettings() {
+      await setTab('setup');
+      root.querySelector('#shMailTime')?.closest('.sh-block').scrollIntoView({ block: 'start' });
+    },
+  };
 }

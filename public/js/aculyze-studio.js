@@ -654,9 +654,6 @@ const ccStore = {
 
 const ccEls = {
   refresh: document.getElementById('ccRefresh'),
-  reportTo: document.getElementById('ccReportTo'),
-  reportSave: document.getElementById('ccReportSave'),
-  reportHint: document.getElementById('ccReportHint'),
   taskForm: document.getElementById('ccTaskForm'),
   taskInput: document.getElementById('ccTaskInput'),
   tasks: document.getElementById('ccTasks'),
@@ -715,26 +712,6 @@ document.querySelectorAll('[data-plan-select]').forEach((btn) => {
       ? 'Agents plan chosen. There is no payment yet.'
       : 'Free plan chosen', 'info');
   });
-});
-
-/* ---- Daily sales report recipient ---- */
-function ccSaveReportEmail() {
-  const input = ccEls.reportTo;
-  const hint = ccEls.reportHint;
-  if (!input) return;
-  const value = input.value.trim();
-  if (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-    if (hint) hint.textContent = 'Enter a full email address, like reports@company.com.';
-    input.focus();
-    return;
-  }
-  ccStore.set('reportTo', value);
-  if (hint) hint.textContent = `Saved in this browser: ${value}`;
-  toast('Address saved', 'info');
-}
-ccEls.reportSave?.addEventListener('click', ccSaveReportEmail);
-ccEls.reportTo?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); ccSaveReportEmail(); }
 });
 
 /* ---- Daily tasks (a fresh list for every calendar day) ---- */
@@ -912,11 +889,6 @@ setInterval(ccTickReset, 1000);
 /* ---- Open/refresh the whole page ---- */
 function refreshCommandCentre() {
   ccApplyPlan(ccStore.get('plan', 'free'));
-  const report = ccStore.get('reportTo', '');
-  if (ccEls.reportTo && report) {
-    ccEls.reportTo.value = report;
-    if (ccEls.reportHint) ccEls.reportHint.textContent = `Saved in this browser: ${report}`;
-  }
   ccRenderTasks();
   ccRenderEmployees();
   ccRefreshUsage();
@@ -5748,6 +5720,28 @@ async function initAuth() {
   // After showAuthScreen() so a fresh Sign-in form is on screen first.
   consumeAuthRedirect();
   consumeAppRedirect();
+  consumeReportMailRedirect();
+}
+
+/** Consume ?reportmail=<status>: back from connecting the Gmail account of the daily sales email. */
+function consumeReportMailRedirect() {
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get('reportmail');
+  if (status === null) return;
+  params.delete('reportmail');
+  const qs = params.toString();
+  window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+  if (!authState.user) return;
+  const said = {
+    connected: ['Gmail connected', 'success'],
+    denied: ['Connecting Gmail was cancelled', 'info'],
+    noscope: ['Google did not get permission to send email. Connect again and tick that box.', 'error'],
+    not_admin: ['Only an admin can connect this Gmail account', 'error'],
+  }[status] || ["Couldn't finish connecting Gmail. Please try again.", 'error'];
+  toast(...said);
+  if (!['admin', 'founder'].includes(authState.user.role)) return;
+  document.getElementById('navHealth')?.click();
+  salesHealthView.openSettings();
 }
 
 /** Consume ?app=<id>&status=… left by an app-connection OAuth redirect. */
