@@ -33,7 +33,7 @@ import { initMemorySettings } from './memory-view.js';
 import { createMascot } from './mascot.js';
 import { loadConversations, saveConversations, createConversation, autoTitleFrom, groupConversations, loadSettings, saveSettings, uid } from './store.js';
 import { refreshMenu } from './shell.js';
-import { agentKey } from './work-ui.js';
+import { agentKey, labelCells } from './work-ui.js';
 
 const SYSTEM_PROMPTS = {
   sales: `You are the Sales Agent of Aculyze Studio, a business-intelligence assistant powered by Aculyze LMS. Answer sales/customer/lead/performance questions using ONLY Aculyze LMS data. Never invent revenue, customer, lead, employee, or conversion statistics. If not available in the business data, say exactly: "I don't have that information in the available Aculyze business data." Be concise, professional, helpful.`,
@@ -462,7 +462,6 @@ els.sidebarOverlay?.addEventListener('click', closeSidebarDrawer);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeSidebarDrawer();
-    closeAppDrawer();
   }
 });
 // Choosing a nav item closes the drawer
@@ -597,11 +596,11 @@ function openStoreContact(app, reason) {
   if (!storeContactOverlay) return;
   if (storeContactContext) {
     storeContactContext.textContent = reason
-      ? `${reason} — ${app}. Our team replies within one business day.`
+      ? `${reason}: ${app}. Our team replies within one business day.`
       : `Questions about ${app}? Our team replies within one business day.`;
   }
   if (storeContactMail) {
-    const subject = reason ? `${app} — ${reason}` : `Aculyze Store — ${app}`;
+    const subject = reason ? `${app}: ${reason}` : `Aculyze Store: ${app}`;
     storeContactMail.href = `mailto:admin@aculyze.in?subject=${encodeURIComponent(subject)}`;
   }
   storeContactOverlay.hidden = false;
@@ -696,14 +695,14 @@ function ccApplyPlan(plan) {
   ccEls.planAgents?.classList.toggle('selected', !isFree);
   document.querySelectorAll('.cc-plan-btn').forEach((btn) => {
     const active = (btn.getAttribute('data-plan-select') === (isFree ? 'free' : 'agents'));
-    btn.textContent = active ? 'Selected' : 'Select plan';
-    btn.classList.toggle('primary', active);
+    btn.textContent = active ? 'Selected' : `Choose ${btn.getAttribute('data-plan-select') === 'agents' ? 'Agents' : 'Free'}`;
+    btn.disabled = active;
   });
   if (ccEls.zaraPlanName) ccEls.zaraPlanName.textContent = isFree ? 'Free' : 'Agents';
   if (ccEls.zaraPlanLimit) {
     ccEls.zaraPlanLimit.textContent = isFree
-      ? '200K tokens per user · per day'
-      : 'Unlimited tokens · Maintenance + Coding agents';
+      ? '200K tokens per person a day'
+      : 'Unlimited tokens';
   }
 }
 
@@ -713,8 +712,8 @@ document.querySelectorAll('[data-plan-select]').forEach((btn) => {
     ccStore.set('plan', plan);
     ccApplyPlan(plan);
     toast(plan === 'agents'
-      ? 'Plan set to Agents — unlimited tokens (billing comes later)'
-      : 'Plan set to Free — 200K tokens per user per day', 'info');
+      ? 'Agents plan chosen. There is no payment yet.'
+      : 'Free plan chosen', 'info');
   });
 });
 
@@ -725,13 +724,13 @@ function ccSaveReportEmail() {
   if (!input) return;
   const value = input.value.trim();
   if (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-    if (hint) hint.textContent = 'Enter a valid email address — e.g. reports@aculyze.in';
+    if (hint) hint.textContent = 'Enter a full email address, like reports@company.com.';
     input.focus();
     return;
   }
   ccStore.set('reportTo', value);
-  if (hint) hint.textContent = `Saved — daily sales reports go to ${value}`;
-  toast(`Daily sales report recipient: ${value}`, 'info');
+  if (hint) hint.textContent = `Saved in this browser: ${value}`;
+  toast('Address saved', 'info');
 }
 ccEls.reportSave?.addEventListener('click', ccSaveReportEmail);
 ccEls.reportTo?.addEventListener('keydown', (e) => {
@@ -752,7 +751,7 @@ function ccRenderTasks() {
     check.className = `cc-task-check${task.done ? ' on' : ''}`;
     check.setAttribute('aria-pressed', String(!!task.done));
     check.setAttribute('aria-label', task.done ? 'Mark as not done' : 'Mark as done');
-    check.innerHTML = `<span class="material-symbols-outlined">${task.done ? 'check_circle' : 'check_circle_outline'}</span>`;
+    check.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${task.done ? 'check_circle' : 'radio_button_unchecked'}</span>`;
     check.addEventListener('click', () => {
       const tasks = ccStore.get(`tasks.${ccDayKey()}`, []);
       if (tasks[index]) tasks[index].done = !tasks[index].done;
@@ -766,9 +765,9 @@ function ccRenderTasks() {
 
     const del = document.createElement('button');
     del.type = 'button';
-    del.className = 'cc-task-del';
-    del.setAttribute('aria-label', 'Delete task');
-    del.textContent = '×';
+    del.className = 'icon-btn ghost';
+    del.setAttribute('aria-label', `Remove: ${task.text || 'this item'}`);
+    del.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
     del.addEventListener('click', () => {
       const tasks = ccStore.get(`tasks.${ccDayKey()}`, []);
       tasks.splice(index, 1);
@@ -806,7 +805,7 @@ async function ccRenderEmployees() {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.colSpan = 4;
-    td.className = 'cc-table-note';
+    td.className = 'work-empty';
     td.textContent = msg;
     tr.appendChild(td);
     body.appendChild(tr);
@@ -816,7 +815,7 @@ async function ccRenderEmployees() {
     const data = await apiLoadEmployees();
     const list = (data && data.employees) || [];
     if (!list.length) {
-      noteRow('No employees returned by Aculyze LMS yet.');
+      noteRow('The LMS has no employees yet.');
       return;
     }
     const plans = ccStore.get('empPlans', {});
@@ -832,16 +831,14 @@ async function ccRenderEmployees() {
       strong.textContent = emp.name || emp.email || 'Employee';
       tdName.appendChild(strong);
       if (emp.email) {
-        const small = document.createElement('br');
-        tdName.appendChild(small);
-        const mail = document.createElement('span');
-        mail.className = 'cc-hint';
+        const mail = document.createElement('small');
+        mail.className = 'cc-mail';
         mail.textContent = emp.email;
         tdName.appendChild(mail);
       }
 
       const tdRole = document.createElement('td');
-      tdRole.textContent = emp.role || '—';
+      tdRole.textContent = emp.role || 'Not set';
 
       const tdPlan = document.createElement('td');
       const select = document.createElement('select');
@@ -856,22 +853,23 @@ async function ccRenderEmployees() {
       }
 
       const tdLimit = document.createElement('td');
-      tdLimit.textContent = plan === 'free' ? '200K / day' : 'Unlimited';
+      tdLimit.textContent = plan === 'free' ? '200K tokens' : 'Unlimited';
 
       select.addEventListener('change', () => {
         const all = ccStore.get('empPlans', {});
         all[id] = select.value;
         ccStore.set('empPlans', all);
-        tdLimit.textContent = select.value === 'free' ? '200K / day' : 'Unlimited';
-        toast(`${emp.name || 'Employee'} → ${select.value === 'free' ? 'Free' : 'Agents'} plan`, 'info');
+        tdLimit.textContent = select.value === 'free' ? '200K tokens' : 'Unlimited';
+        toast(`${emp.name || 'Employee'} is on the ${select.value === 'free' ? 'Free' : 'Agents'} plan`, 'info');
       });
 
       tdPlan.appendChild(select);
       tr.append(tdName, tdRole, tdPlan, tdLimit);
       body.appendChild(tr);
     }
+    labelCells(document.getElementById('ccEmpTable'));
   } catch (err) {
-    noteRow(err && err.message ? err.message : 'Could not load employees.');
+    noteRow(`The employees could not be loaded from the LMS.${err && err.message ? ` ${err.message}` : ''}`);
   }
 }
 
@@ -891,25 +889,23 @@ async function ccRefreshUsage() {
   } catch {
     for (const el of [ccEls.salesTokens, ccEls.salesCalls, ccEls.salesSplit,
       ccEls.zaraTokens, ccEls.zaraCalls, ccEls.totalTokens]) {
-      if (el) el.textContent = '—';
+      if (el) el.textContent = '–';
     }
   }
 }
 
-/* ---- "Plan expires in" — counts down to the daily quota reset ---- */
+/* ---- Time left until the daily limit starts again ---- */
 function ccTickReset() {
   const el = ccEls.resetIn;
   if (!el || state.activeView !== 'command') return;
   const now = new Date();
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
-  let s = Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000));
+  const s = Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000));
   const h = Math.floor(s / 3600);
-  s -= h * 3600;
-  const m = Math.floor(s / 60);
-  s -= m * 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  el.textContent = `${h}h ${pad(m)}m ${pad(s)}s`;
+  const m = Math.floor((s - h * 3600) / 60);
+  const text = h ? `${h} h ${m} min` : `${m} min`;
+  if (el.textContent !== text) el.textContent = text;
 }
 setInterval(ccTickReset, 1000);
 
@@ -919,7 +915,7 @@ function refreshCommandCentre() {
   const report = ccStore.get('reportTo', '');
   if (ccEls.reportTo && report) {
     ccEls.reportTo.value = report;
-    if (ccEls.reportHint) ccEls.reportHint.textContent = `Saved — daily sales reports go to ${report}`;
+    if (ccEls.reportHint) ccEls.reportHint.textContent = `Saved in this browser: ${report}`;
   }
   ccRenderTasks();
   ccRenderEmployees();
@@ -928,7 +924,7 @@ function refreshCommandCentre() {
 }
 ccEls.refresh?.addEventListener('click', () => {
   refreshCommandCentre();
-  toast('Command Centre refreshed', 'info');
+  toast('Numbers updated', 'info');
 });
 
 /* ---------- View/agent switching ---------- */
@@ -2201,13 +2197,13 @@ function showAppConfirm({ title, detail, preview, okLabel = 'Confirm', cancelLab
     modal.innerHTML = `
       <section class="utility-dialog" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle">
         <header>
-          <div><small>Aculyze AI Studio</small><h2 id="appConfirmTitle">Confirm</h2></div>
+          <div><h2 id="appConfirmTitle">Confirm</h2></div>
           <button class="icon-btn ghost" id="appConfirmClose" type="button" aria-label="Close">×</button>
         </header>
         <div class="utility-content">
           <p id="appConfirmDetail" class="utility-status-line"></p>
           <div id="appConfirmPreview"></div>
-          <div class="utility-actions" style="flex-direction: row; gap: 8px; margin-top: 10px;">
+          <div class="utility-actions">
             <button class="utility-secondary" id="appConfirmCancel" type="button">Cancel</button>
             <button class="utility-primary" id="appConfirmOk" type="button">Confirm</button>
           </div>
@@ -5993,9 +5989,11 @@ const adminEls = {
 };
 
 const ADMIN_PAGE_LABELS = {
-  home: 'Home', inbox: 'Inbox', zara: 'Zara Gen AI', sales: 'Sales Agent',
+  home: 'Home', inbox: 'Inbox', zara: 'Zara', sales: 'Sales Agent',
   apps: 'Apps', store: 'Store', command: 'Command Centre', settings: 'Settings', admin: 'Admin',
-  health: 'Sales Health',
+  health: 'Sales Health', tasks: 'Tasks', chief: 'Chief of Staff', executive: 'Executive Agent', automations: 'Automations',
+  customer: 'Customer Executive', research: 'Research Analyst', sdr: 'Sales Outreach', data: 'Data Analyst', meetings: 'Meeting Prep',
+  controls: 'Agent Controls', deck: 'Deck Designer',
 };
 
 function adminShowError(el, msg) {
@@ -6010,14 +6008,6 @@ function adminFmtDate(ts) {
   try {
     return new Date(n).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
   } catch { return '—'; }
-}
-
-/** Role badge — text + colour, never colour alone (contrast + a11y). */
-function adminRoleBadge(role) {
-  const span = document.createElement('span');
-  span.className = `admin-role-badge role-${role || 'employee'}`;
-  span.textContent = role || 'employee';
-  return span;
 }
 
 /** Load catalogue + user list, then render. Called every time Admin opens. */
@@ -6037,7 +6027,7 @@ async function adminLoad() {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 6;
-      td.className = 'admin-note';
+      td.className = 'work-empty';
       td.textContent = err && err.status === 403
         ? 'You do not have permission to manage users.'
         : (err && err.message) || 'Could not load users.';
@@ -6079,7 +6069,7 @@ function adminRenderUsers() {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.colSpan = 6;
-    td.className = 'admin-note';
+    td.className = 'work-empty';
     td.textContent = 'No users yet.';
     tr.appendChild(td);
     body.appendChild(tr);
@@ -6092,7 +6082,7 @@ function adminRenderUsers() {
 
     const tdName = document.createElement('td');
     const strong = document.createElement('strong');
-    strong.textContent = u.name || '—';
+    strong.textContent = u.name || 'No name';
     tdName.appendChild(strong);
     if (u.id === meId) {
       const you = document.createElement('small');
@@ -6103,7 +6093,7 @@ function adminRenderUsers() {
 
     const tdEmail = document.createElement('td');
     tdEmail.className = 'admin-email';
-    tdEmail.textContent = u.email || '—';
+    tdEmail.textContent = u.email || '';
 
     const tdRole = document.createElement('td');
     // Role change: a select limited to assignable roles (server re-validates).
@@ -6153,15 +6143,15 @@ function adminRenderUsers() {
 
     const permBtn = document.createElement('button');
     permBtn.type = 'button';
-    permBtn.className = 'admin-mini';
-    permBtn.textContent = 'Access';
+    permBtn.className = 'utility-secondary';
+    permBtn.textContent = 'Pages';
     permBtn.setAttribute('aria-label', `Edit page access for ${u.name || u.email}`);
     permBtn.addEventListener('click', () => adminOpenMatrix(u));
     tdActions.appendChild(permBtn);
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'admin-mini danger';
+    delBtn.className = 'tm-danger-link';
     delBtn.textContent = 'Delete';
     delBtn.setAttribute('aria-label', `Delete ${u.name || u.email}`);
     if (u.id === meId) {
@@ -6174,6 +6164,7 @@ function adminRenderUsers() {
     tr.append(tdName, tdEmail, tdRole, tdLead, tdCreated, tdActions);
     body.appendChild(tr);
   }
+  labelCells(document.getElementById('adminUserTable'));
 }
 
 async function adminChangeLead(user, managerId, sel) {
@@ -6197,7 +6188,7 @@ async function adminChangeRole(user, role, sel) {
     const res = await adminUpdateUser(user.id, { role });
     user.role = (res.user && res.user.role) || role;
     user.pages = (res.user && res.user.pages) || user.pages;
-    toast(`Role updated — ${user.name || user.email} is now ${role}`, 'info');
+    toast(`${user.name || user.email} is now ${role}`, 'info');
     // If an admin demoted themselves, re-gate the nav immediately.
     if (authState.user && user.id === authState.user.id) applyAuthUser(res.user);
   } catch (err) {
@@ -6231,13 +6222,13 @@ function adminOpenMatrix(user) {
   // Draft starts from the raw overrides; absence = role default.
   adminState.draft = { ...(user.permissions || {}) };
   if (adminEls.matrixWho) {
-    adminEls.matrixWho.textContent = `— ${user.name || user.email}`;
+    adminEls.matrixWho.textContent = user.name || user.email;
   }
   adminShowError(adminEls.matrixError, '');
   adminRenderMatrix(user);
   adminEls.matrixCard.hidden = false;
   const smooth = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-  adminEls.matrixCard.scrollIntoView({ block: 'nearest', behavior: smooth });
+  adminEls.matrixCard.scrollIntoView({ block: 'start', behavior: smooth });
 }
 
 function adminRenderMatrix(user) {
@@ -6263,31 +6254,31 @@ function adminRenderMatrix(user) {
     const effective = state_ === 'default' ? defaults.includes(page) : state_ === 'allow';
 
     const seg = document.createElement('div');
-    seg.className = 'seg-group admin-matrix-seg';
-    seg.setAttribute('role', 'radiogroup');
+    seg.className = 'work-seg admin-matrix-seg';
+    seg.setAttribute('role', 'group');
     seg.setAttribute('aria-label', `${ADMIN_PAGE_LABELS[page] || page} access`);
 
-    for (const [value, text] of [['default', 'Default'], ['allow', 'Allow'], ['deny', 'Deny']]) {
+    for (const [value, text] of [['default', 'Default'], ['allow', 'Allow'], ['deny', 'Block']]) {
       const b = document.createElement('button');
       b.type = 'button';
       b.value = value;
       b.textContent = text;
-      b.classList.toggle('active', state_ === value);
-      b.setAttribute('aria-checked', String(state_ === value));
-      b.setAttribute('role', 'radio');
+      b.dataset.access = `${page}:${value}`;
+      b.setAttribute('aria-pressed', String(state_ === value));
       if (locked) b.disabled = true;
       b.addEventListener('click', () => {
         if (locked) return;
         if (value === 'default') delete adminState.draft[page];
         else adminState.draft[page] = value === 'allow';
         adminRenderMatrix(user);
+        adminEls.matrix.querySelector(`[data-access="${page}:${value}"]`)?.focus(); // it was drawn again
       });
       seg.appendChild(b);
     }
 
     const eff = document.createElement('span');
-    eff.className = 'admin-matrix-eff ' + (effective ? 'on' : 'off');
-    eff.textContent = effective ? 'On' : 'Off';
+    eff.className = `ex-chip is-${effective ? 'ok' : 'muted'}`;
+    eff.textContent = effective ? 'Can open' : 'Hidden';
     eff.title = locked
       ? 'Admin page is limited to admin and founder roles.'
       : `Currently ${effective ? 'allowed' : 'blocked'} for this user`;
@@ -6329,48 +6320,25 @@ function adminRenderAiEmployees() {
   if (!body) return;
   body.innerHTML = '';
   const employees = adminState.employees || [];
-
-  if (!employees.length) {
-    const tr = document.createElement('tr');
-    const td = document.createElement('td');
-    td.colSpan = 6;
-    td.className = 'admin-note';
-    td.textContent = 'No AI employees initialized yet. Click "Initialize AI Employees" to create them.';
-    tr.appendChild(td);
-    body.appendChild(tr);
-    return;
-  }
-
-  for (const e of employees) {
-    const tr = document.createElement('tr');
-    const tdCode = document.createElement('td'); tdCode.textContent = e.employee_code || '—';
-    const tdName = document.createElement('td'); tdName.textContent = e.name || '—';
-    const tdDesignation = document.createElement('td'); tdDesignation.textContent = e.designation || '—';
-    const tdStatus = document.createElement('td');
-    const spanStatus = document.createElement('span');
-    spanStatus.className = 'admin-status-badge ' + (e.status === 'active' ? 'active' : 'inactive');
-    spanStatus.textContent = (e.status || 'unknown').toUpperCase();
-    tdStatus.appendChild(spanStatus);
-    const tdCreated = document.createElement('td'); tdCreated.textContent = adminFmtDate(e.created_at);
-    const tdActions = document.createElement('td');
-    const btn = document.createElement('button');
-    btn.className = 'admin-icon-btn';
-    btn.type = 'button';
-    btn.title = 'View profile';
-    btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/></svg>';
-    tdActions.appendChild(btn);
-    tr.append(tdCode, tdName, tdDesignation, tdStatus, tdCreated, tdActions);
-    body.appendChild(tr);
-  }
+  const have = new Set(employees.map((e) => e.employee_code));
+  document.getElementById('adminInitRow').hidden = CORE_AI_CODES.every((code) => have.has(code));
+  body.innerHTML = employees.length ? employees.map((e) => {
+    const title = e.designation && e.designation !== e.name ? `<small>${esc(e.designation)}</small>` : '';
+    const on = e.status === 'active';
+    return `<tr><td><strong>${esc(e.name || 'No name')}</strong>${title}</td><td>${esc(e.employee_code || '')}</td>
+      <td><span class="ex-chip is-${on ? 'ok' : 'muted'}">${on ? 'Active' : esc(e.status || 'Unknown')}</span></td><td>${esc(adminFmtDate(e.created_at))}</td></tr>`;
+  }).join('') : '<tr><td colspan="4" class="work-empty">No AI employees yet.</td></tr>';
+  labelCells(document.getElementById('adminEmployeeTable'));
 }
+
+const CORE_AI_CODES = ['AI-CHIEF-001', 'AI-CUSTOMER-001', 'AI-EXEC-001'];
 
 async function adminInitAiEmployees() {
   if (!adminEls.empInitBtn) return;
   adminEls.empInitBtn.disabled = true;
   adminShowError(adminEls.empError, '');
   try {
-    const codes = ['AI-CHIEF-001', 'AI-CUSTOMER-001', 'AI-EXEC-001'];
-    const res = await employeesInitialize(codes);
+    const res = await employeesInitialize(CORE_AI_CODES);
     if (res.results) {
       for (const r of res.results) {
         if (r.created) toast(`Created ${r.employee?.name || r.code}`, 'success');
@@ -6380,7 +6348,7 @@ async function adminInitAiEmployees() {
     }
     await adminLoad();
   } catch (err) {
-    adminShowError(adminEls.empError, (err && err.message) || 'Could not initialize employees.');
+    adminShowError(adminEls.empError, (err && err.message) || 'The AI employees could not be added.');
   } finally {
     if (adminEls.empInitBtn) adminEls.empInitBtn.disabled = false;
   }
@@ -6407,6 +6375,7 @@ adminEls.form?.addEventListener('submit', async (e) => {
     toast(`Created ${res.user && res.user.name ? res.user.name : email}`, 'info');
     adminEls.form.reset();
     adminFillRoleSelect();
+    adminShowForm(false);
     await adminLoad();
   } catch (err) {
     adminShowError(adminEls.error, (err && err.message) || 'Could not create user.');
@@ -6415,6 +6384,16 @@ adminEls.form?.addEventListener('submit', async (e) => {
   }
 });
 
+function adminShowForm(show) {
+  if (!adminEls.form) return;
+  adminEls.form.hidden = !show;
+  document.getElementById('adminNewBtn')?.setAttribute('aria-expanded', String(show));
+  adminShowError(adminEls.error, '');
+  if (show) adminEls.name?.focus();
+}
+document.getElementById('adminNewBtn')?.addEventListener('click', () => adminShowForm(adminEls.form.hidden));
+document.getElementById('adminCreateCancel')?.addEventListener('click', () => adminShowForm(false));
+
 adminEls.refresh?.addEventListener('click', () => adminLoad());
 adminEls.save?.addEventListener('click', adminSavePerms);
 adminEls.cancel?.addEventListener('click', adminCloseMatrix);
@@ -6422,38 +6401,8 @@ adminEls.cancel?.addEventListener('click', adminCloseMatrix);
 /** Called from setView('admin'). */
 function adminOpen() {
   adminCloseMatrix();
+  adminShowForm(false);
   adminLoad();
-}
-
-/* ---- AI Employee Profile Modal ---- */
-
-function adminOpenEmployeeProfile(employee) {
-  // Reuse matrix card for employee profile view
-  if (!adminEls.matrixCard) return;
-  adminEls.matrixWho.textContent = `— ${employee.name || employee.employee_code}`;
-  adminEls.matrixCard.hidden = false;
-  // For now, just show basic info in matrix area
-  adminEls.matrix.innerHTML = '';
-  const info = document.createElement('div');
-  info.style.padding = '12px';
-  info.innerHTML = `
-    <div style="display: grid; gap: 8px; font-size: 13px;">
-      <div><strong>Code:</strong> ${employee.employee_code}</div>
-      <div><strong>Name:</strong> ${employee.name}</div>
-      <div><strong>Designation:</strong> ${employee.designation}</div>
-      <div><strong>Type:</strong> ${employee.employee_type}</div>
-      <div><strong>Status:</strong> <span class="admin-status-badge ${employee.status === 'active' ? 'active' : 'inactive'}">${employee.status}</span></div>
-      ${employee.description ? `<div><strong>Role:</strong> ${employee.description}</div>` : ''}
-    </div>
-  `;
-  adminEls.matrix.appendChild(info);
-  adminEls.save.hidden = true;
-  adminEls.cancel.textContent = 'Close';
-}
-
-function adminCloseEmployeeProfile() {
-  if (adminEls.matrixCard) adminEls.matrixCard.hidden = true;
-  adminEls.save.hidden = false;
 }
 
 /* ==========================================================================
@@ -6526,7 +6475,7 @@ const APP_STATUS_LABEL = {
   connected: 'Connected',
   not_connected: 'Not connected',
   reauth: 'Needs reconnect',
-  not_configured: 'Not configured',
+  not_configured: 'Needs setup',
   coming_soon: 'Coming soon',
 };
 
@@ -6577,138 +6526,60 @@ const APP_FLAT_ICONS = {
 function renderApps() {
   const root = document.getElementById('appsContent');
   if (!root) return;
+  const on = appsState.apps.filter((a) => a.status === 'connected').length;
+  const sum = document.getElementById('appsSummary');
+  if (sum) sum.textContent = on ? `${on} app${on === 1 ? '' : 's'} connected.` : 'Connect the tools your team already uses.';
+
+  // The search box and the choices are built once, so typing never loses the cursor.
+  if (!root.querySelector('.apps-tools')) {
+    root.innerHTML = `
+      <div class="apps-tools">
+        <div class="tm-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input type="search" id="appsSearch" placeholder="Search apps" aria-label="Search apps"></div>
+        <select id="appsCategory" aria-label="Kind of app"></select>
+      </div>
+      <div id="appsList"></div>`;
+    root.querySelector('#appsSearch').addEventListener('input', (e) => { appsState.query = e.target.value; renderApps(); });
+    root.querySelector('#appsCategory').addEventListener('change', (e) => { appsState.activeCategory = e.target.value; renderApps(); });
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-app]');
+      if (b) openAppDrawer(b.dataset.app);
+    });
+  }
+  const pick = root.querySelector('#appsCategory');
+  pick.innerHTML = `<option value="all">All kinds</option>${appsState.categories.filter((c) => appsState.apps.some((a) => a.category === c.id)).map((c) => `<option value="${escHtml(c.id)}">${escHtml(c.label)}</option>`).join('')}`;
+  pick.value = appsState.activeCategory || 'all';
+
   const q = appsState.query.trim().toLowerCase();
-  const apps = appsState.apps.filter((a) => {
-    if (!q) return true;
-    return `${a.name} ${a.desc || ''} ${a.category || ''}`.toLowerCase().includes(q);
-  });
-
-  root.innerHTML = '';
-
-  // Search bar
-  const search = document.createElement('div');
-  search.className = 'apps-search';
-  search.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>`;
-  const searchInput = document.createElement('input');
-  searchInput.type = 'search';
-  searchInput.placeholder = 'Search integrations';
-  searchInput.value = appsState.query;
-  searchInput.addEventListener('input', () => {
-    appsState.query = searchInput.value;
-    renderApps();
-    const again = document.querySelector('#appsContent .apps-search input');
-    if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-  });
-  search.appendChild(searchInput);
-  root.appendChild(search);
-
+  const apps = appsState.apps.filter((a) => (pick.value === 'all' || a.category === pick.value)
+    && (!q || `${a.name} ${a.desc || ''} ${a.category || ''}`.toLowerCase().includes(q)));
+  const list = root.querySelector('#appsList');
   if (!apps.length) {
-    const empty = document.createElement('div');
-    empty.className = 'apps-empty';
-    empty.textContent = appsState.query ? 'No integrations match your search.' : 'No integrations configured yet.';
-    root.appendChild(empty);
+    list.innerHTML = `<p class="work-empty">${appsState.apps.length ? 'No app matches.' : 'The apps could not be loaded. Open this page again to retry.'}</p>`;
     return;
   }
 
-  const labelFor = (id) => (appsState.categories.find((c) => c.id === id) || {}).label || id;
-
-  // Category pills
-  const pillBar = document.createElement('div');
-  pillBar.className = 'apps-category-pills';
-  const allPill = document.createElement('button');
-  allPill.type = 'button';
-  allPill.className = `apps-category-pill ${appsState.activeCategory === 'all' ? 'active' : ''}`;
-  allPill.textContent = 'All Apps';
-  allPill.addEventListener('click', () => { appsState.activeCategory = 'all'; renderApps(); });
-  pillBar.appendChild(allPill);
-
-  const categoryOrder = ['work', 'productivity', 'creative', 'crm', 'erp', 'aculyze'];
-  categoryOrder.forEach((catId) => {
-    const cat = appsState.categories.find((c) => c.id === catId);
-    if (!cat) return;
-    const pill = document.createElement('button');
-    pill.type = 'button';
-    pill.className = `apps-category-pill ${appsState.activeCategory === catId ? 'active' : ''}`;
-    pill.textContent = cat.label;
-    pill.addEventListener('click', () => { appsState.activeCategory = catId; renderApps(); });
-    pillBar.appendChild(pill);
-  });
-  root.appendChild(pillBar);
-
-  // Filter apps by active category
-  let filteredApps = apps;
-  if (appsState.activeCategory && appsState.activeCategory !== 'all') {
-    filteredApps = apps.filter((a) => a.category === appsState.activeCategory);
-  }
-
-  // Split into featured and non-featured
-  const featuredApps = filteredApps.filter((a) => a.featured);
-  const otherApps = filteredApps.filter((a) => !a.featured);
-
-  // Section header helper
-  const sectionHeader = (title, sub) => {
-    const h = document.createElement('div');
-    h.className = 'apps-section-header';
-    h.innerHTML = `<div><div class="apps-section-title">${title}</div><div class="apps-section-sub">${sub}</div></div>`;
-    return h;
-  };
-
-  // Build app card
-  const buildCard = (a) => {
-    const card = document.createElement('a');
-    card.className = 'app-card ac-app-card-link';
-    card.href = '#';
-    card.addEventListener('click', (e) => { e.preventDefault(); openAppDrawer(a.id); });
-
-    const statusText = APP_STATUS_LABEL[a.status] || a.status || 'Available';
-    const statusClass = a.status === 'connected' ? 'connected'
-      : a.status === 'coming_soon' ? 'coming-soon'
-      : 'not-configured';
-    const isComingSoon = a.status === 'coming_soon';
-    const btnText = a.status === 'connected' ? 'Configure' : isComingSoon ? 'Coming soon' : 'Get';
-    const btnDisabled = isComingSoon;
-
+  const icon = (a) => {
     const flat = APP_FLAT_ICONS[a.id];
-    const iconHtml = flat
-      ? `<span class="ac-app-ico" aria-hidden="true" style="background:${flat.color}1A"><span class="material-symbols-outlined" style="color:${flat.color}">${flat.icon}</span></span>`
-      : `<span class="ac-app-ico" aria-hidden="true">${(a.icon || '•').slice(0, 2)}</span>`;
-
-    card.innerHTML = `
-      ${iconHtml}
-      <div class="ac-app-name">${a.name}</div>
-      <p class="ac-app-desc">${a.desc || ''}</p>
-      <div class="ac-app-status-row">
-        <span class="ac-app-status ${statusClass}"><span class="ac-app-status-dot"></span>${statusText}</span>
-        <span class="ac-btn-details" aria-label="Details for ${a.name}">→</span>
-      </div>
-      <div class="ac-app-actions">
-        <button class="ac-btn-primary" type="button" ${btnDisabled ? 'disabled' : ''}>${btnText}</button>
-      </div>
-    `;
-    return card;
+    return flat
+      ? `<span class="app-ico" aria-hidden="true" style="--app:${flat.color}"><span class="material-symbols-outlined">${flat.icon}</span></span>`
+      : `<span class="app-ico" aria-hidden="true">${escHtml((a.icon || a.name || '').slice(0, 2))}</span>`;
   };
-
-  // Featured section
-  if (featuredApps.length) {
-    root.appendChild(sectionHeader('Featured Integrations', 'Handpicked for your workspace'));
-    const featuredGrid = document.createElement('div');
-    featuredGrid.className = 'apps-grid';
-    featuredApps.forEach((a) => featuredGrid.appendChild(buildCard(a)));
-    root.appendChild(featuredGrid);
-  }
-
-  // All apps section (remaining)
-  if (otherApps.length) {
-    const sectionTitle = appsState.activeCategory && appsState.activeCategory !== 'all'
-      ? labelFor(appsState.activeCategory)
-      : 'All Integrations';
-    const sectionSub = 'Connect and manage your integrations';
-    root.appendChild(sectionHeader(sectionTitle, sectionSub));
-    const otherGrid = document.createElement('div');
-    otherGrid.className = 'apps-grid';
-    otherApps.forEach((a) => otherGrid.appendChild(buildCard(a)));
-    root.appendChild(otherGrid);
-  }
+  const desc = (a) => escHtml(String(a.desc || '').replace(/\s*[—–-]\s*coming soon\b/i, '').replace(/\s—\s/g, ', '));
+  const card = (a) => {
+    const soon = a.status === 'coming_soon';
+    const tone = a.status === 'connected' ? 'ok' : a.status === 'reauth' ? 'warn' : 'muted';
+    const label = a.status === 'connected' ? 'Manage' : a.status === 'reauth' ? 'Reconnect' : a.status === 'not_configured' ? 'Details' : 'Connect';
+    return `<li class="app-card">${icon(a)}
+      <div class="app-text"><strong>${escHtml(a.name)}</strong><p>${desc(a)}</p></div>
+      ${soon ? '' : `<div class="app-end"><span class="ex-chip is-${tone}">${escHtml(APP_STATUS_LABEL[a.status] || a.status || 'Available')}</span>
+        <button type="button" class="utility-secondary" data-app="${escHtml(a.id)}" aria-label="${label}: ${escHtml(a.name)}">${label}</button></div>`}
+    </li>`;
+  };
+  const group = (title, items) => (items.length ? `<section class="cc-section"><h3>${title}</h3><ul class="apps-grid">${items.map(card).join('')}</ul></section>` : '');
+  const is = (...st) => apps.filter((a) => st.includes(a.status));
+  list.innerHTML = group('Connected', is('connected', 'reauth'))
+    + group('Available', apps.filter((a) => !['connected', 'reauth', 'coming_soon'].includes(a.status)).sort((a, b) => !!b.featured - !!a.featured))
+    + group('Coming soon', is('coming_soon'));
 }
 
 async function openAppDrawer(appId) {
@@ -6717,9 +6588,10 @@ async function openAppDrawer(appId) {
   const title = document.getElementById('appDrawerTitle');
   if (!drawer || !body) return;
   appsState.selectedId = appId;
-  if (title) title.textContent = 'Integration';
+  if (title) title.textContent = (appsState.apps.find((a) => a.id === appId) || {}).name || 'App';
   body.innerHTML = '<p class="utility-status-line">Loading…</p>';
   drawer.hidden = false;
+  document.getElementById('appDrawerClose')?.focus();
 
   let detail = null;
   try {
@@ -6741,36 +6613,15 @@ async function openAppDrawer(appId) {
   // Header: name + status
   const header = document.createElement('div');
   header.className = 'utility-detail-header';
-  const nameEl = document.createElement('h3');
-  nameEl.className = 'utility-detail-name';
-  nameEl.textContent = detail.name || app.name || appId;
-  header.appendChild(nameEl);
-  
-  // Provider indicator for OAuth apps
-  if (detail.provider) {
-    const providerEl = document.createElement('span');
-    providerEl.className = 'utility-provider';
-    providerEl.style.fontSize = '11px';
-    providerEl.style.color = 'var(--text-muted)';
-    providerEl.textContent = detail.provider === 'google' ? 'Google OAuth 2.0' : detail.provider;
-    header.appendChild(providerEl);
-  }
-  
   const status = document.createElement('span');
-  const statusClass = detail.status === 'connected' ? 'connected' 
-    : detail.status === 'not_configured' ? 'not-configured'
-    : detail.status === 'connecting' ? 'connecting'
-    : detail.status === 'disconnected' ? 'not-connected'
-    : detail.status === 'error' ? 'error'
-    : 'action';
-  status.className = `app-status ${statusClass}`;
+  status.className = `ex-chip is-${detail.status === 'connected' ? 'ok' : detail.status === 'error' ? 'err' : detail.status === 'reauth' ? 'warn' : 'muted'}`;
   const statusText = {
     connected: 'Connected',
-    not_configured: 'Not configured',
+    not_configured: 'Needs setup',
     connecting: 'Connecting',
     disconnected: 'Not connected',
     error: 'Error',
-    reauth: 'Needs re-auth',
+    reauth: 'Needs reconnect',
     coming_soon: 'Coming soon',
   }[detail.status] || (detail.status || 'Available');
   status.textContent = statusText;
@@ -6784,30 +6635,14 @@ async function openAppDrawer(appId) {
   if (isOAuthApp) {
     // Show provider-specific info
     if (detail.provider === 'google') {
-      const oauthSection = document.createElement('div');
-      oauthSection.className = 'settings-row utility-static';
-      oauthSection.innerHTML = `
-        <div>
-          <strong>Authentication</strong>
-          <small>OAuth 2.0 flow via Google</small>
-        </div>
-        <div class="setting-control">
-          <span class="app-status ${detail.status === 'connected' ? 'connected' : 'not-connected'}">${statusText}</span>
-        </div>
-      `;
-      body.appendChild(oauthSection);
-      
       // Show connected account if connected
       if (detail.status === 'connected' && detail.account) {
         const accountRow = document.createElement('div');
         accountRow.className = 'settings-row utility-static';
         accountRow.innerHTML = `
           <div>
-            <strong>Google Account</strong>
-            <small>Authorized for Gmail access</small>
-          </div>
-          <div class="setting-control">
-            <span class="app-status connected">${detail.account}</span>
+            <strong>Google account</strong>
+            <small>${escHtml(detail.account)}</small>
           </div>
         `;
         body.appendChild(accountRow);
@@ -6816,9 +6651,9 @@ async function openAppDrawer(appId) {
   } else {
     // API key apps - show generic config fields
     const configFields = [
-      { label: 'API Name', value: detail.name || app.name || appId },
-      { label: 'Base URL', value: detail.baseUrl || 'https://lm.aculyze.in/api/v1' },
-      { label: 'API Key', value: detail.hasKey ? '••••••••••••' : 'Not set', masked: true },
+      { label: 'System', value: detail.name || app.name || appId },
+      { label: 'Address', value: detail.baseUrl || 'Not set yet' },
+      { label: 'API key', value: detail.hasKey ? '••••••••••••' : 'Not set', masked: true },
     ];
     configFields.forEach((field) => {
       const row = document.createElement('div');
@@ -6827,7 +6662,7 @@ async function openAppDrawer(appId) {
       const strong = document.createElement('strong');
       strong.textContent = field.label;
       const small = document.createElement('small');
-      small.textContent = field.masked ? (detail.hasKey ? 'Saved (server-side)' : 'Not configured') : field.value;
+      small.textContent = field.masked ? (detail.hasKey ? 'Saved on the server' : 'Not set yet') : field.value;
       left.appendChild(strong);
       left.appendChild(small);
       const right = document.createElement('div');
@@ -6835,7 +6670,7 @@ async function openAppDrawer(appId) {
       row.appendChild(left);
       if (field.masked) {
         const badge = document.createElement('span');
-        badge.className = 'app-status ' + (detail.hasKey ? 'connected' : 'unavailable');
+        badge.className = `ex-chip is-${detail.hasKey ? 'ok' : 'muted'}`;
         badge.textContent = detail.hasKey ? 'Set' : 'Not set';
         right.appendChild(badge);
         row.appendChild(right);
@@ -6847,15 +6682,14 @@ async function openAppDrawer(appId) {
   // Permissions (fix [object Object] — render label + granted state)
   if (detail.permissions && detail.permissions.length) {
     const permsLabel = document.createElement('p');
-    permsLabel.className = 'utility-status-line';
-    permsLabel.textContent = 'Permissions';
+    permsLabel.className = 'app-drawer-label';
+    permsLabel.textContent = 'What it may do';
     body.appendChild(permsLabel);
     const ul = document.createElement('ul');
     ul.className = 'utility-perm-list';
     detail.permissions.forEach((p) => {
       const li = document.createElement('li');
-      li.textContent = p.label || p.id;
-      li.classList.toggle('granted', !!p.granted);
+      li.textContent = (p.label || p.id) + (isOAuthApp && detail.status === 'connected' && !p.granted ? ' (not allowed yet)' : '');
       ul.appendChild(li);
     });
     body.appendChild(ul);
@@ -6867,7 +6701,7 @@ async function openAppDrawer(appId) {
     testRow.className = 'settings-row utility-static';
     const testLeft = document.createElement('div');
     const testStrong = document.createElement('strong');
-    testStrong.textContent = 'Last verify';
+    testStrong.textContent = 'Last check';
     const testSmall = document.createElement('small');
     testSmall.textContent = `${detail.lastTest.label || ''} ${detail.lastTest.ms !== undefined ? `(${detail.lastTest.ms} ms)` : ''}`.trim();
     testLeft.appendChild(testStrong);
@@ -6875,8 +6709,8 @@ async function openAppDrawer(appId) {
     const testRight = document.createElement('div');
     testRight.className = 'setting-control';
     const testBadge = document.createElement('span');
-    testBadge.className = `app-status ${detail.lastTest.ok ? 'connected' : 'action'}`;
-    testBadge.textContent = detail.lastTest.ok ? 'Verified' : (detail.lastTest.label || 'Failed');
+    testBadge.className = `ex-chip is-${detail.lastTest.ok ? 'ok' : 'err'}`;
+    testBadge.textContent = detail.lastTest.ok ? 'Working' : (detail.lastTest.label || 'Failed');
     testRight.appendChild(testBadge);
     testRow.appendChild(testLeft);
     testRow.appendChild(testRight);
@@ -6895,10 +6729,8 @@ async function openAppDrawer(appId) {
         const searchEmails = document.createElement('button');
         searchEmails.type = 'button';
         searchEmails.className = 'utility-primary';
-        searchEmails.textContent = 'Search Emails';
+        searchEmails.textContent = 'Search emails';
         searchEmails.addEventListener('click', () => {
-          openAppDrawer(appId);
-          // Trigger Gmail search UI
           triggerGmailSearchUI();
         });
         actions.appendChild(searchEmails);
@@ -6909,7 +6741,7 @@ async function openAppDrawer(appId) {
         const draftEmail = document.createElement('button');
         draftEmail.type = 'button';
         draftEmail.className = 'utility-secondary';
-        draftEmail.textContent = 'Draft Email';
+        draftEmail.textContent = 'Write an email';
         draftEmail.addEventListener('click', () => {
           openDraftEditor();
         });
@@ -6922,6 +6754,8 @@ async function openAppDrawer(appId) {
     disconnect.className = 'utility-secondary';
     disconnect.textContent = 'Disconnect';
     disconnect.addEventListener('click', async () => {
+      const ok = await showAppConfirm({ title: `Disconnect ${detail.name || app.name || 'this app'}?`, detail: 'Zara and your AI employees stop using it until you connect it again.', okLabel: 'Disconnect' });
+      if (!ok) return;
       disconnect.disabled = true;
       try {
         await integrationDisconnect(appId);
@@ -6940,42 +6774,31 @@ async function openAppDrawer(appId) {
       const verify = document.createElement('button');
       verify.type = 'button';
       verify.className = 'utility-primary';
-      verify.textContent = 'Verify Connection';
+      verify.textContent = 'Check connection';
       verify.addEventListener('click', async () => {
         verify.disabled = true;
-        verify.textContent = 'Verifying…';
+        verify.textContent = 'Checking…';
         try {
           const r = await integrationTest(appId);
           const ok = r && r.test && r.test.ok;
-          toast(ok ? 'Connection verified' : 'Verification failed', ok ? 'info' : 'error');
+          toast(ok ? 'The connection works' : 'The connection does not work', ok ? 'info' : 'error');
           refreshApps();
           openAppDrawer(appId);
         } catch (err) {
-          toast(err.message || 'Verification failed', 'error');
+          toast(err.message || 'The connection could not be checked', 'error');
         }
         verify.disabled = false;
-        verify.textContent = 'Verify Connection';
+        verify.textContent = 'Check connection';
       });
       actions.appendChild(verify);
     }
   } else if (detail.status === 'not_configured') {
     // Admin Setup Required message for OAuth apps
     if (isOAuthApp && detail.provider) {
-      const setupNote = document.createElement('div');
+      const setupNote = document.createElement('p');
       setupNote.className = 'utility-status-line';
-      setupNote.style.fontSize = '12px';
-      setupNote.style.color = 'var(--text-muted)';
-      setupNote.style.marginBottom = '8px';
-      setupNote.textContent = 'Admin setup required: Configure Google OAuth credentials in .env';
-      body.insertBefore(setupNote, actions);
-      // Still show Connect button, but it will fail with a helpful error
-      const connectDisabled = document.createElement('button');
-      connectDisabled.type = 'button';
-      connectDisabled.className = 'utility-primary';
-      connectDisabled.textContent = 'Connect (setup required)';
-      connectDisabled.disabled = true;
-      connectDisabled.title = 'OAuth credentials not configured in .env';
-      actions.appendChild(connectDisabled);
+      setupNote.textContent = `An administrator has to set up ${detail.provider.charAt(0).toUpperCase()}${detail.provider.slice(1)} sign-in on the server first.`;
+      body.appendChild(setupNote);
     } else {
       // Non-OAuth apps that are not configured
       const connect = document.createElement('button');
@@ -7001,21 +6824,25 @@ async function openAppDrawer(appId) {
     connect.addEventListener('click', () => startIntegrationConnect(appId, connect));
     actions.appendChild(connect);
   } else if (detail.status === 'error') {
-    const errorNote = document.createElement('div');
-    errorNote.className = 'utility-status-line';
-    errorNote.style.fontSize = '12px';
-    errorNote.style.color = 'var(--error, #ef4444)';
-    errorNote.textContent = 'Connection error. Please reconnect.';
-    body.insertBefore(errorNote, actions);
+    const errorNote = document.createElement('p');
+    errorNote.className = 'tm-form-error';
+    errorNote.textContent = 'The connection stopped working. Connect it again.';
+    body.appendChild(errorNote);
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'utility-primary';
+    again.textContent = 'Connect';
+    again.addEventListener('click', () => startIntegrationConnect(appId, again));
+    actions.appendChild(again);
   }
   body.appendChild(actions);
 
   const note = document.createElement('p');
   note.className = 'utility-status-line';
   if (isOAuthApp) {
-    note.textContent = 'OAuth 2.0 tokens are stored server-side and encrypted.';
+    note.textContent = 'Sign-in details are stored encrypted on the server.';
   } else {
-    note.textContent = 'API keys are stored server-side and never shown here.';
+    note.textContent = 'The API key stays on the server and is never shown here.';
   }
   body.appendChild(note);
 }
@@ -7049,6 +6876,13 @@ function closeAppDrawer() {
   appsState.selectedId = null;
 }
 document.getElementById('appDrawerClose')?.addEventListener('click', closeAppDrawer);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const draft = document.getElementById('draftModal');
+  if (draft && !draft.hidden) { draft.hidden = true; return; }
+  if (document.querySelector('.utility-overlay:not([hidden])')) return;
+  if (document.getElementById('appDrawer')?.hidden === false) closeAppDrawer();
+});
 
 /* ---------- Gmail UI helpers ---------- */
 
@@ -7061,23 +6895,11 @@ async function triggerGmailSearchUI() {
   // Build Gmail search UI
   body.innerHTML = '';
 
-  const searchTitle = document.createElement('h3');
-  searchTitle.className = 'utility-detail-name';
-  searchTitle.textContent = 'Gmail Search';
-  body.appendChild(searchTitle);
-
   const searchForm = document.createElement('div');
-  searchForm.className = 'utility-form';
+  searchForm.className = 'settings-form';
   searchForm.innerHTML = `
-    <div class="settings-row">
-      <div><strong>Search query</strong><small>Enter search terms (e.g., "from:barathi@ in:inbox")</small></div>
-      <input type="search" id="gmailSearchInput" placeholder="Search emails..." style="width: 200px">
-    </div>
-    <div class="settings-row">
-      <div><strong>Maximum results</strong></div>
-      <input type="number" id="gmailMaxResults" value="10" min="1" max="50" style="width: 60px">
-    </div>
-  `;
+    <label class="ex-field">Search your email<input type="search" id="gmailSearchInput" placeholder="from:asha invoice"></label>
+    <label class="ex-field">How many to show<input type="number" id="gmailMaxResults" value="8" min="1" max="8"></label>`;
   body.appendChild(searchForm);
 
   const searchBtn = document.createElement('button');
@@ -7094,8 +6916,7 @@ async function triggerGmailSearchUI() {
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'utility-secondary';
-  closeBtn.textContent = 'Close';
-  closeBtn.style.marginTop = '10px';
+  closeBtn.textContent = 'Back';
   closeBtn.addEventListener('click', () => {
     refreshApps();
     openAppDrawer('gmail');
@@ -7105,8 +6926,8 @@ async function triggerGmailSearchUI() {
   // Search button handler
   searchBtn.addEventListener('click', async () => {
     const q = document.getElementById('gmailSearchInput')?.value?.trim();
-    const max = Number(document.getElementById('gmailMaxResults')?.value || 10);
-    if (!q) return toast('Please enter a search query', 'info');
+    const max = Number(document.getElementById('gmailMaxResults')?.value || 8);
+    if (!q) return toast('Type what to search for', 'info');
 
     searchBtn.disabled = true;
     searchBtn.textContent = 'Searching…';
@@ -7122,30 +6943,17 @@ async function triggerGmailSearchUI() {
       if (result.ok && result.sources && result.sources.length) {
         const items = result.sources[0].items || [];
         if (items.length) {
-          resultsDiv.innerHTML = `
-            <p class="utility-status-line">Found ${items.length} email(s)</p>
-            <ul class="utility-perm-list">
-              ${items.map(item => `
-                <li style="margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 6px;">
-                  <strong>${item.title || '(no subject)'}</strong>
-                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-                    ${item.meta || ''}
-                  </div>
-                  <button class="ac-btn-details" style="margin-top: 6px;" onclick="openEmailDetail('${item.title || ''}', '${encodeURIComponent(JSON.stringify(item).replace(/"/g, '\\"'))}')">
-                    Read
-                  </button>
-                </li>
-              `).join('')}
-            </ul>
-          `;
+          // Subjects and senders come from other people's email: always escaped.
+          resultsDiv.innerHTML = `<p class="utility-status-line">${items.length} email${items.length === 1 ? '' : 's'} found. Ask Zara to open or summarise one.</p>
+            <ul class="settings-list">${items.map((item) => `<li class="settings-row"><div><strong>${escHtml(item.title || '(no subject)')}</strong><small>${escHtml(item.meta || '')}</small></div></li>`).join('')}</ul>`;
         } else {
-          resultsDiv.innerHTML = '<p class="utility-status-line">No emails found matching your search.</p>';
+          resultsDiv.innerHTML = '<p class="utility-status-line">No email matches.</p>';
         }
       } else {
-        resultsDiv.innerHTML = `<p class="utility-status-line">Search failed: ${result.detail || result.error || 'unknown error'}</p>`;
+        resultsDiv.innerHTML = `<p class="utility-status-line">The search did not work. ${escHtml(result.detail || result.error || '')}</p>`;
       }
     } catch (err) {
-      resultsDiv.innerHTML = `<p class="utility-status-line">Error: ${err.message || 'Search failed'}</p>`;
+      resultsDiv.innerHTML = `<p class="utility-status-line">The search did not work. ${escHtml(err.message || '')}</p>`;
     }
 
     searchBtn.disabled = false;
@@ -7164,27 +6972,18 @@ function openDraftEditor() {
     modal.innerHTML = `
       <section class="utility-dialog" role="dialog" aria-modal="true" aria-labelledby="draftTitle">
         <header>
-          <div><small>Aculyze AI Studio</small><h2 id="draftTitle">Draft Email</h2></div>
+          <div><h2 id="draftTitle">Write an email</h2></div>
           <button class="icon-btn ghost" id="draftClose" type="button" aria-label="Close">×</button>
         </header>
-        <div class="utility-content" id="draftContent">
-          <div class="settings-row">
-            <div><strong>To</strong></div>
-            <input type="email" id="draftTo" placeholder="recipient@example.com" style="width: 200px;">
+        <div class="utility-content settings-form">
+          <label class="ex-field">To<input type="email" id="draftTo" placeholder="asha@company.com"></label>
+          <label class="ex-field">Subject<input type="text" id="draftSubject"></label>
+          <label class="ex-field">Message<textarea id="draftBody" rows="6"></textarea></label>
+          <p class="utility-status-line" id="draftStatus" role="status"></p>
+          <div class="utility-actions">
+            <button class="utility-secondary" id="draftCancel" type="button">Cancel</button>
+            <button class="utility-primary" id="draftSend" type="button">Send</button>
           </div>
-          <div class="settings-row">
-            <div><strong>Subject</strong></div>
-            <input type="text" id="draftSubject" placeholder="Subject" style="width: 200px;">
-          </div>
-          <div class="settings-row">
-            <div><strong>Message</strong></div>
-            <textarea id="draftBody" rows="5" placeholder="Your message..." style="width: 100%;"></textarea>
-          </div>
-          <div class="utility-actions" style="flex-direction: row; gap: 8px; margin-top: 10px;">
-            <button class="utility-secondary" id="draftCancel">Cancel</button>
-            <button class="utility-primary" id="draftSend">Send</button>
-          </div>
-          <div id="draftStatus" style="margin-top: 8px; font-size: 12px;"></div>
         </div>
       </section>
     `;
@@ -7200,7 +6999,7 @@ function openDraftEditor() {
 
   // Reset form
   modal.querySelector('#draftTo').value = '';
-  modal.querySelector('#draftSubject').value = 'Message from Zara';
+  modal.querySelector('#draftSubject').value = '';
   modal.querySelector('#draftBody').value = '';
   modal.querySelector('#draftStatus').textContent = '';
   modal.hidden = false;
@@ -7215,16 +7014,19 @@ function openDraftEditor() {
   const statusDiv = modal.querySelector('#draftStatus');
 
   // Enable button when form is valid
+  let busy = false; // typing while it sends must not bring the button back
   const updateState = () => {
     const valid = toInput.value.trim() && bodyInput.value.trim();
-    sendBtn.disabled = !valid;
+    sendBtn.disabled = busy || !valid;
   };
 
-  toInput.addEventListener('input', updateState);
-  subjectInput.addEventListener('input', updateState);
-  bodyInput.addEventListener('input', updateState);
+  // Set, not added: the window is reused, and a second handler would send the email twice.
+  toInput.oninput = updateState;
+  bodyInput.oninput = updateState;
+  statusDiv.style.color = '';
+  toInput.focus();
 
-  sendBtn.addEventListener('click', async () => {
+  sendBtn.onclick = async () => {
     const to = toInput.value.trim();
     const subject = subjectInput.value.trim();
     const body = bodyInput.value.trim();
@@ -7234,6 +7036,7 @@ function openDraftEditor() {
       return;
     }
 
+    busy = true;
     sendBtn.disabled = true;
     sendBtn.textContent = 'Sending…';
     statusDiv.textContent = '';
@@ -7246,24 +7049,23 @@ function openDraftEditor() {
       });
 
       if (result.ok) {
-        statusDiv.textContent = '✓ Email sent successfully!';
-        statusDiv.style.color = 'var(--accent)';
-        setTimeout(() => {
-          modal.hidden = true;
-          refreshApps();
-        }, 1500);
+        statusDiv.textContent = 'Email sent.';
+        statusDiv.style.color = 'var(--st-done)';
+        setTimeout(() => { modal.hidden = true; }, 1500);
+        return; // a sent email cannot be sent again by mistake
       } else {
         statusDiv.textContent = result.error || 'Failed to send email.';
-        statusDiv.style.color = 'var(--error, #ef4444)';
+        statusDiv.style.color = 'var(--danger)';
       }
     } catch (err) {
       statusDiv.textContent = err.message || 'Failed to send email.';
-      statusDiv.style.color = 'var(--error, #ef4444)';
+      statusDiv.style.color = 'var(--danger)';
     }
 
-    sendBtn.disabled = false;
     sendBtn.textContent = 'Send';
-  });
+    busy = false;
+    sendBtn.disabled = false;
+  };
 }
 
 /** Validate email format */
@@ -7358,12 +7160,11 @@ els.inboxInput?.addEventListener('input', () => {
 });
 
 /* ==========================================================================
-   SETTINGS OVERLAY (ported from app.js) ================================== */
+   SETTINGS ================================== */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 
-const settingsClose = $('#settingsClose');
 const settingsBack = $('#settingsBack');
 
 function openSettings(page) {
@@ -7374,30 +7175,19 @@ function openSettings(page) {
   const target = page || 'account';
   showSettingsPage(target);
 }
-function closeSettings() {
-  setView('home');
-}
 function showSettingsPage(page) {
   if (page === 'memory' && typeof memorySettingsView !== 'undefined' && memorySettingsView) memorySettingsView.load();
   $$('.spanel').forEach((s) => s.classList.toggle('active', s.dataset.page === page));
   $$('.snav-item').forEach((b) => {
     const p = b.dataset.page;
-    const active = p === page
-      || (page === 'provider-detail' && p === 'models')
-      || (page === 'sales-detail' && p === 'apps')
-      || (page === 'app-detail' && p === 'apps');
-    b.classList.toggle('active', active);
+    const active = p === page || (page === 'sales-detail' && p === 'apps');
+    b.setAttribute('aria-selected', String(active));
+    b.tabIndex = active ? 0 : -1;
+    if (active) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
-  document.getElementById('settingsPage')?.dataset.page?.toString();
-  document.getElementById('settingsPage')?.setAttribute('data-page', page);
-  document.getElementById('settingsPage')?.setAttribute('data-view', page === 'account' ? 'list' : 'detail');
-  const content = document.querySelector('.settings-content');
-  if (content) content.scrollTop = 0;
 }
 
 function syncSettingsForm() {
-  const providerName = state.prefs.providerName || 'lmstudio';
-  $('#setProvider').value = providerName === 'lmstudio' ? 'LM Studio' : providerName;
   const sel = $('#setModel');
   sel.innerHTML = '';
   if (state.prefs.availableModels && state.prefs.availableModels.length > 0) {
@@ -7414,17 +7204,17 @@ function syncSettingsForm() {
     o.value = state.prefs.model || '';
     sel.appendChild(o);
   }
-  $('#setTemp').value = state.prefs.temperature || 0.7;
+  $('#setTemp').value = state.prefs.temperature ?? 0.7;
+  $('#setTempValue').textContent = $('#setTemp').value;
   $('#setMaxTokens').value = state.prefs.maxTokens || 2048;
   const setSwitch = (id, on) => {
     const wrap = document.getElementById(id);
     if (!wrap) return;
     const input = wrap.tagName === 'LABEL' ? wrap.querySelector('input') : wrap;
     if (input) input.checked = !!on;
-    wrap.setAttribute('aria-checked', on ? 'true' : 'false');
   };
   $$('#themeGroup button').forEach((b) => {
-    b.classList.toggle('active', b.value === state.prefs.theme);
+    b.setAttribute('aria-pressed', String(b.value === state.prefs.theme));
   });
   setSwitch('setCompact', state.prefs.compact);
   setSwitch('setAnimations', state.prefs.animations !== false);
@@ -7441,38 +7231,36 @@ async function refreshSalesPluginStatus({ fillFields = true } = {}) {
       $('#setSalesProvider').value = s.providerName || '';
       $('#setSalesUrl').value = s.baseUrl || '';
       $('#setSalesKey').value = '';
-      $('#setSalesKey').placeholder = s.hasKey ? '•••••••• (saved — leave blank to keep)' : 'Paste your API key';
-      $('#setSalesUse').checked = !!s.inUse;
+      $('#setSalesKey').dataset.saved = s.hasKey ? '1' : '';
+      $('#setSalesKey').placeholder = s.hasKey ? 'Saved. Paste a new key to change it.' : 'Paste the API key';
+      $('#setSalesUse input').checked = !!s.inUse;
     }
     if (!s.connected) {
       line.textContent = 'Not connected';
-      setSalesCard('down', '○ Not connected', '');
+      setSalesCard('down', 'Off');
     } else if (s.lastTest && s.lastTest.ok) {
-      line.textContent = `Connected to ${s.providerName} ✓ (tested ${s.lastTest.status}, ${s.lastTest.ms} ms)${s.inUse ? ' · in use' : ' · paused'}`;
-      setSalesCard('ok', '● Connected', s.inUse ? 'In use' : 'Paused');
+      line.textContent = `Connected to ${s.providerName}. The last check worked.`;
+      setSalesCard('ok', s.inUse ? 'In use' : 'Paused');
     } else if (s.lastTest && !s.lastTest.ok) {
-      line.textContent = `Saved for ${s.providerName} — last test failed${s.lastTest.error ? `: ${s.lastTest.error}` : s.lastTest.status ? ` (HTTP ${s.lastTest.status})` : ''}${s.inUse ? ' · in use' : ''}`;
-      setSalesCard('down', '⚠ Last test failed', '');
+      line.textContent = `Saved for ${s.providerName}, but the last check failed${s.lastTest.error ? `: ${s.lastTest.error}` : s.lastTest.status ? ` (error ${s.lastTest.status})` : ''}.`;
+      setSalesCard('err', 'Check failed');
     } else {
-      line.textContent = `Connected to ${s.providerName}${s.inUse ? ' · in use' : ' · paused'}`;
-      setSalesCard('ok', '● Connected', s.inUse ? 'In use' : 'Paused');
+      line.textContent = `Connected to ${s.providerName}.`;
+      setSalesCard('ok', s.inUse ? 'In use' : 'Paused');
     }
     return s;
   } catch {
-    line.textContent = 'Server unreachable';
-    setSalesCard('err', '⚠ Server unreachable', '');
+    line.textContent = 'The server did not answer.';
+    setSalesCard('err', 'Unknown');
     return null;
   }
 }
 
-function setSalesCard(kind, text, sync) {
+function setSalesCard(kind, text) {
   const card = $('#salesCardStatus');
   if (!card) return;
   card.textContent = text;
-  card.classList.remove('ok', 'down', 'err');
-  card.classList.add(kind);
-  const syncEl = $('#salesCardSync');
-  if (syncEl) syncEl.textContent = sync;
+  card.className = `ex-chip is-${{ ok: 'ok', err: 'err' }[kind] || 'muted'}`;
 }
 
 $('#salesConnectBtn')?.addEventListener('click', async () => {
@@ -7480,23 +7268,24 @@ $('#salesConnectBtn')?.addEventListener('click', async () => {
   const providerName = $('#setSalesProvider').value.trim();
   const baseUrl = $('#setSalesUrl').value.trim();
   const apiKey = $('#setSalesKey').value.trim();
-  if (!providerName || !baseUrl || !apiKey) {
-    toast('Provider name, API base URL and API key are all required');
+  const saved = $('#setSalesKey').dataset.saved === '1'; // an empty box keeps the saved key
+  if (!providerName || !baseUrl || !(apiKey || saved)) {
+    toast('Fill in the system name, the API address and the API key.', 'error');
     return;
   }
   btn.disabled = true;
   btn.textContent = 'Connecting…';
   $('#salesStatusLine').textContent = 'Testing connection…';
   try {
-    const r = await salesConnect({ providerName, baseUrl, apiKey, inUse: $('#setSalesUse').checked });
-    if (r.test && r.test.ok) toast(`✅ ${providerName} connected (${r.test.ms} ms)`);
-    else if (r.test && !r.test.ok) toast(`⚠ Saved, but connection test failed: ${r.test.error || `HTTP ${r.test.status}`}`);
-    else toast('💾 Plugin saved');
+    const r = await salesConnect({ providerName, baseUrl, ...(apiKey ? { apiKey } : {}), inUse: $('#setSalesUse input').checked });
+    if (r.test && r.test.ok) toast(`${providerName} is connected`, 'success');
+    else if (r.test && !r.test.ok) toast(`Saved, but the check failed: ${r.test.error || `error ${r.test.status}`}`, 'error');
+    else toast('Saved');
   } catch (err) {
-    toast(err.hint ? `${err.message} — ${err.hint}` : err.message);
+    toast(err.hint ? `${err.message} ${err.hint}` : err.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Save changes';
+    btn.textContent = 'Save and test';
     await refreshSalesPluginStatus();
   }
 });
@@ -7504,8 +7293,11 @@ $('#salesConnectBtn')?.addEventListener('click', async () => {
 $('#setSalesUse')?.addEventListener('change', async (e) => {
   try {
     await salesConnect({ inUse: e.target.checked });
-    toast(e.target.checked ? '🔌 Sales AI plugin is now in use' : 'Sales AI plugin paused');
-  } catch (err) { toast(err.message || 'Could not update plugin'); }
+    toast(e.target.checked ? 'Sales Agent now uses this data' : 'Sales Agent stopped using this data');
+  } catch (err) {
+    e.target.checked = !e.target.checked;
+    toast(err.message || 'Could not change it', 'error');
+  }
   await refreshSalesPluginStatus({ fillFields: false });
 });
 
@@ -7514,34 +7306,25 @@ $('#salesKeyEye')?.addEventListener('click', () => {
   const show = key.type === 'password';
   key.type = show ? 'text' : 'password';
   $('#salesKeyEye').setAttribute('aria-label', show ? 'Hide API key' : 'Show API key');
+  $('#salesKeyEye').textContent = show ? 'Hide' : 'Show';
 });
 
-settingsClose?.addEventListener('click', closeSettings);
-settingsBack?.addEventListener('click', () => {
-  const settingsPage = document.getElementById('settingsPage');
-  const page = settingsPage?.getAttribute('data-page');
-  const parent = { 'provider-detail': 'models', 'sales-detail': 'apps', 'app-detail': 'apps' }[page];
-  if (parent) showSettingsPage(parent);
-  else settingsPage?.setAttribute('data-view', 'list');
-});
+settingsBack?.addEventListener('click', () => showSettingsPage('apps'));
 
 $$('.snav-item')?.forEach((b) =>
   b.addEventListener('click', () => showSettingsPage(b.dataset.page))
 );
 
 /* ---------- Settings form listeners ---------- */
-$('#setProvider')?.addEventListener('change', (e) => {
-  state.prefs.providerName = e.target.value;
-  savePrefs();
-});
 $('#setModel')?.addEventListener('change', (e) => {
   state.prefs.model = e.target.value;
   savePrefs();
 });
 $('#setTemp')?.addEventListener('change', (e) => {
-  state.prefs.temperature = Number(e.target.value) || 0.7;
+  state.prefs.temperature = Number(e.target.value); // 0 is a real choice
   savePrefs();
 });
+$('#setTemp')?.addEventListener('input', (e) => { $('#setTempValue').textContent = e.target.value; });
 $('#setMaxTokens')?.addEventListener('change', (e) => {
   state.prefs.maxTokens = Number(e.target.value) || 2048;
   savePrefs();
@@ -7551,7 +7334,7 @@ $$('#themeGroup button')?.forEach((b) =>
     state.prefs.theme = b.value;
     savePrefs();
     applyTheme(b.value);
-    $$('#themeGroup button').forEach((x) => x.classList.toggle('active', x === b));
+    $$('#themeGroup button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   })
 );
 const bindSwitch = (id, key, after) => {
@@ -7562,7 +7345,6 @@ const bindSwitch = (id, key, after) => {
   input.addEventListener('change', (e) => {
     state.prefs[key] = e.target.checked;
     savePrefs();
-    wrap.setAttribute('aria-checked', e.target.checked ? 'true' : 'false');
     if (after) after(e.target.checked);
   });
 };
@@ -7574,10 +7356,12 @@ bindSwitch('setWebResearch', 'webResearch');
 /* ---------- Settings navigation buttons ---------- */
 $('#manageSalesBtn')?.addEventListener('click', () => showSettingsPage('sales-detail'));
 $('#appsBtn')?.addEventListener('click', () => {
-  closeSettings();
   setView('apps');
 });
-$('#clearLocalData')?.addEventListener('click', () => {
+$('#settingsLmsBtn')?.addEventListener('click', () => { setView('apps'); openAppDrawer('aculyze-lms'); });
+$('#clearLocalData')?.addEventListener('click', async () => {
+  const ok = await showAppConfirm({ title: 'Delete all chats in this browser?', detail: 'Your Zara and Sales Agent chats are deleted for good. Inbox messages stay.', okLabel: 'Delete chats' });
+  if (!ok) return;
   try {
     localStorage.removeItem('aculyze.studio.conversations.v1');
     localStorage.removeItem('aculyze.studio.threads.v1');
@@ -7587,8 +7371,8 @@ $('#clearLocalData')?.addEventListener('click', () => {
     state.selectedConversationId = null;
     salesState.conversationCache = [];
     salesState.selectedConversationId = null;
-    toast('Local conversation data cleared');
-  } catch { toast('Could not clear local data', 'error'); }
+    toast('Chats deleted');
+  } catch { toast('The chats could not be deleted', 'error'); }
 });
 
 /* ---------- Account panel provider status ---------- */
@@ -7598,13 +7382,13 @@ async function refreshAccountProvider() {
   if (!line || !badge) return;
   try {
     const s = await fetchStatus();
-    line.textContent = s.status === 'connected' ? `${s.provider} · connected` : `${s.provider} · ${s.status}`;
+    line.textContent = { lmstudio: 'LM Studio', nvidia: 'NVIDIA', hybrid: 'NVIDIA, with LM Studio as backup' }[s.provider] || s.provider;
     badge.textContent = s.status === 'connected' ? 'Online' : 'Offline';
-    badge.classList.toggle('connected', s.status === 'connected');
+    badge.className = `ex-chip is-${s.status === 'connected' ? 'ok' : 'err'}`;
   } catch {
-    line.textContent = 'Backend unreachable';
+    line.textContent = 'The server did not answer.';
     badge.textContent = 'Offline';
-    badge.classList.remove('connected');
+    badge.className = 'ex-chip is-err';
   }
 }
 

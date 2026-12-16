@@ -5,7 +5,7 @@ modern enough to show to clients. Every feature keeps working while screens are
 changed one group at a time.
 
 **Status:** stages 1 and 2 (frame, Home, Inbox, Tasks, Sales Health) are live (commit
-24bf997). Stage 3 (Zara and the AI employees) is built. Stage 4 is planned.
+24bf997). Stage 3 (Zara and the AI employees) is live (commit 6e27528). Stage 4 is built.
 The Astryx skill is installed for this project.
 
 ## What Astryx is
@@ -150,6 +150,20 @@ Each stage is tested and can go live on its own.
   Sales tables and the data preview slide inside their own box.
 - **Fixed from stage 1:** pin and delete icons of saved chats showed over other pages on a phone.
 - `sw.js` cache is `aculyze-v3`, so no browser mixes old and new files.
+
+### Built in stage 4
+
+- **Automations, Agent Controls, Command Centre, Apps, Store, Settings, Admin** use the shared
+  page heading, buttons, tables, switches and list rows. Tables become cards on a phone.
+- **Apps:** three groups (Connected, Available, Coming soon). Disconnect asks first.
+- **Settings:** six tabs with one list each. Compact mode and Animations now change something;
+  before, no style used them.
+- **Admin:** the form for a new person opens on demand, and every page has a readable name.
+- **Login:** plain white card and an indigo button; the picture stays.
+- **Fixed:** one email could be sent twice from the Gmail window, email subjects were put on the
+  page as HTML, and the "Use this data" switch never showed the saved choice.
+- **Command Centre** now says that daily sales reports are not sent yet. Only the address is saved.
+- About 2,200 lines of old styles are deleted. `sw.js` cache is `aculyze-v4`.
 
 ## Risks
 

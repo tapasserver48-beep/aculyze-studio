@@ -36,6 +36,14 @@ export function refreshMenu() {
     // The page you are on is always visible in the menu.
     setGroup(group, !!text || isOpen(group) || mine.some((i) => i.classList.contains('active')));
   });
+  const here = !text && items.find((i) => i.classList.contains('active'));
+  const box = here && here.closest('.sidebar-scroll');
+  if (box) { // keep it in sight, not half under the buttons below
+    const a = here.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (a.bottom > b.bottom - 8) box.scrollTop += a.bottom - b.bottom + 8;
+    else if (a.top < b.top) box.scrollTop -= b.top - a.top + 8;
+  }
   if ($('navNone')) $('navNone').hidden = !text || found > 0;
   barItems.forEach((b) => {
     const target = $(b.dataset.nav);

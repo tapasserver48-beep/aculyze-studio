@@ -24,7 +24,7 @@ export function initControlsView({ toast, confirm }) {
   function render() {
     const d = state.data;
     if (!d) return;
-    $('acGlobalState').textContent = d.paused ? 'Paused — no AI employee will run' : 'Running normally';
+    $('acGlobalState').textContent = d.paused ? 'Paused. No AI employee takes new work.' : 'Running normally';
     $('acGlobal').classList.toggle('is-paused', d.paused);
     $('acPauseAll').textContent = d.paused ? 'Resume all agents' : 'Pause all agents';
 
@@ -36,7 +36,7 @@ export function initControlsView({ toast, confirm }) {
       return `<li class="ac-run">
         <span class="ac-run-dot" aria-hidden="true"></span>
         <div class="ac-run-main"><strong>${esc(emp ? emp.name : 'AI employee')}</strong><small>${esc(r.phase || 'Working…')} · started ${esc(relativeTime(r.startedAt))}</small></div>
-        <button type="button" class="utility-secondary ac-sm" data-stop="${esc(r.executionId)}">Stop</button>
+        <button type="button" class="utility-secondary" data-stop="${esc(r.executionId)}">Stop</button>
       </li>`;
     }).join('');
 
@@ -50,10 +50,10 @@ export function initControlsView({ toast, confirm }) {
       const statusChip = e.paused ? '<span class="ex-chip is-err">Paused</span>'
         : e.limitReached ? '<span class="ex-chip is-warn">Limit reached</span>'
           : isRunning ? '<span class="ex-chip is-busy">Running</span>'
-            : '<span class="ex-chip is-ok">Active</span>';
+            : ''; // the switch below already says "On"
       return `<div class="ac-card${e.paused ? ' is-paused' : ''}" data-id="${esc(e.id)}">
         <div class="ac-card-head">
-          <div><strong>${esc(e.name)}</strong><small>${esc(e.designation || '')}</small></div>
+          <div><strong>${esc(e.name)}</strong>${e.designation && e.designation !== e.name ? `<small>${esc(e.designation)}</small>` : ''}</div>
           ${statusChip}
         </div>
         <div class="ac-usage">
@@ -62,11 +62,11 @@ export function initControlsView({ toast, confirm }) {
           <div class="ac-usage-row ac-dim"><span>Last 7 days</span><span>${fmt(week)} tokens · ${e.usage.week.calls} calls</span></div>
         </div>
         <div class="ac-controls-row">
-          <label class="ac-limit">Daily limit
-            <input type="number" min="0" step="1000" placeholder="none" value="${limit || ''}" data-limit="${esc(e.id)}">
+          <label class="ac-limit">Daily limit in tokens
+            <input type="number" min="0" step="1000" placeholder="No limit" value="${limit || ''}" data-limit="${esc(e.id)}">
           </label>
-          <label class="switch ac-pause" aria-checked="${!e.paused}" title="${e.paused ? 'Paused' : 'Active'}">
-            <input type="checkbox" ${e.paused ? '' : 'checked'} data-pause="${esc(e.id)}" aria-label="${esc(e.name)} active">
+          <label class="ac-on"><span aria-hidden="true">${e.paused ? 'Paused' : 'On'}</span>
+            <span class="switch"><input type="checkbox" ${e.paused ? '' : 'checked'} data-pause="${esc(e.id)}" aria-label="${esc(e.name)} may work"></span>
           </label>
         </div>
       </div>`;

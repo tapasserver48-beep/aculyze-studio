@@ -120,7 +120,6 @@
 }
 
 /* ---------- background image + shell ---------- */
-.home-bg { display: none !important; } /* old video layer */
 html[data-theme="light"] body { background: #f4f6fc url("/img/aurora-light.jpg") center / cover no-repeat fixed; }
 html[data-theme="dark"] body { background: #0e1630 url("/img/aurora-dark.jpg") center / cover no-repeat fixed; }
 html[data-theme] .app,
@@ -163,30 +162,10 @@ html[data-theme] .sidebar-item.active .item-ico,
 html[data-theme] .agent-item.active .item-ico { color: var(--accent-ink); }
 
 /* ---------- primary controls ---------- */
-.btn-send, .ac-btn-primary, .store-btn.primary, .cc-mini-btn.primary, .auth-submit,
-.inbox-tab.active, .apps-category-pill.active, .snav-item.active,
-.btn-send:hover, .ac-btn-primary:hover, .store-btn.primary:hover, .cc-mini-btn.primary:hover, .auth-submit:hover { filter: brightness(1.08); }
+.btn-send:hover { filter: brightness(1.08); }
+.voice-assistant-btn, .user-menu-avatar { background: var(--accent) !important; color: var(--on-accent) !important; }
 
-/* Store / Command Centre icons: one hue per area, not the same purple everywhere */
-.store-ico-pulse, .cc-ico-sales { background: var(--agent-sales) !important; color: var(--on-agent) !important; }
-.store-ico-assets, .cc-ico-emp { background: var(--agent-exec) !important; color: var(--on-agent) !important; }
-.store-ico-crew, .cc-ico-plans { background: var(--agent-customer) !important; color: var(--on-agent) !important; }
-.cc-ico-zara { background: var(--agent-zara) !important; color: var(--on-agent) !important; }
-.voice-assistant-btn, .voice-assistant-greeting .va-greet-avatar, .user-menu-avatar { background: var(--accent) !important; color: var(--on-accent) !important; }
-
-/* ---------- headers that used a purple banner: calm card + identity edge ---------- */
-html[data-theme] .cc-card-header {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--accent);
-  box-shadow: var(--shadow-sm);
-}
-.cc-card-header::after { display: none !important; }
-.cc-card-header h3 { color: var(--text); }
-.cc-card-header p { color: var(--text-muted) !important; }
 .voice-assistant-glow { opacity: .5; }
-.auth-shell { background: transparent !important; }
 
 /* ---------- AI employee identity ---------- */
 [data-agent="zara"] { --agent: var(--agent-zara); }
@@ -371,7 +350,6 @@ html[data-theme] .inbox-messages { background: color-mix(in srgb, var(--surface)
 .mem-danger { color: var(--danger) !important; }
 .mem-hint { margin: 14px 0 0; font-size: 13px; color: var(--text-muted); }
 .mem-hint q { color: var(--text-sub); font-weight: 600; }
-.spanel[data-page="memory"] .settings-row small { word-break: normal; overflow-wrap: break-word; }
 
 /* ---------- Zara web research (Phase 04.4 Stage C) ---------- */
 .research-trail {
@@ -423,8 +401,7 @@ html[data-theme] .inbox-messages { background: color-mix(in srgb, var(--surface)
   .sidebar { padding-top: env(safe-area-inset-top); }
   .sidebar-scroll { padding-bottom: env(safe-area-inset-bottom); }
   .conversation-composer,
-  .inbox-composer,
-  .composer-wrap { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .inbox-composer { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .workspace { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 }
 /* Standalone (installed) app: the Zara panel is full-height, no browser chrome. */

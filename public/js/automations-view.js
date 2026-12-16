@@ -105,12 +105,12 @@ export function initAutomationsView({ toast, confirm, getUser, openTask }) {
     const canManager = state.options && state.options.canUseManagerTriggers;
     $('auTemplates').innerHTML = TEMPLATES.filter((t) => !t.manager || canManager).map((t) => `
       <li><button type="button" class="au-template" data-au-template="${t.id}" data-agent="${agentKey(t.code)}">
-        <span class="au-template-ico" aria-hidden="true">${esc(TRIGGER_ICON[t.data.trigger.type])}</span>
+        <span class="au-template-ico" aria-hidden="true"><span class="material-symbols-outlined">${TRIGGER_ICON[t.data.trigger.type]}</span></span>
         <span class="au-template-title">${esc(t.title)}</span>
         <span class="au-template-blurb">${esc(t.blurb)}</span>
       </button></li>`).join('');
   }
-  const TRIGGER_ICON = { schedule: '⏰', email: '✉', lead: '🌐', overdue: '⚠' };
+  const TRIGGER_ICON = { schedule: 'schedule', email: 'mail', lead: 'language', overdue: 'notification_important' };
 
   /* ---------------- list ---------------- */
   function renderList() {
@@ -118,8 +118,11 @@ export function initAutomationsView({ toast, confirm, getUser, openTask }) {
     $('auSummary').textContent = state.items.length
       ? `${state.items.filter((a) => a.active).length} of ${state.items.length} automation${state.items.length === 1 ? '' : 's'} on. Results arrive in your Inbox; anything that sends email waits for your approval.`
       : 'Your AI employees start work on their own, at a set time or when something happens.';
+    // Templates first for a newcomer, your own automations first afterwards.
+    const [first, second] = state.items.length ? [$('auMine'), $('auStart')] : [$('auStart'), $('auMine')];
+    if (first.nextElementSibling !== second) first.after(second);
     if (!state.items.length) {
-      list.innerHTML = '<li class="ex-empty"><p><strong>No automations yet.</strong></p><p>Start from a template above, or create your own.</p></li>';
+      list.innerHTML = '<li class="work-empty">No automations yet.</li>';
       return;
     }
     const emp = new Map(((state.options && state.options.employees) || []).map((e) => [e.id, e]));
@@ -142,9 +145,8 @@ export function initAutomationsView({ toast, confirm, getUser, openTask }) {
           <ol class="au-history" id="auHist-${esc(a.id)}" hidden></ol>
         </div>
         <div class="au-actions">
-          <label class="au-switch" title="${a.active ? 'Pause' : 'Turn on'}">
-            <input type="checkbox" data-au-toggle="${esc(a.id)}" ${a.active ? 'checked' : ''} aria-label="${esc(a.name)} is ${a.active ? 'on' : 'paused'}">
-            <span aria-hidden="true"></span>
+          <label class="switch" title="${a.active ? 'Pause' : 'Turn on'}">
+            <input type="checkbox" data-au-toggle="${esc(a.id)}" ${a.active ? 'checked' : ''} aria-label="${esc(a.name)} is on">
           </label>
           ${mine || ['founder', 'admin'].includes((getUser() || {}).role) ? `<button type="button" class="utility-secondary" data-au-act="test" data-id="${esc(a.id)}">Test now</button>` : ''}
           <button type="button" class="utility-secondary" data-au-act="history" data-id="${esc(a.id)}" aria-expanded="false">History</button>

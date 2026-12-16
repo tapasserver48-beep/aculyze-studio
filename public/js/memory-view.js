@@ -47,7 +47,6 @@ export function initMemorySettings({ toast, confirm }) {
       items = r.items || [];
       const sw = $('memAutoLearn');
       const on = !r.settings || r.settings.autoLearn !== false;
-      sw.setAttribute('aria-checked', String(on));
       sw.querySelector('input').checked = on;
       render();
     } catch (err) {
@@ -57,14 +56,12 @@ export function initMemorySettings({ toast, confirm }) {
 
   $('memAutoLearn').querySelector('input').addEventListener('change', async (e) => {
     const on = e.target.checked;
-    $('memAutoLearn').setAttribute('aria-checked', String(on));
     try {
       await memorySettings({ autoLearn: on });
       toast(on ? 'Zara will learn from your chats' : 'Learning from chats is off');
     } catch (err) {
       toast(err.message, 'error');
       e.target.checked = !on;
-      $('memAutoLearn').setAttribute('aria-checked', String(!on));
     }
   });
 
