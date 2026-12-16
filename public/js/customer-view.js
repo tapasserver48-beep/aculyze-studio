@@ -18,7 +18,7 @@ import {
   customerCancelCrawl, customerDeletePage, customerCreateChatbot, customerUpdateChatbot, customerApproveChatbot,
   customerPublishChatbot, customerUnpublishChatbot, customerTestChatbot, customerLeads, customerConversations,
 } from './api.js';
-import { escapeHtml as esc, dateTime, relativeTime } from './work-ui.js';
+import { escapeHtml as esc, dateTime, relativeTime, labelCells } from './work-ui.js';
 
 const STATE = {
   draft: ['Draft', ''],
@@ -242,6 +242,7 @@ export function initCustomerView({ toast, confirm, openChat = null, onWide = () 
         <td>${p.extractedAt ? esc(relativeTime(p.extractedAt)) : '—'}</td>
         <td class="ce-actions"><button type="button" class="utility-secondary ce-small" data-ce-del="${esc(p.id)}" aria-label="Remove ${esc(p.title)}">Remove</button></td>
       </tr>`).join('')}</tbody>`;
+    labelCells(t);
     const urlInput = $('ceCrawlForm').url;
     if (!urlInput.value) urlInput.value = siteUrl();
   }
@@ -428,6 +429,7 @@ export function initCustomerView({ toast, confirm, openChat = null, onWide = () 
         <td>${l.email ? `<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>` : '—'}</td>
         <td>${l.phone ? `<a href="tel:${esc(l.phone)}">${esc(l.phone)}</a>` : '—'}</td>
         <td>${esc(dateTime(Number(l.created_at)))}</td></tr>`).join('')}</tbody>`;
+      labelCells(t);
     } catch (err) {
       t.innerHTML = `<tbody><tr><td class="work-empty">${esc(err.message)}</td></tr></tbody>`;
     }

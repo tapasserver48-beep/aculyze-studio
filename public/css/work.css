@@ -1043,13 +1043,11 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .ce-card-head .ex-chip { white-space: nowrap; flex: 0 0 auto; }
 
 /* ---------- Research Analyst page (Phase 04.5) ---------- */
-.rp-brief { border-color: color-mix(in srgb, var(--agent-research) 35%, var(--border)); }
 .rp-brief textarea { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; resize: vertical; }
 .rp-live { margin: 0 0 22px; }
 .rp-report { margin-top: 12px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
 .rp-report:empty { display: none; }
 .rp-actions { display: flex; gap: 8px; justify-content: flex-end; margin: 0 0 10px; flex-wrap: wrap; }
-.rp-sm { padding: 5px 12px !important; font-size: 13px !important; min-height: 0 !important; }
 .rp-body { font-size: 14px; line-height: 1.6; color: var(--text); }
 .rp-body h1 { font-size: 24px; margin: 0 0 10px; color: var(--text); }
 .rp-body h2 { font-size: 16px; margin: 18px 0 8px; color: var(--agent-research); }
@@ -1060,12 +1058,6 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .rp-body .cite:hover { background: var(--agent-research); color: #fff; }
 
 .rp-saved { margin-top: 8px; }
-.rp-saved h3 { margin: 0 0 12px; font-size: 14px; }
-.rp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.rp-card { display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.rp-card:hover { border-color: var(--border-strong); }
-.rp-open { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 8px; }
-.rp-open:hover { background: var(--surface-2); }
 .rp-card-title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-card-meta { font-size: 13px; color: var(--text-muted); }
 .rp-card-actions { display: flex; gap: 2px; flex: 0 0 auto; }
@@ -1073,7 +1065,6 @@ body.work-drawer-open .foppy-wrap { display: none; }
 #rpReport .research-trail { display: none; }
 
 /* ---------- Sales Development Rep page (Phase 04.5.2) ---------- */
-.sdr-brief { border-color: color-mix(in srgb, var(--agent-sdr) 32%, var(--border)); }
 .sdr-brief input, .sdr-brief textarea, .sdr-brief select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; }
 .sdr-result { margin: 0 0 22px; }
 .sdr-briefbox { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
@@ -1157,7 +1148,6 @@ body.work-drawer-open .foppy-wrap { display: none; }
 .mp-event:hover { border-color: var(--agent-meetings); background: var(--surface-2); }
 .mp-event-title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-event-meta { font-size: 13px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mp-form { border-color: color-mix(in srgb, var(--agent-meetings) 32%, var(--border)); }
 .mp-form input, .mp-form textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; }
 #mpReport .rp-body h2 { color: var(--agent-meetings); }
 #mpReport .rp-body .cite { background: color-mix(in srgb, var(--agent-meetings) 16%, transparent); color: var(--agent-meetings); }

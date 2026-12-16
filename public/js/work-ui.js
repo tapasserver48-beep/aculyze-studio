@@ -150,3 +150,10 @@ export function escapeHtml(v) {
   if (v === null || v === undefined) return '';
   return String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+
+/** On a phone, table rows become cards: give each cell its column name. */
+export function labelCells(table) {
+  const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+  table.classList.toggle('is-cards', heads.length > 0);
+  table.querySelectorAll('tbody tr').forEach((tr) => [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; }));
+}

@@ -204,6 +204,7 @@ export function initDataView({ toast }) {
           fill: false,
           tension: 0.25,
           borderRadius: 4,
+          maxBarThickness: 64,
         }],
       },
       options: {

@@ -252,13 +252,21 @@ function isPlaceholderTitle(title) {
  * placeholder title. Returns true when the title changed (caller persists and
  * re-renders). Keeps the open detail header in sync.
  */
+/** True when this chat is the one open on screen. Replies are only drawn into their own chat. */
+function chatOnScreen(conv) {
+  if (!els.conversationDetail || els.conversationDetail.hidden || !els.conversationMessages) return false;
+  if (!conv) return true;
+  const sales = conv.agent === 'sales';
+  return (state.activeAgent === 'sales') === sales && (sales ? salesState : state).selectedConversationId === conv.id;
+}
+
 function autoTitleConversation(conv) {
   if (!conv || !isPlaceholderTitle(conv.title)) return false;
   const answer = [...conv.messages].reverse().find((m) => m.role === 'assistant');
   const derived = titleFromAnswer(messageText(answer));
   if (!derived) return false;
   conv.title = derived;
-  if (els.conversationTitle && els.conversationDetail && !els.conversationDetail.hidden) {
+  if (els.conversationTitle && chatOnScreen(conv)) {
     els.conversationTitle.textContent = derived;
   }
   return true;
@@ -341,7 +349,6 @@ const els = {
   viewHealth: document.getElementById('view-health'),
   copilot: document.getElementById('copilot'),
   zaraConversations: document.getElementById('zaraConversations'),
-  zaraEmptyState: document.getElementById('zaraEmptyState'),
   workspaceTitle: document.getElementById('workspaceTitle'),
   salesMessages: document.getElementById('salesMessages'),
   zaraMessages: document.getElementById('zaraMessages'),
@@ -400,7 +407,6 @@ const els = {
   conversationDetail: document.getElementById('conversationDetail'),
   conversationTitle: document.getElementById('conversationTitle'),
   conversationMessages: document.getElementById('conversationMessages'),
-  conversationEmptyDetail: document.getElementById('conversationEmptyDetail'),
   backToListings: document.querySelector('.back-to-listings'),
   zaraInput: document.getElementById('zaraInput'),
 };
@@ -517,6 +523,7 @@ function closeCopilot() { setCopilotCollapsed(true); }
 // Zara's panel: closed until asked for, then as the person left it. On tablet and
 // phone it is always an overlay that starts closed.
 const compactMq = window.matchMedia('(max-width: 1024px)');
+const wideZaraMq = window.matchMedia('(min-width: 769px)');
 // Pages whose conversations live in this panel: it opens with them, without changing the saved choice.
 const PANEL_VIEWS = ['zara', 'sales'];
 function panelForView(view) {
@@ -544,13 +551,14 @@ showConversationList();
 // input, so showConversationList() dispatches to the right cache for them.
 els.conversationSearch?.addEventListener('input', () => {
   state.conversationQuery = els.conversationSearch.value || '';
-  showConversationList();
+  if (wideZara()) renderConversationList(); // the open chat stays as it is
+  else showConversationList();
 });
 
 // Crossing into a compact viewport turns the panel into a hidden overlay.
 // Visual only — the persisted open/closed choice is left untouched.
 compactMq.addEventListener?.('change', (e) => {
-  if (e.matches) els.copilot?.classList.add('collapsed');
+  if (e.matches && state.activeView !== 'zara') els.copilot?.classList.add('collapsed');
 });
 
 // Sidebar navigation - view switching
@@ -1025,7 +1033,6 @@ function setView(view) {
     // panel is reached only by an explicit row click or New chat — auto-opening
     // it here is what forced a back-button round trip before the list appeared.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = '';
     // Update right panel header for Zara
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
@@ -1044,7 +1051,6 @@ function setView(view) {
     // showConversationList() dispatches on activeAgent, so this renders the
     // Sales cache into the same container — and again lands on the history.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) {
       els.workspaceTitle.textContent = 'Sales Agent';
     }
@@ -1069,7 +1075,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1086,7 +1091,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1102,7 +1106,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1119,7 +1122,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1135,7 +1137,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1152,7 +1153,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1169,7 +1169,6 @@ function setView(view) {
     // here is what produced the blank panel (header + "Ready" and nothing
     // else) whenever it was opened from a non-chat view.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1182,7 +1181,6 @@ function setView(view) {
   // --- Chief of Staff view ---
   else if (next === 'chief') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     const copilotAgent = document.getElementById('copilotAgent');
     const copilotSubtitle = document.getElementById('copilotSubtitle');
     if (copilotAgent) copilotAgent.textContent = 'Zara';
@@ -1192,60 +1190,50 @@ function setView(view) {
   // --- Executive Agent view ---
   else if (next === 'executive') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Executive Agent';
   }
   // --- Automations view ---
   else if (next === 'automations') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Automations';
   }
   // --- Customer Executive view ---
   else if (next === 'customer') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Customer Executive';
   }
   // --- Research Analyst view ---
   else if (next === 'research') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Research Analyst';
   }
   // --- Sales Outreach (SDR) view ---
   else if (next === 'sdr') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Sales Outreach';
   }
   // --- Data Analyst view ---
   else if (next === 'data') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Data Analyst';
   }
   // --- Meeting Prep view ---
   else if (next === 'meetings') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Meeting Prep';
   }
   // --- Agent Controls view ---
   else if (next === 'controls') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Agent Controls';
   }
   // --- Deck Designer view ---
   else if (next === 'health') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Sales Health';
   }
   else if (next === 'deck') {
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'none';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Deck Designer';
   }
   // --- Home view ---
@@ -1256,9 +1244,7 @@ function setView(view) {
     if (copilotAgent) copilotAgent.textContent = 'Zara';
     if (copilotSubtitle) copilotSubtitle.textContent = 'Research · General AI';
     // Home also keeps the history visible (see the note in the other branches)
-    // — #zaraEmptyState belongs to the main workspace, not this panel.
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = 'block';
     if (els.workspaceTitle) {
       els.workspaceTitle.textContent = 'Home';
     }
@@ -1278,7 +1264,7 @@ function renderConversationList() {
   els.conversationList.innerHTML = '';
 
   if (!cache || cache.length === 0) {
-    setListEmpty('No conversations yet. Start a new chat.');
+    setListEmpty('No chats yet. Choose New to start one.');
     return;
   }
 
@@ -1312,11 +1298,10 @@ function renderConversationList() {
     if (isOpen) li.setAttribute('aria-current', 'true');
     li.dataset.conversationId = conv.id;
     li.innerHTML = `
-      <div class="conversation-avatar">Z</div>
-      <div class="conversation-details">
+      <button type="button" class="conversation-details">
         <span class="conversation-title">${esc(conv.title || 'New conversation')}</span>
-        <span class="conversation-preview">${conv.lastMessage ? truncate(conv.lastMessage, 60) : ''}</span>
-      </div>
+        ${conv.lastMessage ? `<span class="conversation-preview">${esc(plainPreview(conv.lastMessage))}</span>` : ''}
+      </button>
       <div class="conversation-meta">
         ${conv.pinned ? '<span class="material-symbols-outlined row-pin-ico" title="Pinned">push_pin</span>' : ''}
         <span class="conversation-time">${timeAgo(conv.updatedAt)}</span>
@@ -1357,8 +1342,65 @@ function renderConversationList() {
 function showConversationList() {
   if (els.conversationDetail) els.conversationDetail.hidden = true;
   if (els.zaraConversations) els.zaraConversations.hidden = false;
-  if (state.activeAgent === 'sales') renderSalesConversationList();
-  else renderConversationList();
+  if (state.activeAgent === 'sales') { renderSalesConversationList(); return; }
+  renderConversationList();
+  if (!wideZara()) return;
+  // Zara's own page has room for the list and the chat next to each other.
+  if (state.conversationCache.some((c) => c.id === state.selectedConversationId)) showConversationDetail(state.selectedConversationId);
+  else showNewChat({ focus: false });
+}
+
+/** True when the Zara page shows its list and the open chat side by side. */
+function wideZara() { return state.activeView === 'zara' && wideZaraMq.matches; }
+wideZaraMq.addEventListener?.('change', (e) => {
+  if (state.activeView !== 'zara') return;
+  if (!e.matches && state.selectedConversationId) els.zaraConversations.hidden = true; // keep the open chat
+  else showConversationList();
+});
+
+/** An empty chat with something to start from. It is saved once the first message is sent. */
+function chatStartHtml(agent) {
+  const starters = {
+    zara: ['Write a polite reminder for a late payment', 'Explain this month\'s GST changes in simple words', 'Plan a half-day team meeting', 'Compare two suppliers for me'],
+    sales: ['What was our best month this year?', 'Who sold the most this month?', 'Which open leads are hot?'],
+  };
+  return `<div class="chat-start conversation-empty">
+    <h3>${agent === 'sales' ? 'Ask about your sales' : 'How can I help?'}</h3>
+    <p>${agent === 'sales' ? 'Answers come from the Aculyze LMS.' : 'Ask a question, attach a file, or turn on Web for answers with sources.'}</p>
+    <div class="chat-starters">${starters[agent].map((s) => `<button type="button" data-starter="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+  </div>`;
+}
+
+function showNewChat({ focus = true } = {}) {
+  if (!els.conversationDetail) return;
+  const sales = state.activeAgent === 'sales';
+  if (sales) salesState.selectedConversationId = null; else state.selectedConversationId = null;
+  if (sales) renderSalesConversationList(); else renderConversationList();
+  els.zaraConversations.hidden = !wideZara();
+  els.conversationDetail.hidden = false;
+  els.conversationTitle.textContent = 'New chat';
+  setChatTime(null);
+  els.conversationMessages.innerHTML = chatStartHtml(sales ? 'sales' : 'zara');
+  if (els.backToListings) els.backToListings.onclick = showConversationList;
+  if (focus) els.zaraInput?.focus();
+}
+
+function setChatTime(ts) {
+  const el = document.getElementById('conversationLastUpdated');
+  if (el) el.textContent = ts ? timeAgo(ts) : '';
+}
+
+els.conversationMessages?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-starter]');
+  if (!b || !els.zaraInput) return;
+  els.zaraInput.value = b.dataset.starter; // filled in, not sent: the person can finish it first
+  els.zaraInput.dispatchEvent(new Event('input', { bubbles: true }));
+  els.zaraInput.focus();
+});
+
+/** One readable line from a stored answer: no markdown signs. */
+function plainPreview(text) {
+  return truncate(String(text || '').replace(/```|\*\*|__|[`|]/g, '').replace(/^\s*(#+|>|[-*])\s+/gm, '').replace(/\s+/g, ' ').trim(), 60);
 }
 
 /**
@@ -1406,7 +1448,6 @@ async function deleteConversation(id) {
   // must not keep rendering something that no longer exists.
   if (wasOpen) {
     state.selectedConversationId = null;
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = '';
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Zara Gen AI';
   }
   saveConversationCache();
@@ -1650,6 +1691,7 @@ function learnFromTurn(conv, userText, assistantText) {
       conv.messages[idx].memoryNote = note;
       saveConversationCache();
     }
+    if (!chatOnScreen(conv)) return;
     const bubble = els.conversationMessages?.querySelector(`.msg.agent[data-idx="${idx}"] .msg-body`);
     if (bubble && !bubble.querySelector('.mem-note')) bubble.insertAdjacentHTML('beforeend', memoryNoteHtml(note));
   }).catch(() => { /* learning is best effort */ });
@@ -1699,7 +1741,7 @@ async function runWebResearch(conv, text) {
   trail.className = 'research-trail';
   trail.innerHTML = '<div class="rt-head"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span><span class="rt-title">Researching the web</span></div><ul class="rt-steps" aria-live="polite"></ul>';
   removeThinking();
-  const visible = els.conversationDetail && !els.conversationDetail.hidden && els.conversationMessages;
+  const visible = chatOnScreen(conv);
   if (visible) { els.conversationMessages.appendChild(trail); els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight; }
   const steps = trail.querySelector('.rt-steps');
   const addStep = (t, cls = '') => {
@@ -1707,7 +1749,7 @@ async function runWebResearch(conv, text) {
     li.className = cls;
     li.textContent = t;
     steps.appendChild(li);
-    if (visible) els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight;
+    if (trail.isConnected) els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight;
   };
   let bubble = null;
   const history = conv ? conv.messages.slice(0, -1).slice(-6).map((m) => ({ role: m.role, content: messagePlainText(m) })) : [];
@@ -1722,8 +1764,9 @@ async function runWebResearch(conv, text) {
         else if (p.stage === 'write') addStep(p.text, 'is-write');
       },
       onToken: (full) => {
-        if (!visible) return;
-        if (!bubble) {
+        if (!chatOnScreen(conv)) return;
+        removeThinking();
+        if (!bubble || !bubble.isConnected) {
           bubble = document.createElement('div');
           bubble.className = 'msg agent streaming';
           bubble.innerHTML = '<div class="msg-body"><div class="msg-content"></div></div>';
@@ -1760,13 +1803,13 @@ function appendZaraReply(conv, message) {
     // A new chat that made a file is named after the document, not "Here is your…".
     if (message.file && message.file.title && isPlaceholderTitle(conv.title)) {
       conv.title = message.file.title;
-      if (els.conversationTitle) els.conversationTitle.textContent = conv.title;
+      if (els.conversationTitle && chatOnScreen(conv)) els.conversationTitle.textContent = conv.title;
     }
     autoTitleConversation(conv);
     saveConversationCache();
     renderConversationList();
   }
-  if (els.conversationDetail && !els.conversationDetail.hidden && els.conversationMessages) {
+  if (chatOnScreen(conv)) {
     const bubble = document.createElement('div');
     bubble.className = 'msg agent';
     bubble.innerHTML = `<div class="msg-body">${renderMessageBody(message)}</div>`;
@@ -1940,8 +1983,8 @@ els.conversationMessages?.addEventListener('click', async (e) => {
 function showConversationDetail(conversationId) {
   if (!els.conversationDetail) return;
   
-  // Hide conversation list, show detail panel
-  els.zaraConversations.hidden = true;
+  // Show the conversation; the list stays next to it on Zara's own page
+  els.zaraConversations.hidden = !wideZara();
   els.conversationDetail.hidden = false;
   
   // Find the conversation in cache
@@ -1952,11 +1995,9 @@ function showConversationDetail(conversationId) {
   if (els.conversationTitle) {
     els.conversationTitle.textContent = conv.title || 'New conversation';
   }
+  setChatTime(conv.updatedAt);
   
   // Update last updated
-  if (els.conversationEmptyDetail) {
-    els.conversationEmptyDetail.style.display = 'none';
-  }
   if (els.conversationMessages) {
     els.conversationMessages.innerHTML = '';
     if (conv.messages && conv.messages.length > 0) {
@@ -1977,9 +2018,8 @@ function showConversationDetail(conversationId) {
         messagesEl.appendChild(msgEl);
       });
       els.conversationMessages.appendChild(messagesEl);
-    } else if (els.conversationEmptyDetail) {
-      els.conversationEmptyDetail.style.display = '';
-    }
+    } else els.conversationMessages.innerHTML = chatStartHtml('zara');
+    if (state.replyConv === conv) showThinking('Thinking…'); // its reply is still being written
   }
   
   // Update back button
@@ -1988,7 +2028,6 @@ function showConversationDetail(conversationId) {
       // Explicitly leaving the conversation, so the resume pointer goes too.
       state.selectedConversationId = null;
       showConversationList();
-      if (els.zaraEmptyState) els.zaraEmptyState.style.display = '';
       if (els.workspaceTitle) els.workspaceTitle.textContent = 'Zara Gen AI';
     };
   }
@@ -2007,10 +2046,10 @@ function selectConversation(conversationId) {
   // two clicks to resume instead of one.
   const detailOpen = !!els.conversationDetail && !els.conversationDetail.hidden;
   if (detailOpen && conversationId === state.selectedConversationId) {
+    if (wideZara()) return; // already open next to the list
     // Deselect
     state.selectedConversationId = null;
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = '';
     if (els.workspaceTitle) {
       els.workspaceTitle.textContent = 'Zara Gen AI';
     }
@@ -2024,7 +2063,6 @@ function selectConversation(conversationId) {
   const cache = state.conversationCache;
   const conv = cache.find((c) => c.id === conversationId);
   if (conv) {
-    conv.updatedAt = Date.now();
     conv.accessedAt = Date.now();
     saveConversationCache();
   }
@@ -2063,7 +2101,6 @@ function newConversation() {
     els.zaraInput.focus();
   }
   
-  toast('New conversation started');
 }
 
 /* ---------- Helper functions ---------- */
@@ -2089,7 +2126,8 @@ function timeAgo(timestamp) {
   if (diff < minute) return 'Just now';
   if (diff < hour) return `${Math.floor(diff / minute)} min ago`;
   if (diff < day) return `${Math.floor(diff / hour)} hr ago`;
-  return `${Math.floor(diff / day)} day ago`;
+  const days = Math.floor(diff / day);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
 /* ---------- Center workspace state ---------- */
@@ -2228,7 +2266,7 @@ function showAppConfirm({ title, detail, preview, okLabel = 'Confirm', cancelLab
 
 /** Render a tool step ("✓ Found 5 emails") in the open conversation. */
 function addToolStep(text) {
-  if (!els.conversationDetail || els.conversationDetail.hidden || !els.conversationMessages) return;
+  if (!chatOnScreen(state.replyConv)) return;
   const empty = els.conversationMessages.querySelector('.conversation-empty');
   if (empty) empty.remove();
   const el = document.createElement('div');
@@ -2246,7 +2284,7 @@ let thinkingReasonAcc = '';
 
 function showThinking(label = 'Thinking') {
   removeThinking();
-  if (!els.conversationDetail || els.conversationDetail.hidden || !els.conversationMessages) return;
+  if (!chatOnScreen(state.replyConv)) return;
   const empty = els.conversationMessages.querySelector('.conversation-empty');
   if (empty) empty.remove();
   thinkingEl = document.createElement('div');
@@ -2384,6 +2422,7 @@ async function sendZaraMessage() {
     }
   }
 
+  state.replyConv = conv;
   // Live status: show a "thinking" bubble right away so the wait is visible
   showThinking('Thinking…');
 
@@ -2395,7 +2434,7 @@ async function sendZaraMessage() {
         // Name a new chat after the request, not after "Got it. I'll remember…".
         if (conv && isPlaceholderTitle(conv.title)) {
           conv.title = truncate(text, 48);
-          if (els.conversationTitle) els.conversationTitle.textContent = conv.title;
+          if (els.conversationTitle && chatOnScreen(conv)) els.conversationTitle.textContent = conv.title;
         }
         appendZaraReply(conv, { role: 'assistant', content: mc.reply, memoryNote: mc.changed ? 'Memory updated' : '' });
         return; // finally{} restores the composer
@@ -2548,7 +2587,7 @@ async function sendZaraMessage() {
       onToken: (tok, full) => {
         acc = full;
         removeThinking(); // first token: the answer has started
-        if (els.conversationDetail && !els.conversationDetail.hidden) {
+        if (chatOnScreen(conv)) {
           // Update or create assistant bubble
           let bubble = els.conversationMessages?.querySelector('.msg.agent.streaming');
           if (!bubble) {
@@ -2582,14 +2621,14 @@ async function sendZaraMessage() {
     clearAttachments();
 
     // Final render in detail panel
-    if (els.conversationDetail && !els.conversationDetail.hidden) {
+    if (chatOnScreen(conv)) {
       let bubble = els.conversationMessages?.querySelector('.msg.agent.streaming');
       if (bubble) {
         bubble.classList.remove('streaming');
         const contentDiv = bubble.querySelector('.msg-content');
         if (contentDiv) contentDiv.innerHTML = renderMarkdown(finalText);
         if (conv) attachAnswerActions(bubble, conv.messages.length - 1);
-      }
+      } else if (conv) showConversationDetail(conv.id); // opened again just as the reply ended
       els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight;
     }
   } catch (err) {
@@ -2605,6 +2644,7 @@ async function sendZaraMessage() {
     removeThinking();
     state.abortCtrl = null;
     state.activeRequest = null;
+    state.replyConv = null;
     syncSendButton();
     if (els.zaraStop) els.zaraStop.hidden = true;
     autoGrowTextarea();
@@ -2869,7 +2909,7 @@ function renderSalesConversationList() {
   els.conversationList.innerHTML = '';
 
   if (!cache || cache.length === 0) {
-    setListEmpty('No conversations yet. Start a new chat.');
+    setListEmpty('No chats yet. Choose New to start one.');
     return;
   }
 
@@ -2893,11 +2933,10 @@ function renderSalesConversationList() {
     li.dataset.conversationId = conv.id;
     li.dataset.agent = conv.agent || 'sales';
     li.innerHTML = `
-      <div class="conversation-avatar">S</div>
-      <div class="conversation-details">
+      <button type="button" class="conversation-details">
         <span class="conversation-title">${esc(conv.title || 'New sales chat')}</span>
-        <span class="conversation-preview">${conv.lastMessage ? truncate(conv.lastMessage, 60) : ''}</span>
-      </div>
+        ${conv.lastMessage ? `<span class="conversation-preview">${esc(plainPreview(conv.lastMessage))}</span>` : ''}
+      </button>
       <div class="conversation-meta">
         <span class="conversation-time">${timeAgo(conv.updatedAt)}</span>
       </div>
@@ -2922,10 +2961,8 @@ function showSalesConversationDetail(conversationId) {
   if (els.conversationTitle) {
     els.conversationTitle.textContent = conv.title || 'Sales conversation';
   }
+  setChatTime(conv.updatedAt);
 
-  if (els.conversationEmptyDetail) {
-    els.conversationEmptyDetail.style.display = 'none';
-  }
 
   if (els.conversationMessages) {
     els.conversationMessages.innerHTML = '';
@@ -2946,16 +2983,14 @@ function showSalesConversationDetail(conversationId) {
         messagesEl.appendChild(msgEl);
       });
       els.conversationMessages.appendChild(messagesEl);
-    } else if (els.conversationEmptyDetail) {
-      els.conversationEmptyDetail.style.display = '';
-    }
+    } else els.conversationMessages.innerHTML = chatStartHtml('sales');
+    if (state.replyConv === conv) showThinking('Thinking…');
   }
 
   if (els.backToListings) {
     els.backToListings.onclick = () => {
       salesState.selectedConversationId = null;
       showConversationList(); // activeAgent is 'sales' here → Sales cache
-      if (els.zaraEmptyState) els.zaraEmptyState.style.display = '';
       if (els.workspaceTitle) els.workspaceTitle.textContent = 'Sales Agent';
     };
   }
@@ -2974,7 +3009,6 @@ function selectSalesConversation(conversationId) {
   if (detailOpen && conversationId === salesState.selectedConversationId) {
     salesState.selectedConversationId = null;
     showConversationList();
-    if (els.zaraEmptyState) els.zaraEmptyState.style.display = '';
     if (els.workspaceTitle) {
       els.workspaceTitle.textContent = 'Sales Agent';
     }
@@ -2986,7 +3020,6 @@ function selectSalesConversation(conversationId) {
   const cache = salesState.conversationCache;
   const conv = cache.find((c) => c.id === conversationId);
   if (conv) {
-    conv.updatedAt = Date.now();
     conv.accessedAt = Date.now();
     saveSalesConversationCache();
   }
@@ -3027,6 +3060,7 @@ async function sendSalesMessage() {
   if (!els.zaraInput) return;
   const text = els.zaraInput.value.trim();
   if (!text || salesState.activeRequest) return;
+  salesState.activeRequest = true;
 
   els.zaraInput.value = '';
   els.zaraInput.style.height = 'auto';
@@ -3060,6 +3094,7 @@ async function sendSalesMessage() {
   }
 
   salesState.abortCtrl = new AbortController();
+  state.replyConv = conv;
   let acc = '';
 
   showThinking('Thinking…');
@@ -3076,7 +3111,7 @@ async function sendSalesMessage() {
       onToken: (tok, full) => {
         acc = full;
         removeThinking();
-        if (els.conversationDetail && !els.conversationDetail.hidden) {
+        if (chatOnScreen(conv)) {
           let bubble = els.conversationMessages?.querySelector('.msg.agent.streaming');
           if (!bubble) {
             bubble = document.createElement('div');
@@ -3101,14 +3136,14 @@ async function sendSalesMessage() {
       renderSalesConversationList();
     }
 
-    if (els.conversationDetail && !els.conversationDetail.hidden) {
+    if (chatOnScreen(conv)) {
       let bubble = els.conversationMessages?.querySelector('.msg.agent.streaming');
       if (bubble) {
         bubble.classList.remove('streaming');
         const contentDiv = bubble.querySelector('.msg-content');
         if (contentDiv) contentDiv.innerHTML = renderMarkdown(finalText);
         if (conv) attachAnswerActions(bubble, conv.messages.length - 1);
-      }
+      } else if (conv) showSalesConversationDetail(conv.id); // opened again just as the reply ended
       els.conversationMessages.scrollTop = els.conversationMessages.scrollHeight;
     }
   } catch (err) {
@@ -3122,6 +3157,7 @@ async function sendSalesMessage() {
     removeThinking();
     salesState.abortCtrl = null;
     salesState.activeRequest = null;
+    state.replyConv = null;
     if (els.zaraSend) els.zaraSend.disabled = !els.zaraInput.value.trim();
     if (els.zaraStop) els.zaraStop.hidden = true;
     autoGrowTextarea();
@@ -7237,11 +7273,7 @@ function isValidEmail(address) {
 
 /* ---------- New chat button (right panel) — dispatches by active agent ---------- */
 document.getElementById('copilotNewChat')?.addEventListener('click', () => {
-  if (state.activeAgent === 'sales') {
-    newSalesConversation();
-  } else {
-    newConversation();
-  }
+  showNewChat();
 });
 
 /* ---------- Inbox composer event listeners ---------- */
@@ -7631,14 +7663,14 @@ function setSalesLive(state, timeText) {
   const pill = document.getElementById('salesLive');
   const text = document.getElementById('salesLiveText');
   const time = document.getElementById('salesLastUpdated');
-  if (pill) pill.className = `sd-live is-${state}`;
+  if (pill) pill.className = `work-summary sd-live is-${state}`;
   if (text) {
-    text.textContent = state === 'live' ? 'Connected'
+    text.textContent = state === 'live' ? 'Connected to the LMS'
       : state === 'loading' ? 'Refreshing…'
       : state === 'error' ? 'Unavailable'
       : 'Connecting…';
   }
-  if (time) time.textContent = timeText || 'Last updated —';
+  if (time) time.textContent = timeText || '';
 }
 
 /** Marks the refresh button busy while a load is in flight. */
@@ -7713,7 +7745,7 @@ async function loadSalesDashboard(attempt = 0) {
   const note = document.getElementById('salesDataNote');
   showSalesState('loading');
   setRefreshBusy(true);
-  setSalesLive('loading', document.getElementById('salesLastUpdated')?.textContent || 'Last updated —');
+  setSalesLive('loading', document.getElementById('salesLastUpdated')?.textContent || '');
 
   const dateFrom = document.getElementById('salesDateFrom')?.value || '';
   const dateTo = document.getElementById('salesDateTo')?.value || '';
@@ -7802,11 +7834,10 @@ async function loadSalesDashboard(attempt = 0) {
   setRefreshBusy(false);
   const stateBox = document.getElementById('salesState');
   if (stateBox) stateBox.hidden = true;
-  const stamp = salesDashboardState.lastUpdated.toLocaleTimeString();
-  setSalesLive('live', `Last updated ${stamp}`);
+  const stamp = salesDashboardState.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  setSalesLive('live', `Updated ${stamp}`);
   if (note) {
-    note.hidden = false;
-    note.textContent = `Live from Aculyze LMS · Updated ${stamp}`;
+    note.hidden = true; // the line under the page name says the same
   }
 
   const summ = summary.summary;
@@ -7962,7 +7993,7 @@ function renderKpiDeltas(byMonth) {
       const up = pct >= 0;
       chip.hidden = false;
       chip.className = `kpi-delta ${up ? 'is-up' : 'is-down'}`;
-      chip.innerHTML = `<span aria-hidden="true">${up ? '▲' : '▼'}</span> ${Math.abs(pct).toFixed(1)}% <em>vs prev month</em>`;
+      chip.innerHTML = `<span aria-hidden="true">${up ? '▲' : '▼'}</span> ${Math.abs(pct).toFixed(1)}% <em>from last month</em>`;
       chip.title = `${curr.toLocaleString()} this month vs ${prev.toLocaleString()} last month`;
     } else {
       chip.hidden = true;
@@ -8117,7 +8148,7 @@ function renderMonthChart({ svgId, emptyId, series, valueKey, colors, fallbackHe
   // Gradients: area fade (vertical) + two-tone line (horizontal).
   const defs = sdSvg('defs', {});
   const areaGrad = sdSvg('linearGradient', { id: `${idPrefix}Area`, x1: 0, y1: 0, x2: 0, y2: 1 });
-  areaGrad.appendChild(sdSvg('stop', { offset: '0%', 'stop-color': cA, 'stop-opacity': 0.4 }));
+  areaGrad.appendChild(sdSvg('stop', { offset: '0%', 'stop-color': cA, 'stop-opacity': 0.25 }));
   areaGrad.appendChild(sdSvg('stop', { offset: '100%', 'stop-color': cA, 'stop-opacity': 0 }));
   const lineGrad = sdSvg('linearGradient', { id: `${idPrefix}Line`, x1: 0, y1: 0, x2: 1, y2: 0 });
   lineGrad.appendChild(sdSvg('stop', { offset: '0%', 'stop-color': cA }));
@@ -8141,16 +8172,22 @@ function renderMonthChart({ svgId, emptyId, series, valueKey, colors, fallbackHe
     }));
   }
 
+  const hits = [];
   values.forEach((v, i) => {
     frag.appendChild(sdSvg('circle', {
       cx: xAt(i), cy: yAt(v), r: i === n - 1 && n > 1 ? 5.5 : 3.5, fill: cA, class: 'sd-chart-dot',
     }));
+    // A wide invisible target with the exact number for mouse users.
+    const hit = sdSvg('rect', { x: xAt(i) - Math.max(step / 2, 12), y: padding.t, width: Math.max(step, 24), height: chartH, fill: 'transparent' });
+    hit.appendChild(sdSvg('title', {})).textContent = `${labels[i]}: ${v.toLocaleString()}`;
+    hits.push(hit);
   });
 
   // Value at the latest month (the "current month" number, even when 0).
   const valText = sdSvg('text', {
     x: n === 1 ? xAt(0) + 14 : xAt(n - 1),
-    y: Math.max(yAt(values[n - 1]) - 13, padding.t + 4),
+    // Below the dot when the line comes down to it, so the number never sits on the line.
+    y: n > 1 && values[n - 2] > values[n - 1] && yAt(values[n - 1]) + 22 < baseY ? yAt(values[n - 1]) + 22 : Math.max(yAt(values[n - 1]) - 13, padding.t + 4),
     'text-anchor': n === 1 ? 'start' : 'end',
     class: 'chart-value',
   });
@@ -8158,33 +8195,35 @@ function renderMonthChart({ svgId, emptyId, series, valueKey, colors, fallbackHe
   frag.appendChild(valText);
 
   // X labels — thin them on long series, always keep the latest one.
-  const skip = n > 8 ? 2 : 1;
+  const skip = Math.max(1, Math.ceil((n * (n > 12 ? 56 : 40)) / chartW));
+  const nice = (lbl) => { const k = parseMonthKey(lbl); return k ? MONTH_ABBR[k.mo - 1] + (n > 12 ? ` ${String(k.y).slice(2)}` : '') : lbl; };
   labels.forEach((lbl, i) => {
-    if (i % skip !== 0 && i !== n - 1) return;
+    if ((n - 1 - i) % skip !== 0) return; // counted from the latest month, so it never overlaps
     const t = sdSvg('text', {
       x: xAt(i), y: baseY + 19, 'text-anchor': 'middle',
       class: i === n - 1 ? 'chart-axis is-now' : 'chart-axis',
     });
-    t.textContent = lbl;
+    t.textContent = nice(lbl);
     frag.appendChild(t);
   });
 
+  hits.forEach((h) => frag.appendChild(h));
   svg.appendChild(frag);
 }
 
-/** Revenue performance line chart (by_month.total_sales) — cyan → violet. */
+/** Revenue performance line chart (by_month.total_sales). */
 function renderSalesChart(series) {
   renderMonthChart({
     svgId: 'revenueChart', emptyId: 'revenueChartEmpty', series,
-    valueKey: 'total_sales', colors: ['#22D3EE', '#8B4DFF'], fallbackHeight: 288, idPrefix: 'revGrad',
+    valueKey: 'total_sales', colors: ['currentColor', 'currentColor'], fallbackHeight: 288, idPrefix: 'revGrad',
   });
 }
 
-/** Orders trend line chart (by_month.orders) — violet → pink. */
+/** Orders trend line chart (by_month.orders). */
 function renderOrdersChart(series) {
   renderMonthChart({
     svgId: 'ordersChart', emptyId: 'ordersChartEmpty', series,
-    valueKey: 'orders', colors: ['#A78BFA', '#F472B6'], fallbackHeight: 208, idPrefix: 'ordGrad',
+    valueKey: 'orders', colors: ['currentColor', 'currentColor'], fallbackHeight: 208, idPrefix: 'ordGrad',
   });
 }
 
@@ -8246,8 +8285,8 @@ function renderEmployeeBars(byEmployee) {
     div.className = 'sd-bar-row';
     div.innerHTML = `
       <span class="sd-bar-name">${idx + 1}. ${name}</span>
-      <div class="sd-bar-track"><div class="sd-bar-fill" style="width:${pct}%"></div></div>
       <span class="sd-bar-value">${total.toLocaleString()}</span>
+      <div class="sd-bar-track"><div class="sd-bar-fill" style="width:${pct}%"></div></div>
     `;
     bars.appendChild(div);
   });
@@ -8267,7 +8306,7 @@ function renderStatusDonut(byStatus) {
   panel.classList.remove('data-empty');
 
   const total = byStatus.reduce((s, x) => s + Number(x.count || 0), 0);
-  const colors = { won: '#22D3EE', hold: '#FFC93A', lost: '#FF4FC3', open: '#8B4DFF' };
+  const colors = { won: 'var(--st-done)', hold: 'var(--warn)', lost: 'var(--danger)', open: 'var(--accent)' };
 
   // Ring segments: one <circle> per status with stroke-dasharray (a true donut,
   // so the centre total sits on the panel background, not on top of the slices).
@@ -8277,7 +8316,7 @@ function renderStatusDonut(byStatus) {
   const segs = byStatus.map((s) => {
     const frac = total ? Number(s.count || 0) / total : 0;
     const out = {
-      col: colors[s.status] || '#8B4DFF',
+      col: colors[s.status] || 'var(--text-muted)',
       status: s.status,
       count: Number(s.count || 0),
       pct: Math.round(frac * 100),
@@ -8291,8 +8330,8 @@ function renderStatusDonut(byStatus) {
   panel.innerHTML = `
     <div class="sd-donut-wrap">
       <svg class="sd-donut" viewBox="0 0 148 148" role="img" aria-label="Sales status distribution">
-        <circle cx="74" cy="74" r="${R}" fill="none" stroke="rgba(140,160,255,0.12)" stroke-width="26"/>
-        ${segs.map((sl) => `<circle cx="74" cy="74" r="${R}" fill="none" stroke="${sl.col}" stroke-width="26"
+        <circle cx="74" cy="74" r="${R}" fill="none" stroke="currentColor" stroke-opacity=".08" stroke-width="20"/>
+        ${segs.map((sl) => `<circle cx="74" cy="74" r="${R}" fill="none" style="stroke:${sl.col}" stroke-width="20"
           stroke-dasharray="${sl.len.toFixed(2)} ${(CIRC - sl.len).toFixed(2)}"
           stroke-dashoffset="${(-sl.offset).toFixed(2)}" transform="rotate(-90 74 74)"/>`).join('')}
         <text class="sd-donut-center-val" x="74" y="72" text-anchor="middle">${total}</text>
@@ -8328,7 +8367,7 @@ function showSalesState(type, detail, title) {
   // the real KPI/chart/table markup without a reload.
   setSalesSectionsVisible(false);
   setRefreshBusy(false);
-  setSalesLive('error', 'Last updated —');
+  setSalesLive('error', '');
   if (note) note.hidden = true;
 
   stateBox.className = `sales-state ${type}`;

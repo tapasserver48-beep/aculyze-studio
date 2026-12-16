@@ -12,7 +12,7 @@ const LAYOUT_LABEL = {
   cards: 'Cards', agenda: 'Agenda', quote: 'Quote', closing: 'Closing', chart: 'Chart',
 };
 
-export function initDeckView({ toast }) {
+export function initDeckView({ toast, confirm }) {
   const $ = (id) => document.getElementById(id);
   const root = $('view-deck');
   if (!root) return { onOpen: () => {} };
@@ -35,7 +35,7 @@ export function initDeckView({ toast }) {
          <span class="deck-theme-name">${esc(name)}</span>
        </button>`;
     const auto = `<button type="button" class="deck-theme" role="radio" aria-checked="${state.theme === ''}" data-theme="" title="Let the AI choose">
-         <span class="deck-theme-sw deck-theme-auto">✨</span><span class="deck-theme-name">Auto</span></button>`;
+         <span class="deck-theme-sw deck-theme-auto"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span></span><span class="deck-theme-name">Auto</span></button>`;
     box.innerHTML = auto + (state.themes || []).map((t) => chip(t.slug, t.name, t.background, t.primary, t.accent)).join('');
     box.querySelectorAll('.deck-theme').forEach((b) => b.addEventListener('click', () => {
       state.theme = b.dataset.theme || '';
@@ -94,6 +94,11 @@ export function initDeckView({ toast }) {
   }
 
   /* ---------- result ---------- */
+  function themeName(slug) {
+    const t = (state.themes || []).find((x) => x.slug === slug);
+    const words = t ? t.name : String(slug || '').replace(/-/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
   function showResult(record, extra = {}) {
     state.current = record;
     const theme = extra.theme || record.theme || '';
@@ -101,8 +106,8 @@ export function initDeckView({ toast }) {
     const warnings = extra.warnings || record.warnings || [];
     const outline = extra.outline || record.outline || (record.deck && record.deck.slides) || [];
     $('deckResultTitle').textContent = record.title || (record.deck && record.deck.title) || 'Deck';
-    const themeName = (state.themes || []).find((t) => t.slug === theme);
-    $('deckResultTheme').textContent = themeName ? themeName.name : theme;
+    $('deckResultTheme').textContent = themeName(theme);
+    $('deckRegen').hidden = !state.lastInput; // only a deck designed in this visit can be designed again
     const w = $('deckWarnings');
     if (warnings.length) { w.hidden = false; w.innerHTML = warnings.map((x) => `<li>${esc(x)}</li>`).join(''); }
     else { w.hidden = true; w.innerHTML = ''; }
@@ -110,7 +115,7 @@ export function initDeckView({ toast }) {
       <li class="deck-slide">
         <span class="deck-slide-n">${i + 1}</span>
         <span class="deck-slide-badge">${esc(LAYOUT_LABEL[s.layout] || s.layout || '')}</span>
-        <span class="deck-slide-title">${esc(s.title || (s.layout === 'quote' ? 'Quote' : '—'))}</span>
+        <span class="deck-slide-title">${esc(s.title || (s.layout === 'quote' ? 'Quote' : 'No title'))}</span>
       </li>`).join('');
     $('deckResult').hidden = false;
     renderThemes();
@@ -132,7 +137,7 @@ export function initDeckView({ toast }) {
     } catch (ex) {
       toast && toast(ex.message || 'Could not render the deck', 'error');
     } finally {
-      btn.disabled = false; btn.textContent = 'Download .pptx';
+      btn.disabled = false; btn.textContent = 'Download PowerPoint';
     }
   }
 
@@ -143,15 +148,16 @@ export function initDeckView({ toast }) {
     try {
       const decks = (await deckList()).decks || [];
       if (!decks.length) { list.innerHTML = '<li class="work-empty">No decks yet. Design your first one above.</li>'; return; }
+      await ensureThemes();
       list.innerHTML = decks.map((d) => `
-        <li class="deck-card" data-id="${esc(d.id)}">
-          <button type="button" class="deck-card-open" data-id="${esc(d.id)}">
-            <span class="deck-card-title">${esc(d.title || 'Untitled deck')}</span>
-            <span class="deck-card-meta">${d.slideCount} slides · ${esc(d.theme || '')} · ${esc(relativeTime(d.createdAt))}</span>
+        <li class="rp-card" data-id="${esc(d.id)}">
+          <button type="button" class="rp-open deck-card-open" data-id="${esc(d.id)}">
+            <span class="rp-card-title">${esc(d.title || 'Untitled deck')}</span>
+            <span class="rp-card-meta">${d.slideCount} slides${d.theme ? ` · ${esc(themeName(d.theme))}` : ''} · ${esc(relativeTime(d.createdAt))}</span>
           </button>
-          <div class="deck-card-actions">
-            <button type="button" class="utility-ghost deck-card-dl" data-id="${esc(d.id)}" title="Download">⬇</button>
-            <button type="button" class="utility-ghost deck-card-del" data-id="${esc(d.id)}" title="Delete">✕</button>
+          <div class="rp-card-actions">
+            <button type="button" class="icon-btn ghost deck-card-dl" data-id="${esc(d.id)}" title="Download" aria-label="Download ${esc(d.title || 'this deck')}"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>
+            <button type="button" class="icon-btn ghost deck-card-del" data-id="${esc(d.id)}" data-title="${esc(d.title || 'this deck')}" title="Delete" aria-label="Delete ${esc(d.title || 'this deck')}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
           </div>
         </li>`).join('');
       list.querySelectorAll('.deck-card-open').forEach((b) => b.addEventListener('click', () => openDeck(b.dataset.id)));
@@ -160,6 +166,8 @@ export function initDeckView({ toast }) {
         catch (ex) { toast && toast(ex.message || 'Render failed', 'error'); }
       }));
       list.querySelectorAll('.deck-card-del').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirm({ title: 'Delete this deck?', detail: `"${b.dataset.title}" will be permanently deleted.`, okLabel: 'Delete' });
+        if (!ok) return;
         try { await deckDelete(b.dataset.id); if (state.current && state.current.id === b.dataset.id) { state.current = null; $('deckResult').hidden = true; } loadSaved(); }
         catch (ex) { toast && toast(ex.message || 'Delete failed', 'error'); }
       }));
@@ -170,7 +178,7 @@ export function initDeckView({ toast }) {
     try {
       const rec = (await deckGet(id)).record;
       showResult(rec);
-      $('deckResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      $('deckResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (ex) { toast && toast(ex.message || 'Could not open the deck', 'error'); }
   }
 

@@ -12,7 +12,7 @@ import {
   executiveDashboard, executiveCheckins, executiveCreateCheckin, executiveUpdateCheckin,
   executiveDeleteCheckin, executiveReport, executiveAsk, executiveRemind,
 } from './api.js';
-import { escapeHtml as esc, dateTime, relativeTime } from './work-ui.js';
+import { escapeHtml as esc, dateTime, relativeTime, labelCells } from './work-ui.js';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const AUDIENCE = { employee: 'Employees', manager: 'Managers', all: 'Everyone' };
@@ -106,7 +106,7 @@ export function initExecutiveView({ toast, confirm }) {
             ${totals ? `<p class="ex-card-totals">Today: ${totals}</p>` : ''}
           </div>
           <div class="ex-card-actions">
-            <button type="button" class="utility-primary" data-ex-act="report" data-id="${esc(c.id)}">Report</button>
+            <button type="button" class="utility-secondary" data-ex-act="report" data-id="${esc(c.id)}">Report</button>
             ${c.active && !t.asked ? `<button type="button" class="utility-secondary" data-ex-act="ask" data-id="${esc(c.id)}">Ask now</button>` : ''}
             ${c.active && t.asked && t.submitted < t.total ? `<button type="button" class="utility-secondary" data-ex-act="remind" data-id="${esc(c.id)}">Remind now</button>` : ''}
             <details class="work-menu">
@@ -218,9 +218,9 @@ export function initExecutiveView({ toast, confirm }) {
     const dates = [...new Set([r.date, ...(data.dates || [])])].sort().reverse();
     $('exReportDate').innerHTML = dates.map((d) => `<option value="${esc(d)}"${d === r.date ? ' selected' : ''}>${esc(prettyDay(d))}</option>`).join('');
     $('exReportKpis').innerHTML = [
-      kpi('submitted', `${r.submitted} / ${r.total}`, r.total && r.submitted === r.total ? 'ok' : ''),
-      ...r.fields.map((f) => kpi(`total ${f.label.toLowerCase()}`, r.totals[f.key] ?? 0)),
-      kpi('not submitted', r.missing.length, r.missing.length ? 'err' : 'ok'),
+      kpi('Submitted', `${r.submitted} / ${r.total}`, r.total && r.submitted === r.total ? 'ok' : ''),
+      ...r.fields.map((f) => kpi(`Total ${f.label.toLowerCase()}`, r.totals[f.key] ?? 0)),
+      kpi('Not submitted', r.missing.length, r.missing.length ? 'err' : 'ok'),
     ].join('');
     if (!r.asked) {
       $('exReportTable').innerHTML = `<tbody><tr><td class="work-empty">Nobody has been asked for this day yet. The Executive Agent asks at the scheduled time, or click "Ask now".</td></tr></tbody>`;
@@ -234,6 +234,7 @@ export function initExecutiveView({ toast, confirm }) {
           <td>${row.submittedAt ? `<time title="${esc(dateTime(row.submittedAt))}">${esc(relativeTime(row.submittedAt))}</time>` : ''}</td></tr>`;
       }).join('')}</tbody>
       <tfoot><tr><th scope="row">Total</th>${r.fields.map((f) => `<td class="num"><strong>${esc(String(r.totals[f.key] ?? 0))}</strong></td>`).join('')}<td colspan="2">${esc(`${r.submitted} of ${r.total} submitted`)}</td></tr></tfoot>`;
+    labelCells($('exReportTable'));
   }
   $('exReportDate').addEventListener('change', () => { if (state.reportId) loadReport(state.reportId, $('exReportDate').value).catch((e) => toast(e.message, 'error')); });
 
@@ -275,15 +276,15 @@ export function initExecutiveView({ toast, confirm }) {
     }
     const labels = Object.keys(d.fieldTotals || {});
     $('exPerfKpis').innerHTML = [
-      kpi('people', d.totals.people),
-      kpi('open tasks', d.totals.openTasks),
-      kpi('overdue', d.totals.overdue, d.totals.overdue ? 'err' : 'ok'),
-      kpi('completed (30 days)', d.totals.completed30d, 'ok'),
-      ...labels.map((l) => kpi(`${l.toLowerCase()} (7 days)`, d.fieldTotals[l])),
+      kpi('People', d.totals.people),
+      kpi('Open tasks', d.totals.openTasks),
+      kpi('Late', d.totals.overdue, d.totals.overdue ? 'err' : 'ok'),
+      kpi('Done in 30 days', d.totals.completed30d, 'ok'),
+      ...labels.map((l) => kpi(`${l} in 7 days`, d.fieldTotals[l])),
     ].join('');
     $('exPerfNote').textContent = `Check-ins and reported numbers cover ${prettyDay(d.since)} to ${prettyDay(d.today)}. Tasks completed cover the last 30 days.`;
     const people = d.people.slice().sort((a, b) => a.name.localeCompare(b.name));
-    $('exPerfTable').innerHTML = `<thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col" class="num">Open</th><th scope="col" class="num">Overdue</th><th scope="col" class="num">Done (30d)</th><th scope="col" class="num">Check-ins answered</th>${labels.map((l) => `<th scope="col" class="num">${esc(l)} (7d)</th>`).join('')}</tr></thead>
+    $('exPerfTable').innerHTML = `<thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col" class="num">Open</th><th scope="col" class="num">Late</th><th scope="col" class="num">Done (30d)</th><th scope="col" class="num">Check-ins answered</th>${labels.map((l) => `<th scope="col" class="num">${esc(l)} (7d)</th>`).join('')}</tr></thead>
       <tbody>${people.map((p) => {
         const rate = p.checkinsAsked ? Math.round((p.checkinsAnswered / p.checkinsAsked) * 100) : null;
         return `<tr><td>${esc(p.name)}</td><td>${esc(p.role)}</td><td class="num">${p.openTasks}</td>
@@ -291,6 +292,7 @@ export function initExecutiveView({ toast, confirm }) {
           <td class="num">${rate === null ? '<span class="ex-dash">–</span>' : `<span class="ex-chip is-${rate >= 90 ? 'ok' : rate >= 60 ? 'warn' : 'err'}">${p.checkinsAnswered}/${p.checkinsAsked}</span>`}</td>
           ${labels.map((l) => `<td class="num">${p.sums[l] ?? '<span class="ex-dash">–</span>'}</td>`).join('')}</tr>`;
       }).join('')}</tbody>`;
+    labelCells($('exPerfTable'));
   }
 
   $('exRefresh').addEventListener('click', () => setTab(state.tab));

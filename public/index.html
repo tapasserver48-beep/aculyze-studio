@@ -29,10 +29,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet" />
-  <link rel="stylesheet" href="css/aculyze-studio.css?v=20261216b" />
-  <link rel="stylesheet" href="css/work.css?v=20261216b" />
-  <link rel="stylesheet" href="css/theme-aurora.css?v=20261216b" />
-  <link rel="stylesheet" href="css/ui.css?v=20261216b" />
+  <link rel="stylesheet" href="css/aculyze-studio.css?v=20261216e" />
+  <link rel="stylesheet" href="css/work.css?v=20261216e" />
+  <link rel="stylesheet" href="css/theme-aurora.css?v=20261216e" />
+  <link rel="stylesheet" href="css/ui.css?v=20261216e" />
 </head>
 <body data-view="home">
   <div id="app" class="app">
@@ -215,23 +215,7 @@
 
           <!-- ---------- ZARA WORKSPACE ---------- -->
           <section id="view-zara" class="agent-view" data-agent="zara">
-            <div class="zara-workspace">
-              <header class="zara-workspace-header">
-                <h1>Zara Gen AI</h1>
-                <p>Your AI assistant for research, web browsing, analysis, writing and automation.</p>
-              </header>
-              <div class="zara-workspace-content">
-                <div class="zara-empty-state" id="zaraEmptyState">
-                  <p>Select a conversation or start a new chat.</p>
-                </div>
-                <div class="zara-conversation-list" id="zaraConversationList" role="list">
-                  <!-- Conversation list items rendered by JS -->
-                </div>
-              </div>
-              <div class="zara-workspace-footer">
-                <span class="zara-workspace-title">Zara Gen AI</span>
-              </div>
-            </div>
+            <!-- The chat itself is in the panel below (#copilot), which fills this page. -->
           </section>
 
           <!-- ---------- HOME ---------- -->
@@ -416,27 +400,17 @@
           <!-- ---------- SALES (dashboard center) ---------- -->
           <section id="view-sales" class="agent-view" data-agent="sales">
 
-            <!-- Header: identity + live status + filters -->
-            <div class="page-header">
-              <div class="page-header-content">
-                <div class="sd-identity">
-                  <h1>Sales overview</h1>
-                </div>
+            <header class="work-head">
+              <div class="work-head-text">
+                <h2>Sales Agent</h2>
+                <p class="work-summary sd-live is-idle" id="salesLive" aria-live="polite"><span class="sd-live-dot" aria-hidden="true"></span><span id="salesLiveText">Connecting…</span> <span id="salesLastUpdated"></span></p>
               </div>
-              <div class="sd-controls">
-                <div class="sd-live is-idle" id="salesLive">
-                  <span class="sd-live-dot" aria-hidden="true"></span>
-                  <span class="sd-live-text" id="salesLiveText">Connecting…</span>
-                  <span class="sd-live-sep" aria-hidden="true"></span>
-                  <span class="sd-live-time" id="salesLastUpdated">Last updated —</span>
-                </div>
-                <div class="sales-filters">
-                  <label class="sd-field"><span>From</span><input type="date" id="salesDateFrom" aria-label="Date from"></label>
-                  <label class="sd-field"><span>To</span><input type="date" id="salesDateTo" aria-label="Date to"></label>
-                  <button class="period-select sd-refresh" id="salesRefresh" type="button"><span>Refresh data</span></button>
-                </div>
+              <div class="sales-filters">
+                <label class="ex-field">From<input type="date" id="salesDateFrom"></label>
+                <label class="ex-field">To<input type="date" id="salesDateTo"></label>
+                <button class="utility-secondary sd-refresh" id="salesRefresh" type="button"><span>Refresh data</span></button>
               </div>
-            </div>
+            </header>
 
             <div id="salesState" class="sales-state" hidden></div>
             <div class="data-note" id="salesDataNote" role="status">Loading Aculyze LMS data…</div>
@@ -445,21 +419,15 @@
             <div class="kpi-grid" id="salesKpis">
               <button class="kpi-card kpi-customers" type="button" data-context="customers">
                 <span class="kpi-top">
-                  <span class="kpi-ico" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1.6a3.4 3.4 0 0 0-3.4-3.4H6.4A3.4 3.4 0 0 0 3 18.4V20"/><circle cx="9.5" cy="8" r="3.4"/><path d="M21 20v-1.6a3.4 3.4 0 0 0-2.6-3.3"/><path d="M15.5 4.7a3.4 3.4 0 0 1 0 6.6"/></svg>
-                  </span>
-                  <span class="kpi-label">Total customers</span>
+                  <span class="kpi-label">Customers</span>
                 </span>
                 <strong>—</strong>
-                <span class="kpi-meta"><span class="kpi-hint">On record in Aculyze LMS</span></span>
+                <span class="kpi-meta"><span class="kpi-hint">In the LMS</span></span>
               </button>
 
               <button class="kpi-card kpi-revenue" type="button" data-context="total_sales">
                 <span class="kpi-top">
-                  <span class="kpi-ico" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M17 14.5h1.5"/></svg>
-                  </span>
-                  <span class="kpi-label">Total revenue</span>
+                  <span class="kpi-label">Revenue</span>
                 </span>
                 <strong>—</strong>
                 <span class="kpi-meta">
@@ -470,10 +438,7 @@
 
               <button class="kpi-card kpi-orders" type="button" data-context="orders">
                 <span class="kpi-top">
-                  <span class="kpi-ico" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.8h12v18.4l-3-1.8-3 1.8-3-1.8-3 1.8z"/><path d="M9.2 8.2h5.6"/><path d="M9.2 12.2h5.6"/></svg>
-                  </span>
-                  <span class="kpi-label">Total purchase orders</span>
+                  <span class="kpi-label">Purchase orders</span>
                 </span>
                 <strong>—</strong>
                 <span class="kpi-meta">
@@ -487,8 +452,7 @@
             <div class="sd-row sd-row-primary">
               <section class="data-panel sd-panel-revenue">
                 <div class="panel-title">
-                  <div><h2>Revenue performance</h2><p>Month-by-month revenue from Aculyze LMS</p></div>
-                  <span class="live-label">ACULYZE LMS</span>
+                  <div><h2>Revenue</h2><p>By month</p></div>
                 </div>
                 <div class="sd-metrics" id="revenueMetrics"></div>
                 <svg id="revenueChart" class="sales-chart sd-chart-lg" role="img" aria-label="Monthly revenue chart"></svg>
@@ -498,7 +462,6 @@
               <section class="data-panel sd-panel-employee">
                 <div class="panel-title">
                   <div><h2>Sales by employee</h2><p>Ranked by revenue</p></div>
-                  <span class="live-label">ACULYZE LMS</span>
                 </div>
                 <div id="employeeData" class="data-empty">No data</div>
               </section>
@@ -508,8 +471,7 @@
             <div class="sd-row sd-row-secondary">
               <section class="data-panel sd-panel-orders">
                 <div class="panel-title">
-                  <div><h2>Orders trend</h2><p>Month-by-month order volume</p></div>
-                  <span class="live-label">ACULYZE LMS</span>
+                  <div><h2>Orders</h2><p>By month</p></div>
                 </div>
                 <svg id="ordersChart" class="sales-chart sd-chart-sm" role="img" aria-label="Monthly orders chart"></svg>
                 <div id="ordersChartEmpty" class="chart-empty" hidden>No chart data for this period.</div>
@@ -517,8 +479,7 @@
 
               <section class="data-panel sd-panel-status">
                 <div class="panel-title">
-                  <div><h2>Sales status</h2><p>Proposal outcomes by status</p></div>
-                  <span class="live-label">ACULYZE LMS</span>
+                  <div><h2>Proposals</h2><p>By result</p></div>
                 </div>
                 <div id="statusData" class="data-empty">No data</div>
               </section>
@@ -529,7 +490,6 @@
               <section class="data-panel leads-table-panel">
                 <div class="panel-title">
                   <div><h2>Lead pipeline</h2><p>Open opportunities</p></div>
-                  <span class="live-label">ACULYZE LMS</span>
                 </div>
                 <div class="sd-metrics" id="leadsMetrics"></div>
                 <div class="table-wrap" id="leadsTableWrap">
@@ -544,8 +504,7 @@
 
               <section class="data-panel sales-table-panel">
                 <div class="panel-title">
-                  <div><h2>Recent sales</h2><p>Latest proposals from Aculyze LMS</p></div>
-                  <span class="live-label">ACULYZE LMS</span>
+                  <div><h2>Recent sales</h2><p>Latest proposals</p></div>
                 </div>
                 <div class="sd-metrics" id="salesMetrics"></div>
                 <div class="table-wrap" id="salesTableWrap">
@@ -563,8 +522,7 @@
             <!-- Row 4: Customers (full width) -->
             <section class="data-panel customers-table-panel">
               <div class="panel-title">
-                <div><h2>Customers</h2><p>Account list from Aculyze LMS</p></div>
-                <span class="live-label">ACULYZE LMS</span>
+                <div><h2>Customers</h2><p>Newest accounts in the LMS</p></div>
               </div>
               <div class="sd-metrics" id="customersMetrics"></div>
               <div class="table-wrap" id="customersTableWrap">
@@ -1776,13 +1734,13 @@
               <header class="work-head">
                 <div class="work-head-text">
                   <h2>Research Analyst</h2>
-                  <p class="work-summary">Give a brief and get a structured report with cited sources from the web. Reports are saved so you can reopen and export them.</p>
+                  <p class="work-summary">Give a brief and get a report with sources from the web.</p>
                 </div>
               </header>
 
               <form class="ex-form rp-brief" id="rpForm" novalidate>
                 <label class="ex-field ex-wide">What should I research?
-                  <textarea name="brief" rows="2" maxlength="2000" placeholder="e.g. Compare the top CRM tools for small businesses in India, with pricing and WhatsApp support." required></textarea>
+                  <textarea name="brief" rows="3" maxlength="2000" placeholder="e.g. Compare the top CRM tools for small businesses in India, with pricing and WhatsApp support." required></textarea>
                 </label>
                 <p class="tm-form-error" id="rpError" role="alert" hidden></p>
                 <div class="tm-ai-actions">
@@ -1809,13 +1767,13 @@
               <header class="work-head">
                 <div class="work-head-text">
                   <h2>Sales Outreach</h2>
-                  <p class="work-summary">Research a prospect and draft a personalized first-touch email. Nothing is sent without your approval.</p>
+                  <p class="work-summary">Research a company and draft a first email. Nothing is sent without your approval.</p>
                 </div>
               </header>
 
               <form class="ex-form sdr-brief" id="sdrForm" novalidate>
                 <div class="ex-form-grid">
-                  <label class="ex-field">Company <span class="ex-hint">required</span>
+                  <label class="ex-field">Company <span class="ex-hint">(required)</span>
                     <input name="company" type="text" maxlength="160" placeholder="Acme Robotics" required>
                   </label>
                   <label class="ex-field">Contact name
@@ -1831,7 +1789,7 @@
                     <select name="tone"><option value="friendly and professional">Friendly &amp; professional</option><option value="warm and casual">Warm &amp; casual</option><option value="formal and concise">Formal &amp; concise</option></select>
                   </label>
                   <label class="ex-field ex-wide">What do you offer / your goal?
-                    <input name="goal" type="text" maxlength="500" placeholder="We cut robot onboarding time by automating fleet setup — want a 15-min intro.">
+                    <input name="goal" type="text" maxlength="500" placeholder="We set up new robots in one afternoon. Goal: a 15-minute call.">
                   </label>
                   <label class="ex-field ex-wide">Extra context <span class="ex-hint">(optional notes the email can use)</span>
                     <textarea name="context" rows="2" maxlength="1000" placeholder="Met their CTO at a conference; they're expanding to a new warehouse."></textarea>
@@ -1880,7 +1838,7 @@
               <header class="work-head">
                 <div class="work-head-text">
                   <h2>Data Analyst</h2>
-                  <p class="work-summary">Upload a spreadsheet and ask questions in plain English. Every figure is computed from your data, never guessed.</p>
+                  <p class="work-summary">Ask questions about a spreadsheet. Every number is calculated from your file.</p>
                 </div>
                 <div class="work-head-actions">
                   <button class="utility-secondary" id="dataChange" type="button" hidden>Change file</button>
@@ -1891,8 +1849,9 @@
 
               <div class="data-drop" id="dataDrop">
                 <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
-                <p><strong>Drop a CSV or Excel file here</strong>, or <button type="button" class="data-link" id="dataPick">choose a file</button></p>
-                <small>.csv, .tsv, .xlsx — up to 50,000 rows. Your data stays on this server for the session and is not saved.</small>
+                <p><strong>Drop a CSV or Excel file here</strong> or</p>
+                <button type="button" class="utility-primary" id="dataPick">Choose a file</button>
+                <small>CSV or Excel, up to 50,000 rows. The file is used for this session only and is not saved.</small>
                 <p class="tm-form-error" id="dataError" role="alert" hidden></p>
               </div>
 
@@ -1931,30 +1890,37 @@
               <header class="work-head">
                 <div class="work-head-text">
                   <h2>Deck Designer</h2>
-                  <p class="work-summary">Describe a presentation and the AI designs it — themed layouts and native charts — then download an editable PowerPoint.</p>
+                  <p class="work-summary">Describe a presentation and get a PowerPoint file you can edit.</p>
                 </div>
               </header>
 
-              <form class="deck-form" id="deckForm">
-                <label class="deck-label" for="deckTopic">What's the deck about?</label>
-                <textarea id="deckTopic" rows="2" maxlength="400" placeholder="e.g. Q4 business review for the leadership team" required></textarea>
-                <div class="deck-row">
-                  <div><label for="deckAudience">Audience</label><input id="deckAudience" type="text" maxlength="120" placeholder="e.g. executives" autocomplete="off"></div>
-                  <div><label for="deckTone">Tone</label><input id="deckTone" type="text" maxlength="80" placeholder="e.g. confident, concise" autocomplete="off"></div>
-                  <div class="deck-count"><label for="deckCount">Slides</label><input id="deckCount" type="number" min="3" max="20" value="8"></div>
+              <form class="ex-form" id="deckForm">
+                <div class="ex-form-grid">
+                  <label class="ex-field ex-wide">What is the deck about?
+                    <textarea id="deckTopic" rows="3" maxlength="400" placeholder="Year review for the leadership team" required></textarea>
+                  </label>
+                  <label class="ex-field">Audience
+                    <input id="deckAudience" type="text" maxlength="120" placeholder="Managers" autocomplete="off">
+                  </label>
+                  <label class="ex-field">Tone
+                    <input id="deckTone" type="text" maxlength="80" placeholder="Confident and short" autocomplete="off">
+                  </label>
+                  <label class="ex-field">Slides
+                    <input id="deckCount" type="number" min="3" max="20" value="8" inputmode="numeric">
+                  </label>
                 </div>
                 <details class="deck-source">
-                  <summary>Add source material (optional) — grounds the deck in your real facts &amp; numbers</summary>
-                  <textarea id="deckSource" rows="5" maxlength="6000" placeholder="Paste notes, bullet points, figures… the AI will use only these numbers."></textarea>
+                  <summary>Add your own facts and numbers (optional)</summary>
+                  <textarea id="deckSource" rows="5" maxlength="6000" aria-label="Your facts and numbers" placeholder="Paste notes or figures. The AI uses only the numbers you give here."></textarea>
                 </details>
                 <div class="deck-theme-wrap">
-                  <span class="deck-label">Theme</span>
+                  <span class="ex-field">Theme</span>
                   <div class="deck-themes" id="deckThemes" role="radiogroup" aria-label="Theme"></div>
                 </div>
-                <div class="work-head-actions">
+                <p class="tm-form-error" id="deckError" role="alert" hidden></p>
+                <div class="tm-ai-actions">
                   <button type="submit" class="utility-primary" id="deckRun">Design the deck</button>
                 </div>
-                <p class="tm-form-error" id="deckError" role="alert" hidden></p>
               </form>
 
               <div class="deck-trail" id="deckTrail" hidden>
@@ -1965,18 +1931,18 @@
               <div class="deck-result" id="deckResult" hidden>
                 <div class="deck-result-head">
                   <div class="deck-result-title"><h3 id="deckResultTitle"></h3><span class="deck-theme-chip" id="deckResultTheme"></span></div>
-                  <div class="work-head-actions">
-                    <button type="button" class="utility-secondary" id="deckRegen">Regenerate</button>
-                    <button type="button" class="utility-primary" id="deckDownload">Download .pptx</button>
+                  <div class="deck-result-actions">
+                    <button type="button" class="utility-secondary" id="deckRegen" hidden>Design again</button>
+                    <button type="button" class="utility-primary" id="deckDownload">Download PowerPoint</button>
                   </div>
                 </div>
                 <ul class="deck-warnings" id="deckWarnings" hidden></ul>
                 <ol class="deck-outline" id="deckOutline"></ol>
               </div>
 
-              <section class="deck-saved">
+              <section class="rp-saved">
                 <h3>Saved decks</h3>
-                <ul class="deck-list" id="deckList"></ul>
+                <ul class="rp-list" id="deckList"></ul>
               </section>
             </div>
           </section>
@@ -1987,7 +1953,7 @@
               <header class="work-head">
                 <div class="work-head-text">
                   <h2>Meeting Prep</h2>
-                  <p class="work-summary">Get a briefing for an upcoming meeting — what the other company does, recent news, talking points and questions, with cited sources.</p>
+                  <p class="work-summary">Get a brief on the other company, with talking points, questions and sources.</p>
                 </div>
               </header>
 
@@ -1998,7 +1964,7 @@
 
               <form class="ex-form mp-form" id="mpForm" novalidate>
                 <div class="ex-form-grid">
-                  <label class="ex-field ex-wide">Meeting <span class="ex-hint">title or purpose</span>
+                  <label class="ex-field ex-wide">Meeting <span class="ex-hint">(title or purpose)</span>
                     <input name="title" type="text" maxlength="200" placeholder="Intro call with Globex" required>
                   </label>
                   <label class="ex-field">Other company
@@ -2093,8 +2059,6 @@
             <button type="button" data-agent="sales" role="menuitem">Sales Agent <small>Business Intelligence</small></button>
           </div>
 
-          <div class="copilot-status"><span class="dot"></span><span id="copilotStatusText" role="status">Ready</span></div>
-
           <!-- ZARA CONVERSATIONS PANEL -->
           <section class="zara-conversations" id="zaraConversations" aria-label="Zara conversations">
             <!-- A <label for> so tapping anywhere on the 44px pill focuses the
@@ -2104,7 +2068,7 @@
                  the accessible name comes from there. -->
             <label class="conversation-search" for="zaraConversationSearch">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
-              <input id="zaraConversationSearch" type="search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off" />
+              <input id="zaraConversationSearch" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" />
             </label>
             <div class="conversation-list" id="conversationList" role="list">
               <!-- Conversation list items rendered by JS -->
@@ -2122,14 +2086,10 @@
               </button>
               <h2 class="conversation-title" id="conversationTitle">New conversation</h2>
               <div class="conversation-meta">
-                <span class="conversation-last-updated" id="conversationLastUpdated">Just now</span>
+                <span class="conversation-last-updated" id="conversationLastUpdated"></span>
               </div>
             </div>
             <div class="conversation-messages" id="conversationMessages" role="main">
-              <!-- Conversation messages rendered by JS -->
-              <div class="conversation-empty" id="conversationEmptyDetail">
-                No messages yet. Send a message to get started.
-              </div>
             </div>
             <div class="conversation-composer">
               <div class="composer zara-composer" data-agent-input="zara">
@@ -2167,7 +2127,7 @@
                   <button class="btn-stop" id="zaraStop" type="button" aria-label="Stop Zara" hidden>Stop</button>
                 </div>
               </div>
-              <p class="composer-hint">Enter to send · Shift + Enter for a new line · Paste or drop images to attach</p>
+              <p class="composer-hint">Enter sends. Shift + Enter starts a new line.</p>
             </div>
           </section>
         </aside>
@@ -2351,7 +2311,7 @@
   <script type="module" src="js/voice.js"></script>
   <script type="module" src="js/api.js"></script>
   <script type="module" src="js/mascot.js"></script>
-  <script type="module" src="js/aculyze-studio.js?v=20261216d"></script>
+  <script type="module" src="js/aculyze-studio.js?v=20261216g"></script>
   <script type="module" src="js/voice-assistant.js?v=20261216a"></script>
 </body>
 </html>

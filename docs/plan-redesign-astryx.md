@@ -4,8 +4,9 @@ Make the Studio easier to find your way around, comfortable on a phone, and
 modern enough to show to clients. Every feature keeps working while screens are
 changed one group at a time.
 
-**Status:** stage 1 (frame) is built and its look approved. Stage 2 (Home, Inbox,
-Tasks, Sales Health) is built. Stages 3 and 4 are planned. The Astryx skill is installed for this project.
+**Status:** stages 1 and 2 (frame, Home, Inbox, Tasks, Sales Health) are live (commit
+24bf997). Stage 3 (Zara and the AI employees) is built. Stage 4 is planned.
+The Astryx skill is installed for this project.
 
 ## What Astryx is
 
@@ -136,6 +137,19 @@ Each stage is tested and can go live on its own.
 - **Sales Health:** same content, new buttons and sizes. Print and Excel unchanged.
 - Text and corner sizes in `work.css` now follow the fixed steps, so the AI employee pages
   already use them too. The old Home styles are deleted.
+
+### Built in stage 3
+
+- **Zara page:** the chat list and the open chat sit side by side; on a phone, one at a time.
+  New opens an empty chat with suggestions and saves it with the first message.
+- **Replies stay in their own chat:** `chatOnScreen(conv)` guards every place a reply is drawn,
+  so switching chats while Zara writes never mixes two chats.
+- **AI employee pages:** one form, one saved list and one report style. Deleting always asks.
+- **Sales Agent:** one colour for the charts, month names, exact numbers on hover.
+- **Phone:** result tables become cards with column names (`labelCells` in `work-ui.js`);
+  Sales tables and the data preview slide inside their own box.
+- **Fixed from stage 1:** pin and delete icons of saved chats showed over other pages on a phone.
+- `sw.js` cache is `aculyze-v3`, so no browser mixes old and new files.
 
 ## Risks
 
