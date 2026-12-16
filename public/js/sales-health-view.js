@@ -425,19 +425,25 @@ export function initSalesHealthView({ toast, confirm }) {
   function mailAccountHtml(m) {
     const g = m.gmail;
     const button = (what, label, cls = 'utility-secondary') => `<button type="button" class="${cls}" data-sh-save="${what}">${label}</button>`;
+    /** tone: ok | off | err. acts sit on the right, or below on a phone. */
+    const row = (tone, ic, title, chip, text, acts = '') => `<li class="settings-row sh-set is-${tone}"><div class="sh-set-main"><span class="sh-set-icon">${icon(ic)}</span><div><strong>${title}${chip ? `<span class="ex-chip ${{ ok: 'is-ok', off: 'is-muted', err: 'is-err' }[tone]}">${chip}</span>` : ''}</strong><small>${text}</small></div></div>${acts ? `<div class="sh-set-acts">${acts}</div>` : ''}</li>`;
+    const test = button('mailtest', 'Send me a test');
+    const leave = button('maildisconnect', 'Disconnect');
     let account;
-    if (!g.configured) account = `<p class="sh-sync is-err">${icon('error')}<span>Google is not set up on this server, so Gmail cannot be connected.</span></p>`;
-    else if (!g.connected) account = `<p class="sh-sync is-off">${icon('mail')}<span>No Gmail account is connected. Use one that is only for these reports. The Studio can send from it, but cannot read it.</span></p><div class="sh-mail-acts">${button('mailconnect', 'Connect Gmail', 'utility-primary')}</div>`;
-    else if (g.problem) account = `<p class="sh-sync is-err">${icon('error')}<span><strong>${esc(g.account)}</strong> does not work. ${esc(g.problem.message)}${m.on ? ' Until then, managers and admins get the report in their Inbox.' : ''}</span></p><div class="sh-mail-acts">${button('mailconnect', 'Connect again', 'utility-primary')}${button('mailtest', 'Send me a test')}${button('maildisconnect', 'Disconnect')}</div>`;
-    else account = `<p class="sh-sync">${icon('check_circle')}<span>Sends from <strong>${esc(g.account)}</strong></span></p><div class="sh-mail-acts">${button('mailtest', 'Send me a test')}${button('maildisconnect', 'Disconnect')}</div>`;
+    if (!g.configured) account = row('err', 'mail', 'Gmail account', 'Not available', 'Google is not set up on this server, so Gmail cannot be connected.');
+    else if (!g.connected) account = row('off', 'mail', 'Gmail account', 'Not connected', 'Use an account that is only for these reports. The Studio can send from it, but cannot read it.', button('mailconnect', 'Connect Gmail', 'utility-primary'));
+    else if (g.problem) account = row('err', 'mail', 'Gmail account', 'Not working', `<b>${esc(g.account)}</b>: ${esc(g.problem.message)}${m.on ? ' Until then, managers and admins get the report in their Inbox.' : ''}`, button('mailconnect', 'Connect again', 'utility-primary') + test + leave);
+    else account = row('ok', 'mail', 'Gmail account', 'Connected', `Sends from <b>${esc(g.account)}</b>`, test + leave);
     const sending = m.on
-      ? `<p class="sh-sync">${icon('check_circle')}<span><strong>Sending is on.</strong> ${m.next ? `Next email: ${longDay(m.next)}, ${esc(m.time)}.` : 'No workday in the next 60 days.'}</span></p><div class="sh-mail-acts">${button('mailoff', 'Turn off')}</div>`
-      : `<p class="sh-sync is-off">${icon('pause_circle')}<span><strong>Sending is off.</strong> Nobody gets this email. ${g.connected ? 'Send yourself a test first, then turn it on.' : 'You can turn it on after you connect Gmail.'}</span></p>${g.connected ? `<div class="sh-mail-acts">${button('mailon', 'Turn on', 'utility-primary')}</div>` : ''}`;
-    return `<h4 class="sh-h4">Gmail account</h4>${account}<h4 class="sh-h4">Sending</h4>${sending}`;
+      ? row('ok', 'send', 'Evening email', 'On', m.next ? `Next email: ${longDay(m.next)}, ${esc(m.time)}` : 'No workday in the next 60 days.', button('mailoff', 'Turn off'))
+      : row('off', 'send', 'Evening email', 'Off', g.connected ? 'Nobody gets it. Send yourself a test first, then turn it on.' : 'Nobody gets it. You can turn it on after you connect Gmail.', g.connected ? button('mailon', 'Turn on', 'utility-primary') : '');
+    const time = `<li class="settings-row sh-set is-off"><div class="sh-set-main"><span class="sh-set-icon">${icon('schedule')}</span><div><strong>Send time</strong><small>On workdays, ${esc(m.timeZone)} time</small></div></div>
+      <form class="sh-set-acts" id="shMailTime" novalidate><input type="time" name="time" value="${esc(m.time)}" aria-label="Send time"><button type="submit" class="utility-secondary" data-sh-save="mailtime">Save time</button></form></li>`;
+    return `<ul class="settings-list">${account}${sending}${time}</ul>`;
   }
 
   function mailLogHtml(m) {
-    if (!m.log.length) return '<h4 class="sh-h4">Last 14 days</h4><p class="ex-note">No emails yet.</p>';
+    if (!m.log.length) return '<h4 class="sh-h4">Last 14 days</h4><div class="sh-card"><p class="sh-card-empty">No emails yet. Every email and test shows up here.</p></div>';
     const time = (at) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: m.timeZone });
     const chip = (r) => `<span class="ex-chip ${MAIL_STATUS[r.status][1]}">${MAIL_STATUS[r.status][0]}</span>`;
     const sum = (rows) => {
@@ -448,8 +454,8 @@ export function initSalesHealthView({ toast, confirm }) {
       const sent = real.filter((r) => r.status === 'sent').length;
       return `${sent} of ${real.length} sent`;
     };
-    return `<h4 class="sh-h4">Last 14 days</h4>${m.log.map((d, i) => `<details class="sh-log" ${i ? '' : 'open'}><summary>${longDay(d.date)}<span class="sh-sub">${sum(d.rows)}</span></summary>
-      <ul class="sh-list sh-mail-log">${d.rows.map((r) => `<li><strong>${r.kind === 'day' ? 'Daily email' : `${esc(r.name || r.email)}${r.name ? `<small>${esc(r.email)}</small>` : ''}`}</strong><span>${r.kind === 'test' ? 'Test. ' : ''}${time(r.at)}${r.error ? `. ${esc(r.error)}` : ''}${r.inbox ? ' A copy is in their Inbox.' : ''}</span>${chip(r)}</li>`).join('')}</ul></details>`).join('')}`;
+    return `<h4 class="sh-h4">Last 14 days</h4><div class="sh-card">${m.log.map((d, i) => `<details class="sh-log" ${i ? '' : 'open'}><summary>${longDay(d.date)}<span class="sh-sub">${sum(d.rows)}</span></summary>
+      <ul class="sh-list sh-mail-log">${d.rows.map((r) => `<li><strong>${r.kind === 'day' ? 'Daily email' : `${esc(r.name || r.email)}${r.name ? `<small>${esc(r.email)}</small>` : ''}`}</strong><span>${r.kind === 'test' ? 'Test. ' : ''}${time(r.at)}${r.error ? `. ${esc(r.error)}` : ''}${r.inbox ? ' A copy is in their Inbox.' : ''}</span>${chip(r)}</li>`).join('')}</ul></details>`).join('')}</div>`;
   }
 
   function mailHtml(m) {
@@ -461,23 +467,21 @@ export function initSalesHealthView({ toast, confirm }) {
     return `<section class="sh-block"><div class="cs-section-head"><h3>Daily email</h3></div>
         <p class="ex-note">A sales report about the same day, on workdays. Managers get their own team. Admins get everyone.</p>
         ${mailAccountHtml(m)}
-        <form class="sh-row-form" id="shMailTime" novalidate><label class="ex-field">Send at (${esc(m.timeZone)})<input type="time" name="time" value="${esc(m.time)}"></label>
-          <button type="submit" class="utility-primary" data-sh-save="mailtime">Save time</button></form>
         <h4 class="sh-h4">Who gets it</h4>
-        <ul class="sh-list sh-mail-list">${m.receivers.map((r) => `<li><strong>${esc(r.name)}<small>${esc(r.email)}</small></strong><span>${r.skip ? `Gets no email. ${esc(r.skip)}.` : `${r.everyone ? 'Everyone' : 'Their team'}, ${people(r.people)}`}</span></li>`).join('')}
+        <div class="sh-card"><ul class="sh-list sh-mail-list">${m.receivers.map((r) => `<li><strong>${esc(r.name)}<small>${esc(r.email)}</small></strong><span>${r.skip ? `Gets no email. ${esc(r.skip)}.` : `${r.everyone ? 'Everyone' : 'Their team'}, ${people(r.people)}`}</span></li>`).join('')}
           ${m.extra.map((e) => `<li><strong>${esc(e)}</strong><span>Everyone, extra address</span><button type="button" class="utility-secondary" data-sh-save="unmail" data-id="${esc(e)}" aria-label="Remove ${esc(e)}">Remove</button></li>`).join('')}</ul>
-        ${old ? `<div class="sh-note sh-mail-old">${icon('info')}<p><strong>${esc(old)}</strong> was saved in Command Centre in this browser. That box is gone; it never sent anything.</p><button type="button" class="utility-secondary" data-sh-save="mailold">Add it here</button><button type="button" class="utility-secondary" data-sh-save="mailforget">Ignore</button></div>` : ''}
+        ${old ? `<div class="sh-mail-old">${icon('info')}<p><strong>${esc(old)}</strong> was saved in Command Centre in this browser. That box is gone; it never sent anything.</p><button type="button" class="utility-secondary" data-sh-save="mailold">Add it here</button><button type="button" class="utility-secondary" data-sh-save="mailforget">Ignore</button></div>` : ''}
         <form class="sh-row-form sh-mail-add" id="shMailAdd" novalidate><label class="ex-field">Another address<input type="email" name="email" maxlength="254" placeholder="name@company.com" autocomplete="off"></label>
-          <button type="submit" class="utility-secondary" data-sh-save="mailadd">Add address</button></form>
+          <button type="submit" class="utility-secondary" data-sh-save="mailadd">Add address</button></form></div>
         <h4 class="sh-h4">Preview</h4>
-        <form class="sh-row-form" id="shMailPreview" novalidate>
+        <div class="sh-card"><form class="sh-row-form" id="shMailPreview" novalidate>
           <label class="ex-field">Report for<select name="user">${m.receivers.map((r) => `<option value="${esc(r.id)}" ${r.id === chosen.user ? 'selected' : ''}>${esc(r.name)}${r.everyone ? ' (everyone)' : ' (their team)'}</option>`).join('')}</select></label>
           <label class="ex-field">Day<input type="date" name="date" value="${esc(chosen.date)}" min="${esc(m.min)}" max="${esc(m.today)}"></label>
           <button type="submit" class="utility-primary" data-sh-save="preview">Show preview</button></form>
         ${p ? `<div class="sh-mail">
           ${p.dayOff ? `<div class="sh-note">${icon('event_busy')}<p><strong>No email goes out for this day.</strong> ${esc(p.dayOff)}.</p></div>` : ''}
           <p class="sh-mail-head"><span><small>Subject</small>${esc(p.subject)}</span><button type="button" class="utility-secondary sh-tool" data-sh-mailexcel>${icon('download')}Attached Excel file</button></p>
-          <iframe title="Preview of the email" sandbox="allow-same-origin" srcdoc="${esc(p.html)}"></iframe></div>` : ''}
+          <iframe title="Preview of the email" sandbox="allow-same-origin" srcdoc="${esc(p.html)}"></iframe></div>` : ''}</div>
         ${mailLogHtml(m)}</section>`;
   }
 

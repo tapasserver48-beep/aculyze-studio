@@ -256,17 +256,39 @@ html[data-theme] .sh-periods button[aria-pressed="true"] { background: var(--acc
 .sh-list strong small { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--text-sub); overflow-wrap: anywhere; }
 .sh-list strong { overflow-wrap: anywhere; min-width: 0; }
 @media (min-width: 761px) { .sh-mail-list li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 96px; } }
-.sh-sync.is-off .material-symbols-outlined { color: var(--text-sub); }
-.sh-mail-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.sh-mail-old { align-items: center; flex-wrap: wrap; margin-top: var(--space-3); }
-.sh-mail-old p { flex: 1 1 240px; }
-.sh-mail-log { margin-top: var(--space-2); }
-#shMailTime { margin-top: var(--space-4); }
+/* Daily email: one card per subject, rows with the button on the right */
+.settings-row.sh-set { padding: var(--space-4); }
+.settings-row > .sh-set-main { display: flex; align-items: center; gap: var(--space-3); min-width: 0; flex: 1 1 auto; }
+.sh-set-main > div { min-width: 0; }
+.settings-row.sh-set strong { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.sh-set small b { font-weight: 600; color: var(--text); }
+.sh-set-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-ink); }
+.sh-set-icon .material-symbols-outlined { font-size: 22px; }
+.sh-set-acts { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); margin: 0; }
+.sh-set-acts input { box-sizing: border-box; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
+.sh-card { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.sh-card > .sh-list { border: 0; border-radius: 0; }
+.sh-card > .sh-row-form { margin: 0; padding: var(--space-4); }
+.sh-card > * + * { border-top: 1px solid var(--border); }
+.sh-card-empty { margin: 0; padding: var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
+.sh-card > .sh-mail { border-width: 1px 0 0; border-radius: 0; }
+.sh-card > .sh-log { border-bottom: 0; }
+.sh-card > .sh-log:first-child { border-top: 0; }
+.sh-card .sh-log summary { padding: var(--space-3) var(--space-4); }
+.sh-card .sh-mail-log { margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.sh-mail-old { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--accent-soft); font-size: var(--text-md); }
+.sh-mail-old p { flex: 1 1 240px; margin: 0; }
+.sh-mail-old .material-symbols-outlined { color: var(--accent-ink); }
+@media (max-width: 760px) {
+  .settings-row.sh-set { flex-direction: column; align-items: stretch; gap: var(--space-3); }
+  .settings-row > .sh-set-main { align-items: flex-start; }
+  .sh-set-acts { justify-content: flex-start; }
+  .sh-set-acts > * { flex: 1 1 auto; }
+}
 @media (min-width: 761px) { .sh-mail-log li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 110px; } }
 .sh-mail-log .ex-chip { justify-self: end; }
 @media (max-width: 760px) { .sh-mail-log .ex-chip { grid-row: 1; grid-column: 2; } .sh-mail-log li span:not(.ex-chip) { grid-column: 1 / -1; } }
 .sh-log summary .sh-sub { margin-left: var(--space-3); font-weight: 400; }
-.sh-mail-add { margin-top: var(--space-3); }
 .sh-mail-add .ex-field { flex: 0 1 320px; }
 .sh-mail { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
 .sh-mail .sh-note { margin: var(--space-4) var(--space-4) 0; }
