@@ -1737,8 +1737,12 @@ export async function dealDelete(id) { return authRequest(dl(`/${enc(id)}`), { m
 
 // ---- Sales Health (Phase 05.3) ----
 const sh = (p) => `/api/sales-health${p}`;
-export async function healthOverview(period) { return authRequest(sh(`/overview?period=${enc(period)}`)); }
-export async function healthPerson(id, period) { return authRequest(sh(`/people/${enc(id)}?period=${enc(period)}`)); }
+/** period: 'month' and friends, or { from, to } */
+const shDates = (p) => (typeof p === 'string' ? `period=${enc(p)}` : `from=${enc(p.from)}&to=${enc(p.to)}`);
+export async function healthOverview(period) { return authRequest(sh(`/overview?${shDates(period)}`)); }
+export async function healthPerson(id, period) { return authRequest(sh(`/people/${enc(id)}?${shDates(period)}`)); }
+export async function healthReport(id, range) { return authRequest(sh(`/report/person/${enc(id)}?${shDates(range)}`)); }
+export async function healthOverall(range) { return authRequest(sh(`/report/overall?${shDates(range)}`)); }
 export async function healthTargets() { return authRequest(sh('/targets')); }
 export async function healthSaveTargets(key, values) { return authRequest(sh(`/targets/${enc(key)}`), { method: 'PUT', body: values }); }
 export async function healthAdmin() { return authRequest(sh('/admin')); }

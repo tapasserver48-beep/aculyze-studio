@@ -15,7 +15,10 @@
  *   PATCH  /admin/people/:id          { onBoard: true | false } or { startDate: 'YYYY-MM-DD' | null }
  *   PUT    /admin/settings            { workdays, dayStart, dayEnd, alerts }
  *
- *   period: today | 7d | month | last_month
+ *   GET    /report/person/:id?from=&to=   ideal and actual for one person; :id can be "me"
+ *   GET    /report/overall?from=&to=      the same for a team; managers and admins
+ *
+ *   period: today | 7d | month | last_month, or from= and to= (YYYY-MM-DD, at most 12 months back)
  */
 const express = require('express');
 const { requirePage } = require('../auth/authorize');
@@ -83,7 +86,11 @@ function createSalesHealthRouter({ dataDir }) {
     if (!err.status) console.error('[sales-health]', err.message);
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Something went wrong with Sales Health.' });
   });
-  const periodOf = (req) => (PERIODS.includes(req.query.period) ? req.query.period : 'month');
+  const periodOf = (req) => {
+    const { from, to, period } = req.query;
+    if (from || to) return { from: cleanDate(from, 'The from-date'), to: cleanDate(to, 'The to-date') };
+    return PERIODS.includes(period) ? period : 'month';
+  };
   const need = (test, message) => (req, res, next) => (test(req.user) ? next() : res.status(403).json({ error: message }));
   const adminOnly = need(service.isAdmin, 'Only an admin can do this.');
 
@@ -93,6 +100,15 @@ function createSalesHealthRouter({ dataDir }) {
     const out = await service.person(dataDir, req.user, req.params.id, periodOf(req));
     if (!out) throw bad('Person not found.', 404);
     res.json(out);
+  }));
+
+  router.get('/report/person/:id', wrap(async (req, res) => {
+    const out = await service.personReport(dataDir, req.user, req.params.id, periodOf(req));
+    if (!out) throw bad('Person not found.', 404);
+    res.json(out);
+  }));
+  router.get('/report/overall', need(service.isLead, 'Only managers and admins can see the overall report.'), wrap(async (req, res) => {
+    res.json(await service.overallReport(dataDir, req.user, periodOf(req)));
   }));
 
   router.get('/targets', need(service.isLead, 'Only managers and admins can see targets.'), wrap(async (req, res) => {

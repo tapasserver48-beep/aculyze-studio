@@ -1,14 +1,15 @@
 /**
  * Sales Health page (Phase 05.3).
  *
- *  Everyone: own score, progress against targets, daily calls, activity log, leaderboard.
- *  Managers: their team, each person in detail, their targets and leave.
+ *  Everyone: own score, progress against targets, daily calls, activity log, leaderboard,
+ *            and a report of ideal against actual for any dates in the last 12 months.
+ *  Managers: overall performance of their team for the same dates, each person in detail, their targets and leave.
  *  Admins:   everyone, company targets, holidays, account linking, sync and alert settings.
  *
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthTargets, healthSaveTargets,
+  healthOverview, healthPerson, healthReport, healthOverall, healthTargets, healthSaveTargets,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
 } from './api.js';
@@ -23,7 +24,7 @@ const STATUS = {
 const NO_SCORE = {
   today: 'There is no score for a single day. Choose Last 7 days or This month.',
   away: 'No counted workdays in this period because of leave or the start date, so there is no score.',
-  too_early: 'The score starts after one full workday in this period.',
+  too_early: 'A score needs at least one full workday in these dates.',
   idle: 'Nobody on the team has logged activity in this period, so there is no score yet.',
   no_targets: 'No targets are set, so there is nothing to score against.',
 };
@@ -41,9 +42,21 @@ const ALERTS = [
 const icon = (n) => `<span class="material-symbols-outlined" aria-hidden="true">${n}</span>`;
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 1 });
 const dayText = (d, o = { day: 'numeric', month: 'short' }) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+const rangeText = (p) => (p.from === p.to ? longDay(p.from) : `${dayText(p.from, { day: 'numeric', month: 'short', year: 'numeric' })} to ${dayText(p.to, { day: 'numeric', month: 'short', year: 'numeric' })}`);
+const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const daysIn = (p) => Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86400000) + 1;
+/** Ready-made dates, counted from the LMS's today and kept inside the stored history. */
+function shortcuts({ min, max }) {
+  const month = `${max.slice(0, 7)}-01`;
+  const lastEnd = addDays(month, -1);
+  const threeBack = new Date(Date.UTC(Number(max.slice(0, 4)), Number(max.slice(5, 7)) - 3, 1, 12)).toISOString().slice(0, 10);
+  const monday = addDays(max, -((new Date(`${max}T12:00:00Z`).getUTCDay() + 6) % 7));
+  return [['This week', monday, max], ['This month', month, max], ['Last month', `${lastEnd.slice(0, 7)}-01`, lastEnd], ['Last 3 months', threeBack, max], ['This year', `${max.slice(0, 4)}-01-01`, max]]
+    .filter(([, , to]) => to >= min).map(([label, from, to]) => ({ label, from: from < min ? min : from, to }));
+}
 const longDay = (d) => dayText(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 function cash(n, cur) {
-  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur || 'INR', maximumFractionDigits: 0, notation: Math.abs(n) >= 100000 ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
+  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur || 'INR', maximumFractionDigits: Math.abs(n) >= 100000 ? 2 : 0, notation: Math.abs(n) >= 100000 ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
 }
 const statusChip = (s) => (STATUS[s] ? `<span class="ex-chip sh-status ${STATUS[s][2]}">${icon(STATUS[s][1])}${STATUS[s][0]}</span>` : '');
 
@@ -51,7 +64,7 @@ export function initSalesHealthView({ toast }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, cal: null, error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -59,17 +72,24 @@ export function initSalesHealthView({ toast }) {
     const mine = ++loadNo;
     state.error = '';
     try {
-      const data = await healthOverview(state.period);
-      const person = state.person ? await healthPerson(state.person, state.period).catch(() => null) : null;
+      const dated = state.tab === 'report' || state.tab === 'overall';
+      document.getElementById('shPanel')?.classList.add('is-loading');
+      const chosen = state.period === 'custom' ? state.range : state.period;
+      const data = dated && state.data ? state.data : await healthOverview(chosen);
+      const range = state.range && (dated || state.period === 'custom') ? state.range : { from: data.period.from, to: data.period.to };
+      const person = state.person ? await healthPerson(state.person, chosen).catch(() => null) : null;
+      const report = state.tab === 'report' ? await healthReport(state.reportId, range) : state.report;
+      const overall = state.tab === 'overall' ? await healthOverall(range) : state.overall;
       let { targets, admin, cal } = state;
       if (state.tab === 'targets') targets = await healthTargets();
       if (state.tab === 'setup') admin = await healthAdmin();
       if (state.tab === 'daysoff') cal = await healthCalendar();
       if (mine !== loadNo) return; // a newer choice was made meanwhile
-      Object.assign(state, { data, targets, admin, cal, personData: person, person: person ? state.person : null });
+      Object.assign(state, { data, range, report, overall, targets, admin, cal, personData: person, person: person ? state.person : null });
     } catch (err) {
       if (mine !== loadNo) return;
       state.error = err.message || 'Could not load Sales Health.';
+      state.report = null; state.overall = null; // never show numbers for other dates than the ones chosen
     }
     render();
   }
@@ -96,7 +116,7 @@ export function initSalesHealthView({ toast }) {
     const show = (n) => (g.money ? cash(n, cur) : fmt(n));
     if (!g.target && !g.expected) return `<li class="sh-goal"><span class="sh-goal-name">${g.label}</span><span class="sh-goal-val"><strong>${show(g.actual)}</strong> <small>no target</small></span></li>`;
     const due = show(Math.round(g.expected));
-    const note = state.period === 'last_month' ? `of ${due} planned` : `of ${due} expected by now`;
+    const note = state.data.period.to < state.data.bounds.max ? `of ${due} planned` : `of ${due} expected by now`;
     return `<li class="sh-goal">
       <span class="sh-goal-name">${g.label}</span>
       <span class="sh-goal-val"><strong>${show(g.actual)}</strong> <small>${note}</small></span>
@@ -105,22 +125,36 @@ export function initSalesHealthView({ toast }) {
     </li>`;
   }
 
-  function chartHtml(p) {
-    const max = Math.max(p.callsTarget, ...p.days.map((d) => d.calls), 4);
-    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500].find((s) => max / s <= 4) || Math.ceil(max / 4);
+  /** Columns with an optional line: one target for all, or an ideal per column. One chart per page. */
+  function plotHtml({ title, key, rows, target = 0, about }) {
+    state.tips = rows.map((r) => r.tip);
+    const max = Math.max(target, 4, ...rows.map((r) => Math.max(r.value, r.ideal || 0)));
+    let step = 1;
+    for (let p = 1; max / step > 4; p *= 10) step = [1, 2, 5].map((m) => m * p).find((s) => max / s <= 4) || step;
     const top = Math.ceil((max * 1.04) / step) * step;
     const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
-    const every = Math.ceil(p.days.length / 8);
+    const every = Math.ceil(rows.length / 8);
     return `<figure class="sh-chart">
-      <figcaption>Calls per day${p.callsTarget ? `<span class="sh-key">Target ${fmt(p.callsTarget)}</span>` : ''}</figcaption>
-      <div class="sh-plot" role="img" aria-label="Calls per day, ${dayText(p.days[0].date)} to ${dayText(p.days[p.days.length - 1].date)}. The numbers are in the activity log below.">
+      <figcaption>${title}${key ? `<span class="sh-key">${key}</span>` : ''}</figcaption>
+      <div class="sh-plot" role="img" aria-label="${title}, ${about}. The numbers are in the table below.">
         ${ticks.map((t) => `<span class="sh-grid" style="bottom:${(t / top) * 100}%"><i>${fmt(t)}</i></span>`).join('')}
-        <div class="sh-bars">${p.days.map((d, i) => `<span class="sh-col" data-day="${i}"><b style="height:${(d.calls / top) * 100}%"></b></span>`).join('')}</div>
-        ${p.callsTarget ? `<span class="sh-target" style="bottom:${(p.callsTarget / top) * 100}%"></span>` : ''}
+        <div class="sh-bars">${rows.map((r, i) => `<span class="sh-col" data-tip="${i}"><b style="height:${(r.value / top) * 100}%"></b>${r.ideal ? `<u style="bottom:${(r.ideal / top) * 100}%"></u>` : ''}</span>`).join('')}</div>
+        ${target ? `<span class="sh-target" style="bottom:${(target / top) * 100}%"></span>` : ''}
         <div class="sh-tip" hidden></div>
       </div>
-      <div class="sh-axis" aria-hidden="true">${p.days.map((d, i) => `<span${(i / every) % 2 === 1 ? ' class="is-extra"' : ''}>${i % every === 0 ? dayText(d.date) : ''}</span>`).join('')}</div>
+      <div class="sh-axis" aria-hidden="true">${rows.map((r, i) => `<span${(i / every) % 2 === 1 ? ' class="is-extra"' : ''}>${i % every === 0 ? r.label : ''}</span>`).join('')}</div>
     </figure>`;
+  }
+
+  function chartHtml(p) {
+    return plotHtml({
+      title: 'Calls per day', key: p.callsTarget ? `Target ${fmt(p.callsTarget)}` : '', target: p.callsTarget,
+      about: `${dayText(p.days[0].date)} to ${dayText(p.days[p.days.length - 1].date)}`,
+      rows: p.days.map((d) => ({
+        label: dayText(d.date), value: d.calls,
+        tip: `<strong>${fmt(d.calls)} calls</strong><span>${fmt(d.calls_connected)} connected</span>${p.callsTarget ? `<span>Target ${fmt(p.callsTarget)}</span>` : ''}<span>${dayText(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}${d.off ? `, ${esc(d.off)}` : (d.workday ? '' : ', day off')}</span>`,
+      })),
+    });
   }
 
   function logHtml(p, cur) {
@@ -151,8 +185,7 @@ export function initSalesHealthView({ toast }) {
           ${p.tips.length ? `<div class="sh-tips"><h4>${own ? 'What to do next' : 'Where to help'}</h4><ul>${p.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
         </div>
       </div>
-      ${p.days.length > 1 ? chartHtml(p) : ''}
-      ${logHtml(p, cur)}
+      ${p.days.length > 31 ? `<p class="sh-more"><button type="button" class="utility-secondary" data-sh-report="${esc(p.id)}">Open the full report for these dates</button></p>` : `${p.days.length > 1 ? chartHtml(p) : ''}${logHtml(p, cur)}`}
     </section>`;
   }
 
@@ -188,7 +221,11 @@ export function initSalesHealthView({ toast }) {
         <p>${d.can.admin ? esc(d.freshness.error || 'The first sync starts within a minute of the server starting.') : 'An admin needs to finish connecting the LMS.'}</p>
         ${d.can.admin ? '<button type="button" class="utility-primary" data-sh-tab="setup">Open People and settings</button>' : ''}</div>`;
     }
-    const chips = `<div class="sh-periods" role="group" aria-label="Period">${PERIODS.map(([k, l]) => `<button type="button" data-sh-period="${k}" aria-pressed="${k === state.period}">${l}</button>`).join('')}</div>`;
+    const buttons = `<div class="sh-periods" role="group" aria-label="Period">${[...PERIODS, ['custom', 'Custom dates']].map(([k, l]) => `<button type="button" data-sh-period="${k}" aria-pressed="${k === state.period}">${l}</button>`).join('')}</div>`;
+    // Numbers on screen always belong to the chosen dates: until they arrive (or if they were refused) show none.
+    const stale = state.period === 'custom' && state.range && (d.period.from !== state.range.from || d.period.to !== state.range.to);
+    if (stale) return `${buttons}${state.error ? datesForm() : '<p class="ex-note" role="status">Loading…</p>'}`;
+    const chips = `${buttons}${state.period === 'custom' ? datesForm() : ''}`;
     if (state.person && state.personData) {
       return `${chips}<button type="button" class="utility-secondary sh-back" data-sh-back>${icon('arrow_back')}Back to the team</button>
         ${personHtml(state.personData.person, state.personData.currency, false)}`;
@@ -197,6 +234,95 @@ export function initSalesHealthView({ toast }) {
     const me = d.me ? personHtml(d.me, d.currency, true)
       : (d.can.lead ? '' : '<div class="ex-empty"><p><strong>Your account is not linked to your LMS profile yet.</strong></p><p>Ask an admin to link you in Sales Health. Your numbers will appear here right after.</p></div>');
     return `${chips}${gap}${d.can.lead ? teamHtml(d) : ''}${me}${d.leaderboard.length ? boardHtml(d) : ''}`;
+  }
+
+  /* ---------------- date reports ---------------- */
+  function datesForm() {
+    const { min, max } = state.data.bounds;
+    const r = state.range || state.data.period;
+    return `<form class="sh-row-form sh-dates" id="shDates" novalidate>
+      <label class="ex-field">From<input type="date" name="from" value="${esc(r.from)}" min="${min}" max="${max}"></label>
+      <label class="ex-field">To<input type="date" name="to" value="${esc(r.to)}" min="${min}" max="${max}"></label>
+      <button type="submit" class="utility-primary">Show</button></form>`;
+  }
+  function dateBar() {
+    const r = state.range || {};
+    return `<div class="sh-periods" role="group" aria-label="Quick dates">${shortcuts(state.data.bounds).map((s) => `<button type="button" data-sh-range="${s.from}|${s.to}" aria-pressed="${s.from === r.from && s.to === r.to}">${s.label}</button>`).join('')}</div>${datesForm()}`;
+  }
+  /** An ideal of 100 or more is shown without a decimal; the gap is taken from the number shown. */
+  const whole = (n) => (n >= 100 ? Math.round(n) : n);
+  const signed = (n, show) => (n > 0 ? `+${show(n)}` : (n < 0 ? `−${show(Math.abs(n))}` : show(0)));
+  const changeText = (c) => (c == null ? '' : (c === 0 ? 'no change' : `${c > 0 ? 'up' : 'down'} ${fmt(Math.abs(c))}%`));
+  const pointsText = (c) => (c == null ? '' : (c === 0 ? 'Same as the previous period' : `${Math.abs(c)} point${Math.abs(c) === 1 ? '' : 's'} ${c > 0 ? 'up' : 'down'} from the previous period`));
+  const pctText = (p) => (p == null ? '<span class="is-zero">Not counted</span>' : `${fmt(p)}%`);
+  const partNote = (period, bounds) => (period.to === bounds.max ? ' Today counts by the part of the workday that has passed.' : '');
+
+  function reportHtml(data, d) {
+    const bar = dateBar();
+    if (!data || (state.range && (data.period.from !== state.range.from || data.period.to !== state.range.to))) return `${bar}${state.error ? '' : '<p class="ex-note" role="status">Loading…</p>'}`;
+    const picker = d.can.lead && data.people.length ? `<label class="ex-field sh-who">Employee<select id="shReportPerson">${data.people.map((p) => `<option value="${esc(p.id)}" ${data.report && p.id === data.report.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : '';
+    const r = data.report;
+    if (!r) return `${bar}<p class="ex-empty">${d.can.lead ? (d.can.admin ? 'Nobody is on the leaderboard yet. Choose who appears in People and settings.' : 'Nobody reports to you yet.') : 'Your account is not linked to your LMS profile yet. Ask an admin to link you.'}</p>`;
+    const cur = data.currency;
+    const show = (g) => (n) => (g.money ? cash(n, cur) : fmt(n));
+    const prev = data.previous;
+    const before = (value, text) => (prev ? `<td>${value}${text ? `<small>${text}</small>` : ''}</td>` : '');
+    const fu = r.followUps;
+    const off = r.daysOff.length ? `${r.daysOff.slice(0, 6).map((x) => `${dayText(x.date)} (${esc(x.reason)})`).join(', ')}${r.daysOff.length > 6 ? ` and ${r.daysOff.length - 6} more` : ''}` : '';
+    const unit = { day: 'day', week: 'week', month: 'month' }[r.breakdown.unit];
+    const rows = r.breakdown.rows;
+    const label = (x, full) => (unit === 'month' ? dayText(x.from, { month: 'short', year: full ? 'numeric' : '2-digit' }) : (unit === 'week' && full && x.from !== x.to ? `${dayText(x.from)} to ${dayText(x.to)}` : dayText(x.from, full ? { weekday: 'short', day: 'numeric', month: 'short' } : undefined)));
+    const callsOf = (x) => x.goals.find((g) => g.key === 'calls');
+    return `${bar}${picker}
+      <section class="sh-person" aria-label="Report for ${esc(r.name)}">
+        <div class="sh-rep-head">
+          <div><h3>${esc(r.name)}</h3><p>${rangeText(data.period)}</p></div>
+          ${r.score != null ? `<p class="sh-score-num"><strong>${r.score}</strong><span>out of 100</span></p><div class="sh-rep-status">${statusChip(r.status)}<small>${pointsText(r.scoreChange)}</small></div>` : `<p class="sh-noscore">${NO_SCORE[r.reason] || ''}</p>`}
+        </div>
+        <p class="sh-rep-note"><strong>${fmt(r.workdays)} workday${r.workdays === 1 ? '' : 's'} counted.</strong>${off ? ` Days off: ${off}.` : ''}${r.startDate ? ` Counted from the start date, ${longDay(r.startDate)}.` : ''}${partNote(data.period, data.bounds)}${prev ? '' : ' There is no earlier data to compare with.'}</p>
+        <div class="sh-scroll is-flat" tabindex="0" role="region" aria-label="Ideal against actual"><table class="sh-table">
+          <thead><tr><th scope="col">Measure</th><th scope="col">Ideal</th><th scope="col">Actual</th><th scope="col">Gap</th><th scope="col">Achieved</th>${prev ? `<th scope="col">Previous period<small>${dayText(prev.from)} to ${dayText(prev.to)}</small></th>` : ''}</tr></thead>
+          <tbody>${r.goals.map((g) => { const n = show(g); return `<tr><th scope="row">${g.label}${g.changed ? '<small>The target changed in this period</small>' : ''}</th>
+            <td>${g.expected ? n(whole(g.expected)) : '–'}</td><td><strong>${n(g.actual)}</strong></td><td>${g.gap == null ? '–' : signed(Math.round((g.actual - whole(g.expected)) * 10) / 10, n)}</td><td><strong>${pctText(g.percent)}</strong></td>${before(n(g.before), changeText(g.change))}</tr>`; }).join('')}
+            <tr><th scope="row">Follow-ups on time${r.overdue ? `<small class="is-late">${fmt(r.overdue)} overdue now</small>` : ''}</th><td>${fu.completed ? fmt(fu.completed) : '–'}</td><td><strong>${fmt(fu.onTime)}</strong></td><td>${fu.completed ? signed(fu.onTime - fu.completed, fmt) : '–'}</td><td><strong>${pctText(fu.percent)}</strong></td>${before(fu.before ? fmt(fu.before.onTime) : '–', fu.before && fu.before.completed ? `of ${fmt(fu.before.completed)} done` : '')}</tr>
+          </tbody></table></div>
+        ${rows.length > 1 ? plotHtml({
+    title: `Calls per ${unit}`, key: 'Ideal', about: rangeText(data.period),
+    rows: rows.map((x) => { const c = callsOf(x); return { label: label(x), value: c.actual, ideal: c.ideal, tip: `<strong>${fmt(c.actual)} calls</strong><span>Ideal ${fmt(c.ideal)}</span><span>${label(x, true)}${x.off ? `, ${esc(x.off)}` : ''}</span>` }; }),
+  }) : ''}
+        <details class="sh-log" open><summary>By ${unit}</summary><div class="sh-scroll" tabindex="0" role="region" aria-label="Breakdown by ${unit}"><table class="sh-table">
+          <thead><tr><th scope="col">${unit[0].toUpperCase()}${unit.slice(1)}</th>${unit === 'day' ? '' : '<th scope="col">Workdays</th>'}${r.goals.map((g) => `<th scope="col">${g.key === 'calls_connected' ? 'Connected' : g.label}<small>actual / ideal</small></th>`).join('')}<th scope="col">Follow-ups<small>on time / done</small></th></tr></thead>
+          <tbody>${rows.slice().reverse().map((x) => `<tr><th scope="row">${label(x, true)}${x.off ? `<small>${esc(x.off)}</small>` : ''}</th>${unit === 'day' ? '' : `<td>${fmt(x.workdays)}</td>`}${x.goals.map((g) => { const n = show(g); return `<td><strong>${n(g.actual)}</strong>${g.ideal ? ` / ${n(whole(g.ideal))}` : ''}</td>`; }).join('')}<td><strong>${fmt(x.followUps.onTime)}</strong> / ${fmt(x.followUps.completed)}</td></tr>`).join('') || '<tr><td colspan="8">No workdays in these dates.</td></tr>'}</tbody>
+        </table></div></details>
+      </section>`;
+  }
+
+  function overallHtml(o, d) {
+    const bar = dateBar();
+    if (!o || (state.range && (o.period.from !== state.range.from || o.period.to !== state.range.to))) return `${bar}${state.error ? '' : '<p class="ex-note" role="status">Loading…</p>'}`;
+    if (!o.rows.length) return `${bar}<p class="ex-empty">${d.can.admin ? 'Nobody is on the leaderboard yet. Choose who appears in People and settings.' : 'Nobody reports to you yet. An admin can set who reports to you in Admin.'}</p>`;
+    const show = (g, n) => (g.money ? cash(n, o.currency) : fmt(n));
+    const used = o.total.filter((t) => t.ideal || t.actual || !t.money); // no empty sales column
+    const pick = { name: (r) => r.name.toLowerCase(), score: (r) => r.score, workdays: (r) => r.workdays, followups: (r) => r.followUps.percent };
+    const value = pick[state.sort.key] || ((r) => { const g = r.goals.find((x) => x.key === state.sort.key); return g ? (g.percent == null ? null : g.percent) : null; });
+    const rows = o.rows.slice().sort((a, b) => {
+      const x = value(a); const y = value(b);
+      if (x == null || y == null) return (x == null) - (y == null) || a.name.localeCompare(b.name);
+      return (x < y ? -1 : x > y ? 1 : 0) * state.sort.dir || a.name.localeCompare(b.name);
+    });
+    const th = (key, text) => `<th scope="col" ${state.sort.key === key ? `aria-sort="${state.sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="sh-sort" data-sh-sort="${key}">${text}${state.sort.key === key ? icon(state.sort.dir > 0 ? 'arrow_upward' : 'arrow_downward') : ''}</button></th>`;
+    return `${bar}
+      <section class="sh-block"><div class="cs-section-head"><h3>${d.can.admin ? 'Everyone' : 'Your team'}, ${rangeText(o.period)}</h3></div>
+        <ul class="sh-totals">${used.map((t) => `<li><span>${t.label}</span><strong>${t.percent == null ? show(t, t.actual) : `${fmt(t.percent)}%`}</strong><small>${t.percent == null ? 'no target' : `${show(t, t.actual)} of ${show(t, whole(t.ideal))} ideal`}</small>${t.change == null ? '' : `<small>${changeText(t.change)} from the previous period</small>`}</li>`).join('')}</ul></section>
+      <section class="sh-block"><div class="cs-section-head"><h3>Ideal against actual</h3><span class="sh-sub">Choose a name for the report</span></div>
+        <div class="sh-scroll" tabindex="0" role="region" aria-label="Ideal against actual, per person"><table class="sh-table sh-overall">
+          <thead><tr>${th('name', 'Name')}${th('score', 'Score')}${th('workdays', 'Workdays')}${used.map((t) => th(t.key, t.key === 'calls_connected' ? 'Connected' : t.label)).join('')}${th('followups', 'Follow-ups on time')}</tr></thead>
+          <tbody>${rows.map((r) => `<tr><th scope="row"><button type="button" class="sh-link" data-sh-report="${esc(r.id)}">${esc(r.name)}</button></th>
+            <td><strong>${r.score == null ? '–' : r.score}</strong>${r.status ? `<small>${STATUS[r.status][0]}</small>` : ''}</td><td>${fmt(r.workdays)}</td>
+            ${used.map((t) => { const g = r.goals.find((x) => x.key === t.key); return `<td><strong>${g.percent == null ? '–' : `${fmt(g.percent)}%`}</strong><small>${show(g, g.actual)}${g.ideal ? ` of ${show(g, Math.round(g.ideal))}` : ''}</small></td>`; }).join('')}
+            <td><strong>${r.followUps.percent == null ? '–' : `${r.followUps.percent}%`}</strong><small>${fmt(r.followUps.onTime)} of ${fmt(r.followUps.completed)}</small></td></tr>`).join('')}</tbody>
+        </table></div>
+        <p class="ex-note sh-foot">The ideal is each person's target for every workday, without their holidays and leave.${partNote(o.period, o.bounds)}</p></section>`;
   }
 
   /* ---------------- targets ---------------- */
@@ -280,15 +406,26 @@ export function initSalesHealthView({ toast }) {
     }
     const fresh = d.freshness.lastSuccessAt;
     summary.textContent = fresh ? `From the LMS activity log, updated ${relativeTime(fresh)}.${d.freshness.problem ? ' The latest update did not go through.' : ''}` : 'Your calls, follow-ups and results from the LMS, compared with your targets.';
-    const tabs = d.can.lead ? `<div class="cs-tabs" role="tablist" aria-label="Sales Health">
-      ${[['overview', 'Overview'], ['targets', 'Targets'], ['daysoff', 'Days off'], ...(d.can.admin ? [['setup', 'People and settings']] : [])].map(([k, l]) => `<button type="button" role="tab" id="shTab-${k}" aria-controls="shPanel" data-sh-tab="${k}" aria-selected="${k === state.tab}" ${k === state.tab ? '' : 'tabindex="-1"'}>${l}</button>`).join('')}</div>` : '';
+    const tabs = d.can.lead || d.linked ? `<div class="cs-tabs" role="tablist" aria-label="Sales Health">
+      ${[...d.can.lead ? [['overview', 'Overview'], ['overall', 'Overall performance'], ['report', 'Employee report'], ['targets', 'Targets'], ['daysoff', 'Days off']] : [['overview', 'Overview'], ['report', 'My report']], ...(d.can.admin ? [['setup', 'People and settings']] : [])].map(([k, l]) => `<button type="button" role="tab" id="shTab-${k}" aria-controls="shPanel" data-sh-tab="${k}" aria-selected="${k === state.tab}" ${k === state.tab ? '' : 'tabindex="-1"'}>${l}</button>`).join('')}</div>` : '';
     const err = state.error ? `<p class="tm-form-error" role="alert">${esc(state.error)}</p>` : '';
     let body = '';
     if (state.tab === 'overview') body = overviewHtml(d);
+    else if (state.tab === 'report') body = reportHtml(state.report, d);
+    else if (state.tab === 'overall') body = overallHtml(state.overall, d);
     else if (state.tab === 'targets') body = state.targets ? targetsHtml(state.targets, d.can.admin) : '';
     else if (state.tab === 'daysoff') body = state.cal ? daysOffHtml(state.cal, d.can.admin) : '';
     else body = state.admin ? setupHtml(state.admin) : '';
+    // A refresh that arrives while someone is choosing dates must not undo them.
+    const form = document.getElementById('shDates');
+    const typing = form && form.contains(document.activeElement) ? { name: document.activeElement.name, from: form.elements.from.value, to: form.elements.to.value } : null;
     root.innerHTML = `${tabs}${err}<div id="shPanel" ${tabs ? `role="tabpanel" aria-labelledby="shTab-${state.tab}"` : ''}>${body || (err ? '' : '<p class="ex-note" role="status">Loading…</p>')}</div>`;
+    const again = document.getElementById('shDates');
+    if (typing && again) {
+      again.elements.from.value = typing.from;
+      again.elements.to.value = typing.to;
+      (typing.name ? again.elements[typing.name] : again.querySelector('button')).focus();
+    }
   }
 
   async function setTab(tab) {
@@ -297,7 +434,7 @@ export function initSalesHealthView({ toast }) {
     render();
     document.getElementById(`shTab-${tab}`)?.focus();
     await load();
-    document.getElementById(`shTab-${tab}`)?.focus();
+    if (document.activeElement === document.body) document.getElementById(`shTab-${tab}`)?.focus();
   }
 
   /* ---------------- events ---------------- */
@@ -312,6 +449,18 @@ export function initSalesHealthView({ toast }) {
       root.querySelectorAll('[data-sh-period]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       await load();
       root.querySelector(`[data-sh-period="${state.period}"]`)?.focus();
+    } else if (ds.shRange) {
+      const [from, to] = ds.shRange.split('|');
+      Object.assign(state, { range: { from, to }, period: 'custom' });
+      await load();
+      root.querySelector(`[data-sh-range="${CSS.escape(ds.shRange)}"]`)?.focus();
+    } else if (ds.shReport) {
+      state.reportId = ds.shReport;
+      setTab('report');
+    } else if (ds.shSort) {
+      state.sort = { key: ds.shSort, dir: state.sort.key === ds.shSort ? -state.sort.dir : (ds.shSort === 'name' ? 1 : -1) };
+      render();
+      root.querySelector(`[data-sh-sort="${ds.shSort}"]`)?.focus();
     } else if (ds.shPerson) {
       state.person = ds.shPerson;
       await load();
@@ -350,7 +499,11 @@ export function initSalesHealthView({ toast }) {
     const el = e.target;
     let ok = true;
     if (el.dataset.shStart && el.value && el.value < '2000') return; // the year is still being typed
-    if (el.dataset.shLinkuser) ok = await act(async () => { state.admin = await healthLink(el.dataset.shLinkuser, el.value || null); }, el.value ? 'Linked.' : 'Link removed.');
+    if (el.id === 'shReportPerson') {
+      state.reportId = el.value;
+      await load();
+      document.getElementById('shReportPerson')?.focus();
+    } else if (el.dataset.shLinkuser) ok = await act(async () => { state.admin = await healthLink(el.dataset.shLinkuser, el.value || null); }, el.value ? 'Linked.' : 'Link removed.');
     else if (el.dataset.shOnboard) ok = await act(async () => { state.admin = await healthOnBoard(el.dataset.shOnboard, el.checked); }, 'Leaderboard updated.');
     else if (el.dataset.shStart) ok = await act(async () => { state.admin = await healthStartDate(el.dataset.shStart, el.value || null); }, el.value ? 'Start date saved.' : 'Start date removed.');
     if (!ok) render(); // put the control back to what is saved
@@ -358,6 +511,13 @@ export function initSalesHealthView({ toast }) {
   root.addEventListener('submit', (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
+    if (e.target.id === 'shDates') {
+      const range = { from: f.get('from'), to: f.get('to') };
+      if (!range.from || !range.to) { toast('Choose both dates.'); return; }
+      Object.assign(state, { range, period: 'custom' });
+      load();
+      return;
+    }
     if (e.target.id === 'shLeave') {
       if (!f.get('personId') || !f.get('from')) { toast('Choose a person and the first day.'); return; }
       act(async () => { state.cal = await healthAddLeave({ personId: f.get('personId'), from: f.get('from'), to: f.get('to') || null, half: f.get('half') === 'on' }); }, 'Leave added.');
@@ -386,12 +546,11 @@ export function initSalesHealthView({ toast }) {
     hideTip();
     const col = e.target.closest('.sh-col');
     if (!col) return;
-    const p = state.personData ? state.personData.person : state.data.me;
-    const day = p && p.days[Number(col.dataset.day)];
+    const text = state.tips[Number(col.dataset.tip)];
     const tip = root.querySelector('.sh-tip');
-    if (!day || !tip) return;
+    if (!text || !tip) return;
     col.classList.add('is-on');
-    tip.innerHTML = `<strong>${fmt(day.calls)} calls</strong><span>${fmt(day.calls_connected)} connected</span>${p.callsTarget ? `<span>Target ${fmt(p.callsTarget)}</span>` : ''}<span>${dayText(day.date, { weekday: 'short', day: 'numeric', month: 'short' })}${day.off ? `, ${esc(day.off)}` : (day.workday ? '' : ', day off')}</span>`;
+    tip.innerHTML = text;
     tip.hidden = false;
     const plot = tip.parentElement.getBoundingClientRect();
     const c = col.getBoundingClientRect();

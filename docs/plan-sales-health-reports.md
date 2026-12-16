@@ -4,7 +4,8 @@ Choose any from-date and to-date, and see how each employee performed against
 their target, and how everyone did overall. Builds on
 [plan-sales-health.md](plan-sales-health.md).
 
-**Status:** stage 1 (foundation) is built; stages 2 and 3 are planned. No LMS upload is needed: the endpoint from 05.3
+**Status:** stages 1 (foundation) and 2 (reports) are built; stage 3 (Excel and
+print) is planned. No LMS upload is needed: the endpoint from 05.3
 already accepts dates.
 
 ## Decisions
@@ -66,6 +67,8 @@ gap is -33 and 90% is achieved.
 - **Calls made on a day off** count as actual, with no ideal for that day.
 - **New joiners:** without a start date, someone who joined in the middle of the
   range is measured for all of it. The start date fixes that.
+- **Score change** compares both periods without "overdue now", because the earlier
+  period has no such number.
 - **No ideal** (target 0, or no counted days): shows "Not counted", never 0%.
 
 ## Data changes in Studio
@@ -92,7 +95,7 @@ Alerts are also skipped on a company holiday and for anyone on leave that day.
 | Route | Who | Returns |
 |---|---|---|
 | `GET /overview?from=&to=` | everyone | as now, for the chosen dates |
-| `GET /report/person/:id?from=&to=` | own, team, or admin | one employee report |
+| `GET /report/person/:id?from=&to=` | own, team, or admin | one employee report (`me` = your own) |
 | `GET /report/overall?from=&to=` | managers and admins | team total and rows |
 | `GET /calendar` | managers and admins | holidays, and leave of the people they manage |
 | `PUT` `DELETE /holidays/:date` | admins | holiday list |

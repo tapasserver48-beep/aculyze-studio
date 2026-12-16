@@ -30,7 +30,7 @@ async function base(dataDir, now) {
   const links = allLinks.filter((l) => userById.has(l.user_id));
   const parts = localParts(now, sync.zone(dataDir));
   return {
-    people, links, targetHistory, users, userById, leave,
+    dataDir, people, links, targetHistory, users, userById, leave,
     holidays: new Map(holidays.map((h) => [h.date, h.name])),
     byId: new Map(people.map((p) => [p.lms_id, p])),
     lmsOf: new Map(links.map((l) => [l.user_id, l.lms_id])),
@@ -81,9 +81,29 @@ function ctxOf(b, person, period) {
 const targetsFor = (b, lmsId) => (date) => score.targetsOn(b.targetHistory, store.STARTER_TARGETS, lmsId, date);
 const hasActivity = (t) => t.calls + t.follow_ups_completed + t.appointments + t.proposals + t.sales > 0;
 
+/** The dates a person may choose: what Studio holds, at most 12 months back. */
+function bounds(b) {
+  const { from } = sync.historyState(b.status, b.today, sync.zone(b.dataDir));
+  const yearAgo = score.addDays(b.today, -365);
+  return { min: from && from > yearAgo ? from : yearAgo, max: b.today };
+}
+
+/** 'month' and friends, or { from, to } chosen by a person and checked here. */
+function resolvePeriod(b, period) {
+  if (typeof period === 'string') return score.periodRange(period, b.today);
+  const { from, to } = period;
+  if (b.checked) return { key: 'custom', from, to };
+  const { min, max } = bounds(b);
+  const no = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
+  if (from > to) no('The from-date must not be after the to-date.');
+  if (to > max) no(`The to-date can be ${prettyDate(max)} at the latest.`);
+  if (from < min) no(`Data is available from ${prettyDate(min)} ${min.slice(0, 4)}. Choose that day or a later one.`);
+  return { key: 'custom', from, to };
+}
+
 /** Every active person with totals and score for a period. */
-async function evaluateAll(dataDir, b, periodKey) {
-  const period = score.periodRange(periodKey, b.today);
+async function evaluateAll(dataDir, b, chosen) {
+  const period = resolvePeriod(b, chosen);
   const days = new Map();
   for (const d of await store.listDays(dataDir, period.from, period.to)) {
     if (!days.has(d.lms_id)) days.set(d.lms_id, []);
@@ -97,6 +117,8 @@ async function evaluateAll(dataDir, b, periodKey) {
   const idle = !board.some((r) => hasActivity(r.totals));
   for (const r of rows) {
     const on = targetsFor(b, r.person.lms_id);
+    r.on = on;
+    r.period = period;
     r.targets = on(period.to);
     r.ctx = ctxOf(b, r.person, period);
     r.evaluation = score.evaluate({ totals: r.totals, targets: on, overdue: r.person.overdue, period, ctx: r.ctx, idle });
@@ -151,7 +173,7 @@ async function overview(dataDir, user, periodKey, now = Date.now()) {
   const last = await store.lastCallDate(dataDir);
   const mine = rows.find((r) => r.person.lms_id === own);
   const out = {
-    period, currency: b.status.currency || 'INR',
+    period, bounds: bounds(b), currency: b.status.currency || 'INR',
     freshness: freshness(b, user),
     hasData: b.people.length > 0,
     linked: !!mine,
@@ -188,6 +210,119 @@ async function person(dataDir, user, lmsId, periodKey, now = Date.now()) {
   const { period, rows } = await evaluateAll(dataDir, b, periodKey);
   const r = rows.find((x) => x.person.lms_id === String(lmsId));
   return r ? { period, currency: b.status.currency || 'INR', person: detail(b, r, period) } : null;
+}
+
+/* ---------------- date reports ---------------- */
+
+const goalOf = (e, key) => e.goals.find((g) => g.key === key);
+const round1 = (n) => Math.round(n * 10) / 10;
+/** Change in percent; from 0 there is no percentage, only the two numbers. */
+const changeOf = (now, before) => (before > 0 ? Math.round(((now - before) / before) * 100) : null);
+const followUps = (t) => ({ completed: t.follow_ups_completed, onTime: t.follow_ups_on_time, percent: t.follow_ups_completed ? Math.round((t.follow_ups_on_time / t.follow_ups_completed) * 100) : null });
+
+/** The chosen period and, when Studio holds it, the same number of days before. */
+async function withPrevious(dataDir, b, chosen) {
+  const current = await evaluateAll(dataDir, b, chosen);
+  const range = score.previousRange(current.period.from, current.period.to);
+  const held = sync.historyState(b.status, b.today, sync.zone(dataDir)).from;
+  if (!held || range.from < held) return { ...current, previous: null };
+  const before = await evaluateAll(dataDir, { ...b, checked: true }, range);
+  return { ...current, previous: { ...range, rows: new Map(before.rows.map((r) => [r.person.lms_id, r])), idle: before.idle } };
+}
+
+/** Points up or down. Overdue-now is left out of both sides: the earlier period has no such number. */
+function scoreChange(r, old) {
+  if (!old || r.evaluation.score == null || old.evaluation.score == null) return null;
+  const plain = (x, period) => score.evaluate({ totals: x.totals, targets: x.on, period, ctx: x.ctx }).score;
+  const a = plain(r, r.period); const c = plain(old, old.period);
+  return a == null || c == null ? null : a - c;
+}
+
+const canReport = (b, user) => {
+  const scope = scopeOf(b, user);
+  const own = b.lmsOf.get(String(user.id));
+  return b.people.filter((p) => p.active && scope.has(p.lms_id) && (onBoard(p) || (p.lms_id === own && !isLead(user))));
+};
+
+/** lmsId 'me' = yourself, or the first person you may open. Null = not found or not allowed. */
+async function personReport(dataDir, user, lmsId, chosen, now = Date.now()) {
+  const b = await base(dataDir, now);
+  const people = canReport(b, user);
+  const own = b.lmsOf.get(String(user.id));
+  const id = lmsId === 'me' ? ((people.find((p) => p.lms_id === own) || people[0] || {}).lms_id) : String(lmsId);
+  const head = { bounds: bounds(b), period: resolvePeriod(b, chosen), currency: b.status.currency || 'INR', people: people.map((p) => ({ id: p.lms_id, name: p.name })) };
+  if (!id) return { ...head, report: null };
+  if (!scopeOf(b, user).has(id)) return null;
+
+  const { period, rows, previous } = await withPrevious(dataDir, b, chosen);
+  const r = rows.find((x) => x.person.lms_id === id);
+  if (!r) return null;
+  const old = previous && previous.rows.get(id);
+  const e = r.evaluation;
+  const split = score.buckets(period.from, period.to);
+  return {
+    ...head, period,
+    previous: previous ? { from: previous.from, to: previous.to } : null,
+    report: {
+      id, name: r.person.name, own: id === own,
+      score: e.score, status: e.status, reason: e.reason, parts: e.parts, scoreChange: scoreChange(r, old),
+      workdays: e.elapsed,
+      daysOff: score.eachDay(period.from, period.to).filter((d) => d <= b.today).map((date) => ({ date, reason: offReason(b, r.ctx, date) })).filter((d) => d.reason && d.reason !== 'Before start date'),
+      startDate: r.person.start_date && r.person.start_date > period.from ? r.person.start_date : null,
+      overdue: period.to < b.today ? null : r.person.overdue,
+      goals: e.goals.map((g) => {
+        const before = old ? goalOf(old.evaluation, g.key).actual : null;
+        return { ...g, gap: g.expected > 0 ? round1(g.actual - g.expected) : null, before, change: before == null ? null : changeOf(g.actual, before) };
+      }),
+      followUps: { ...followUps(r.totals), before: old ? followUps(old.totals) : null },
+      breakdown: {
+        unit: split.unit,
+        rows: split.rows.map((x) => {
+          const totals = score.sumDays(r.days.filter((d) => d.date >= x.from && d.date <= x.to));
+          const part = score.evaluate({ totals, targets: r.on, period: { key: 'custom', ...x }, ctx: r.ctx });
+          return {
+            ...x, workdays: part.elapsed, off: split.unit === 'day' ? offReason(b, r.ctx, x.from) : '',
+            goals: part.goals.map((g) => ({ key: g.key, money: g.money, ideal: g.expected, actual: g.actual, percent: g.percent })),
+            followUps: followUps(totals),
+          };
+        }).filter((x) => split.unit !== 'day' || x.workdays || x.off || x.goals.some((g) => g.actual) || x.followUps.completed),
+      },
+    },
+  };
+}
+
+/** Managers: their team. Admins: everyone on the leaderboard. */
+async function overallReport(dataDir, user, chosen, now = Date.now()) {
+  const b = await base(dataDir, now);
+  const own = b.lmsOf.get(String(user.id));
+  const ids = new Set(canReport(b, user).filter((p) => isAdmin(user) || p.lms_id !== own).map((p) => p.lms_id));
+  const { period, rows, previous } = await withPrevious(dataDir, b, chosen);
+  const team = rows.filter((r) => ids.has(r.person.lms_id));
+  const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
+  const past = previous ? team.map((r) => previous.rows.get(r.person.lms_id)).filter(Boolean) : null;
+  return {
+    period, bounds: bounds(b), currency: b.status.currency || 'INR',
+    previous: previous ? { from: previous.from, to: previous.to } : null,
+    total: score.GOALS.map((g) => {
+      // People without a target for this number would distort the percentage.
+      const measured = team.filter((r) => goalOf(r.evaluation, g.key).expected > 0);
+      const ideal = sum(measured, (r) => goalOf(r.evaluation, g.key).expected);
+      const actual = sum(team, (r) => goalOf(r.evaluation, g.key).actual);
+      const before = past ? sum(past, (r) => goalOf(r.evaluation, g.key).actual) : null;
+      return {
+        key: g.key, label: g.label, money: !!g.money, ideal: round1(ideal), actual,
+        percent: ideal > 0 ? Math.round((sum(measured, (r) => goalOf(r.evaluation, g.key).actual) / ideal) * 100) : null,
+        before, change: before == null ? null : changeOf(actual, before),
+      };
+    }),
+    rows: team.map((r) => ({
+      id: r.person.lms_id, name: r.person.name, workdays: r.evaluation.elapsed,
+      score: r.evaluation.score, status: r.evaluation.status, reason: r.evaluation.reason,
+      scoreChange: scoreChange(r, previous && previous.rows.get(r.person.lms_id)),
+      goals: r.evaluation.goals.map((g) => ({ key: g.key, money: g.money, ideal: g.expected, actual: g.actual, percent: g.percent })),
+      followUps: followUps(r.totals),
+    })),
+  };
 }
 
 /* ---------------- targets and admin ---------------- */
@@ -375,4 +510,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, person, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

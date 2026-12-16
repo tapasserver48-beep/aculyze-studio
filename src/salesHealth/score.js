@@ -32,6 +32,22 @@ function periodRange(key, today) {
   return { key: 'month', from: monthStart(today), to: today };
 }
 
+/** The same number of days just before. */
+function previousRange(from, to) {
+  const n = Math.round((toUtc(to) - toUtc(from)) / 86400000) + 1;
+  return { from: addDays(from, -n), to: addDays(from, -1) };
+}
+
+/** Rows for a report: by day up to 31 days, by week (Monday to Sunday) up to 92, then by month. */
+function buckets(from, to) {
+  const n = Math.round((toUtc(to) - toUtc(from)) / 86400000) + 1;
+  const unit = n <= 31 ? 'day' : (n <= 92 ? 'week' : 'month');
+  const endOf = (d) => (unit === 'day' ? d : unit === 'week' ? addDays(d, (7 - weekdayOf(d)) % 7) : monthEnd(d));
+  const rows = [];
+  for (let a = from; a <= to; a = addDays(endOf(a), 1)) rows.push({ from: a, to: endOf(a) < to ? endOf(a) : to });
+  return { unit, rows };
+}
+
 /** How much of a workday has passed: 0..1. Past workdays count 1, days off 0. */
 function dayWeight(date, { today, hm, settings }) {
   if (!settings.workdays.includes(weekdayOf(date)) || date > today) return 0;
@@ -151,8 +167,8 @@ function evaluate({ totals, targets, overdue = 0, period, ctx, idle = false }) {
   });
 
   const used = goals.filter((g) => g.percent != null).map((g) => ({ part: g.part, weight: g.weight, value: Math.min(100, g.percent) }));
-  // "Overdue now" says nothing about last month.
-  const due = totals.follow_ups_completed + (period.key === 'last_month' ? 0 : overdue);
+  // "Overdue now" says nothing about a period that has already ended.
+  const due = totals.follow_ups_completed + (period.to < ctx.today ? 0 : overdue);
   if (due > 0) used.push({ part: 'discipline', weight: 30, value: Math.min(100, (totals.follow_ups_on_time / due) * 100) });
 
   const average = (list) => {
@@ -191,7 +207,7 @@ function rank(list, valueOf) {
 
 /** Up to 3 plain next steps, most useful first. Rules only, no AI call. */
 function tips({ evaluation, totals, person, targets, period, ctx }) {
-  if (period.key === 'last_month') return [];
+  if (period.to < ctx.today) return [];
   const out = [];
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   if (person.overdue > 0) out.push(`${count(person.overdue, 'follow-up is', 'follow-ups are')} overdue. Clear ${person.overdue === 1 ? 'it' : 'these'} first.`);
@@ -220,5 +236,5 @@ function tips({ evaluation, totals, person, targets, period, ctx }) {
 
 module.exports = {
   PERIODS, PARTS, GOALS, addDays, eachDay, weekdayOf, monthStart, monthEnd, minutes,
-  periodRange, dayWeight, pace, sumDays, effectiveTargets, targetsOn, isWorkday, presence, evaluate, statusOf, rank, tips,
+  periodRange, previousRange, buckets, dayWeight, pace, sumDays, effectiveTargets, targetsOn, isWorkday, presence, evaluate, statusOf, rank, tips,
 };

@@ -1745,6 +1745,9 @@ body.pipeline-focus #customerPage { max-width: none; }
 
 /* ---------- Sales Health page (Phase 05.3) ---------- */
 #shRoot .material-symbols-outlined { font-size: 18px; flex: none; }
+#shRoot .cs-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+#shRoot .cs-tabs [role="tab"] { flex: none; white-space: nowrap; padding: 0 10px; }
+#shRoot .cs-tabs [role="tab"][aria-selected="true"]::after { bottom: 0; }
 .sh-periods { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 .sh-periods button {
   min-height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px;
@@ -1805,6 +1808,8 @@ body.pipeline-focus #customerPage { max-width: none; }
 .sh-bars { position: absolute; inset: 0; display: flex; }
 .sh-col { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; }
 .sh-col b { display: block; width: calc(100% - 2px); max-width: 22px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.sh-col { position: relative; }
+.sh-col u { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--text-sub); }
 .sh-col.is-on { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .sh-axis { display: flex; margin: 8px 0 0 34px; height: 16px; }
 .sh-axis span { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
@@ -1856,6 +1861,34 @@ body.pipeline-focus #customerPage { max-width: none; }
 .sh-sync .material-symbols-outlined { color: var(--st-done); }
 .sh-sync.is-err .material-symbols-outlined { color: var(--danger); }
 .sh-sync + .sh-sync { margin-top: 8px; }
+.sh-dates { margin-bottom: 18px; }
+.sh-who { max-width: 320px; margin: 0 0 18px; }
+.sh-who select { padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+#shPanel.is-loading { opacity: .6; transition: opacity .15s .15s; }
+.sh-more { margin: 0; padding: 16px 20px; border-top: 1px solid var(--border); }
+.sh-rep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 20px 20px 10px; }
+.sh-rep-head h3 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.sh-rep-head p { margin: 2px 0 0; font-size: 14px; color: var(--text-body); }
+.sh-rep-head > div:first-child { flex: 1 1 220px; min-width: 0; }
+.sh-rep-head .sh-score-num { margin: 0; color: var(--text); }
+.sh-rep-head .sh-noscore { flex: 1 1 260px; }
+.sh-rep-status { display: grid; gap: 4px; justify-items: start; }
+.sh-rep-status small { font-size: 13px; color: var(--text-sub); }
+.sh-rep-note { margin: 0; padding: 0 20px 16px; font-size: 14px; line-height: 1.5; color: var(--text-sub); }
+.sh-scroll.is-flat { border-width: 1px 0 0; border-radius: 0; }
+.sh-table td small { display: block; font-size: 12.5px; color: var(--text-muted); }
+.sh-table .is-late small, .sh-table small.is-late { color: var(--danger); }
+.sh-sort { display: inline-flex; align-items: center; gap: 2px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.sh-sort:hover { color: var(--text); }
+#shRoot .sh-sort .material-symbols-outlined { font-size: 14px; }
+.sh-overall thead th { white-space: normal; }
+.sh-overall td small { white-space: normal; }
+.sh-overall tbody th { min-width: 96px; }
+.sh-foot { margin: 10px 0 0; }
+.sh-totals { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
+.sh-totals li { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 13.5px; }
+.sh-totals strong { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.sh-totals small { font-size: 12.5px; color: var(--text-muted); }
 .sh-row-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 14px; }
 .sh-row-form .utility-primary { min-height: 38px; }
 .sh-inline { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; font-size: 14px; }
@@ -1878,15 +1911,12 @@ body.pipeline-focus #customerPage { max-width: none; }
   .sh-score, .sh-goals-wrap { padding: 16px; }
   .sh-chart { padding: 16px 16px 12px; }
   .sh-row-form .ex-field { flex: 1 1 140px; }
-  #shRoot .cs-tabs { overflow-x: auto; overflow-y: hidden; }
-  #shRoot .cs-tabs [role="tab"] { flex: none; white-space: nowrap; padding: 0 10px; }
-  #shRoot .cs-tabs [role="tab"][aria-selected="true"]::after { bottom: 0; }
   .sh-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
   .sh-list li span { grid-row: 2; }
   .sh-list li button { grid-row: 1 / span 2; grid-column: 2; }
   .sh-axis .is-extra { visibility: hidden; }
   /* Wide tables scroll sideways; the name or day stays in view. */
-  .sh-table th:first-child { position: sticky; left: 0; z-index: 1; max-width: 130px; overflow-wrap: anywhere; border-right: 1px solid var(--border); }
+  .sh-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 118px; max-width: 140px; overflow-wrap: break-word; border-right: 1px solid var(--border); }
   .sh-table tbody th { background: var(--surface); }
   .sh-log .sh-table thead th:first-child { z-index: 2; }
   .sh-board li { grid-template-columns: 26px minmax(0, 1fr) 44px; gap: 2px 8px; }
