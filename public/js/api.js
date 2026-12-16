@@ -1743,6 +1743,12 @@ export async function healthOverview(period) { return authRequest(sh(`/overview?
 export async function healthPerson(id, period) { return authRequest(sh(`/people/${enc(id)}?${shDates(period)}`)); }
 export async function healthReport(id, range) { return authRequest(sh(`/report/person/${enc(id)}?${shDates(range)}`)); }
 export async function healthOverall(range) { return authRequest(sh(`/report/overall?${shDates(range)}`)); }
+/** The same report as an .xlsx Blob. */
+export async function healthOverallExcel(range) {
+  const res = await fetch(sh(`/report/overall.xlsx?${shDates(range)}`), { credentials: 'include' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The Excel file could not be made. Try again.');
+  return res.blob();
+}
 export async function healthTargets() { return authRequest(sh('/targets')); }
 export async function healthSaveTargets(key, values) { return authRequest(sh(`/targets/${enc(key)}`), { method: 'PUT', body: values }); }
 export async function healthAdmin() { return authRequest(sh('/admin')); }

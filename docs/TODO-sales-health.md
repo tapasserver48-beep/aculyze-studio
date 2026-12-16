@@ -7,11 +7,8 @@ Updated 16 Dec 2026. Full plan:
 - [x] Sales Health page, LMS link, alerts (pushed, `1609901`)
 - [x] Stage 1: 12-month history, target history, holidays, leave, start dates (pushed, `f584a56`)
 - [x] Stage 2: date picker, Overall performance tab, Employee report tab, comparison
-      with the previous period (16 Dec)
-
-## Next: stage 3
-- [ ] Excel download (managers, admins): overall sheet and breakdown sheet, names as plain text
-- [ ] Print / PDF of one employee's report on white A4
+      with the previous period (pushed, `fad01f3`)
+- [x] Stage 3: Excel download (managers, admins), and print / PDF of one employee's report
 
 ## For you, on the live site
 - [ ] Sales Health > People and settings: check that it says "History is complete"

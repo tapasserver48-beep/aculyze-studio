@@ -213,6 +213,12 @@ function startMock() {
     });
     return { status: r.status, body: await r.json().catch(() => ({})) };
   };
+  const excel = async (q, as) => {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/sales-health/report/overall.xlsx?${q}`, { headers: { 'X-Test-User': as.id } });
+    if (r.status !== 200) return { status: r.status };
+    const zip = await require('jszip').loadAsync(Buffer.from(await r.arrayBuffer()));
+    return { status: 200, disposition: r.headers.get('content-disposition'), sheets: await Promise.all([1, 2].map((n) => zip.file(`xl/worksheets/sheet${n}.xml`).async('string'))) };
+  };
   const alertsFor = async (user) => {
     const agent = await require('../src/executive/service').executiveAgent(dataDir);
     return (await inbox.listMessages(dataDir, `usr-${user.id}`, agent.id, 0)).messages.map((m) => m.body);
@@ -549,6 +555,28 @@ function startMock() {
     const row = all.rows.find((r) => r.id === '2');
     assert.deepStrictEqual([row.goals[0].ideal, row.goals[0].percent, row.score], [330, 90, report.score]);
     assert.strictEqual(all.total[0].actual, all.rows.reduce((a, r) => a + r.goals[0].actual, 0));
+    // the Excel file: the same numbers, names never as formulas
+    const people = await store.listPeople(dataDir);
+    const oddName = '=HYPERLINK("http://x.test","<Ravi> & co")\u0007';
+    const again = (name) => store.savePeople(dataDir, people.filter((p) => p.active).map((p) => ({ ...p, id: p.lms_id, manager_id: p.manager_lms_id, name: p.lms_id === '2' ? name || p.name : p.name })), people.map((p) => ({ ...p, employee_id: p.lms_id })));
+    await again(oddName);
+    const book = await excel('from=2026-12-01&to=2026-12-15', admin);
+    assert.strictEqual(book.status, 200);
+    assert.match(book.disposition, /sales-health_2026-12-01_to_2026-12-15\.xlsx/);
+    const [one, two] = book.sheets;
+    assert.ok(!/<f[ >]/.test(one + two), 'no formulas');
+    const line = one.match(/<row r="\d+"[^>]*>(?:(?!<\/row>).)*HYPERLINK.*?<\/row>/)[0];
+    assert.ok(line.includes('=HYPERLINK(&quot;http://x.test&quot;,&quot;&lt;Ravi&gt; &amp; co&quot;)</t>'), line.slice(0, 300));
+    assert.deepStrictEqual([...line.matchAll(/<v>(.*?)<\/v>/g)].slice(0, 6).map((m) => Number(m[1])), [report.score, 11, 330, 297, -33, 0.9]);
+    assert.ok(one.includes('1 Dec 2026 to 15 Dec 2026') && one.includes('LMS: 16 Dec 2026'));
+    const daily = [...two.matchAll(/<row [^>]*>.*?<\/row>/g)].map((m) => m[0]).filter((x) => x.includes('HYPERLINK'));
+    assert.strictEqual(daily.length, report.breakdown.rows.length);
+    assert.ok(daily.some((x) => x.includes('Festival')) && daily[0].includes('<v>46357</v>')); // 1 Dec 2026 as a real date
+    const bossBook = await excel('from=2026-12-01&to=2026-12-15', boss);
+    assert.ok(!bossBook.sheets.join('').includes('HYPERLINK') && bossBook.sheets[0].includes('Asha LMS'));
+    assert.strictEqual((await excel('from=2026-12-01&to=2026-12-15', ravi)).status, 403);
+    assert.strictEqual((await excel('from=2026-12-15&to=2026-12-01', admin)).status, 400);
+    await again();
     // the earliest dates have nothing before them
     const first = (await rep(ravi, '2', 'from=2025-12-16&to=2025-12-31')).body;
     assert.deepStrictEqual([first.previous, first.report.goals[0].change, first.report.scoreChange], [null, null, null]);
@@ -629,6 +657,9 @@ function startMock() {
     const ms = Math.round(performance.now() - t);
     assert.strictEqual(r.body.rows.length, 50);
     console.log(`    ${ms} ms`);
+    const t2 = performance.now();
+    assert.strictEqual((await excel('from=2025-12-16&to=2026-12-16', admin)).status, 200);
+    console.log(`    Excel ${Math.round(performance.now() - t2)} ms`);
     if (!PG) assert.ok(ms < 2000, `${ms} ms`); // pg-mem is a slow stand-in, not a database to time
   });
 

@@ -9,6 +9,7 @@
 const store = require('./store');
 const sync = require('./sync');
 const score = require('./score');
+const { overallWorkbook } = require('./excel');
 const { listUsers } = require('../auth/store');
 const { sendMessage } = require('../inbox/store');
 const { localParts, prettyDate, executiveAgent } = require('../executive/service');
@@ -244,6 +245,23 @@ const canReport = (b, user) => {
   return b.people.filter((p) => p.active && scope.has(p.lms_id) && (onBoard(p) || (p.lms_id === own && !isLead(user))));
 };
 
+/** The same numbers by day, week or month, depending on the length. */
+function breakdownOf(b, r, period) {
+  const split = score.buckets(period.from, period.to);
+  return {
+    unit: split.unit,
+    rows: split.rows.map((x) => {
+      const totals = score.sumDays(r.days.filter((d) => d.date >= x.from && d.date <= x.to));
+      const part = score.evaluate({ totals, targets: r.on, period: { key: 'custom', ...x }, ctx: r.ctx });
+      return {
+        ...x, workdays: part.elapsed, off: split.unit === 'day' ? offReason(b, r.ctx, x.from) : '',
+        goals: part.goals.map((g) => ({ key: g.key, money: g.money, ideal: g.expected, actual: g.actual, percent: g.percent })),
+        followUps: followUps(totals),
+      };
+    }).filter((x) => split.unit !== 'day' || x.workdays || x.off || x.goals.some((g) => g.actual) || x.followUps.completed),
+  };
+}
+
 /** lmsId 'me' = yourself, or the first person you may open. Null = not found or not allowed. */
 async function personReport(dataDir, user, lmsId, chosen, now = Date.now()) {
   const b = await base(dataDir, now);
@@ -259,7 +277,6 @@ async function personReport(dataDir, user, lmsId, chosen, now = Date.now()) {
   if (!r) return null;
   const old = previous && previous.rows.get(id);
   const e = r.evaluation;
-  const split = score.buckets(period.from, period.to);
   return {
     ...head, period,
     previous: previous ? { from: previous.from, to: previous.to } : null,
@@ -275,24 +292,13 @@ async function personReport(dataDir, user, lmsId, chosen, now = Date.now()) {
         return { ...g, gap: g.expected > 0 ? round1(g.actual - g.expected) : null, before, change: before == null ? null : changeOf(g.actual, before) };
       }),
       followUps: { ...followUps(r.totals), before: old ? followUps(old.totals) : null },
-      breakdown: {
-        unit: split.unit,
-        rows: split.rows.map((x) => {
-          const totals = score.sumDays(r.days.filter((d) => d.date >= x.from && d.date <= x.to));
-          const part = score.evaluate({ totals, targets: r.on, period: { key: 'custom', ...x }, ctx: r.ctx });
-          return {
-            ...x, workdays: part.elapsed, off: split.unit === 'day' ? offReason(b, r.ctx, x.from) : '',
-            goals: part.goals.map((g) => ({ key: g.key, money: g.money, ideal: g.expected, actual: g.actual, percent: g.percent })),
-            followUps: followUps(totals),
-          };
-        }).filter((x) => split.unit !== 'day' || x.workdays || x.off || x.goals.some((g) => g.actual) || x.followUps.completed),
-      },
+      breakdown: breakdownOf(b, r, period),
     },
   };
 }
 
 /** Managers: their team. Admins: everyone on the leaderboard. */
-async function overallReport(dataDir, user, chosen, now = Date.now()) {
+async function overallReport(dataDir, user, chosen, now = Date.now(), { breakdown = false } = {}) {
   const b = await base(dataDir, now);
   const own = b.lmsOf.get(String(user.id));
   const ids = new Set(canReport(b, user).filter((p) => isAdmin(user) || p.lms_id !== own).map((p) => p.lms_id));
@@ -321,7 +327,20 @@ async function overallReport(dataDir, user, chosen, now = Date.now()) {
       scoreChange: scoreChange(r, previous && previous.rows.get(r.person.lms_id)),
       goals: r.evaluation.goals.map((g) => ({ key: g.key, money: g.money, ideal: g.expected, actual: g.actual, percent: g.percent })),
       followUps: followUps(r.totals),
+      ...(breakdown ? { breakdown: breakdownOf(b, r, period) } : {}),
     })),
+  };
+}
+
+/** The overall report as an Excel file: the same people and numbers as on the page. */
+async function overallExcel(dataDir, user, chosen, now = Date.now()) {
+  const data = await overallReport(dataDir, user, chosen, now, { breakdown: true });
+  const { lastSuccessAt } = store.getStatus(dataDir);
+  const timeZone = sync.zone(dataDir);
+  const updated = lastSuccessAt ? `${new Date(lastSuccessAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone })} (${timeZone})` : 'not yet';
+  return {
+    name: `sales-health_${data.period.from}_to_${data.period.to}.xlsx`,
+    file: await overallWorkbook({ ...data, updated, who: isAdmin(user) ? 'Everyone' : 'Your team', today: data.period.to === data.bounds.max }),
   };
 }
 
@@ -510,4 +529,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, overallExcel, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

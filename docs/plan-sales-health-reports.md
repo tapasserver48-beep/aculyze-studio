@@ -4,8 +4,7 @@ Choose any from-date and to-date, and see how each employee performed against
 their target, and how everyone did overall. Builds on
 [plan-sales-health.md](plan-sales-health.md).
 
-**Status:** stages 1 (foundation) and 2 (reports) are built; stage 3 (Excel and
-print) is planned. No LMS upload is needed: the endpoint from 05.3
+**Status:** all three stages are built. No LMS upload is needed: the endpoint from 05.3
 already accepts dates.
 
 ## Decisions
@@ -97,6 +96,7 @@ Alerts are also skipped on a company holiday and for anyone on leave that day.
 | `GET /overview?from=&to=` | everyone | as now, for the chosen dates |
 | `GET /report/person/:id?from=&to=` | own, team, or admin | one employee report (`me` = your own) |
 | `GET /report/overall?from=&to=` | managers and admins | team total and rows |
+| `GET /report/overall.xlsx?from=&to=` | managers and admins | the overall report as an Excel file |
 | `GET /calendar` | managers and admins | holidays, and leave of the people they manage |
 | `PUT` `DELETE /holidays/:date` | admins | holiday list |
 | `POST` `DELETE /leave` | own team, or admins | leave entries. Dates only, no reason is stored |

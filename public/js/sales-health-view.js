@@ -9,7 +9,7 @@
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthReport, healthOverall, healthTargets, healthSaveTargets,
+  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
 } from './api.js';
@@ -278,6 +278,7 @@ export function initSalesHealthView({ toast }) {
         <div class="sh-rep-head">
           <div><h3>${esc(r.name)}</h3><p>${rangeText(data.period)}</p></div>
           ${r.score != null ? `<p class="sh-score-num"><strong>${r.score}</strong><span>out of 100</span></p><div class="sh-rep-status">${statusChip(r.status)}<small>${pointsText(r.scoreChange)}</small></div>` : `<p class="sh-noscore">${NO_SCORE[r.reason] || ''}</p>`}
+          <button type="button" class="utility-secondary sh-tool" data-sh-print>${icon('print')}Print or save as PDF</button>
         </div>
         <p class="sh-rep-note"><strong>${fmt(r.workdays)} workday${r.workdays === 1 ? '' : 's'} counted.</strong>${off ? ` Days off: ${off}.` : ''}${r.startDate ? ` Counted from the start date, ${longDay(r.startDate)}.` : ''}${partNote(data.period, data.bounds)}${prev ? '' : ' There is no earlier data to compare with.'}</p>
         <div class="sh-scroll is-flat" tabindex="0" role="region" aria-label="Ideal against actual"><table class="sh-table">
@@ -312,7 +313,7 @@ export function initSalesHealthView({ toast }) {
     });
     const th = (key, text) => `<th scope="col" ${state.sort.key === key ? `aria-sort="${state.sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="sh-sort" data-sh-sort="${key}">${text}${state.sort.key === key ? icon(state.sort.dir > 0 ? 'arrow_upward' : 'arrow_downward') : ''}</button></th>`;
     return `${bar}
-      <section class="sh-block"><div class="cs-section-head"><h3>${d.can.admin ? 'Everyone' : 'Your team'}, ${rangeText(o.period)}</h3></div>
+      <section class="sh-block"><div class="cs-section-head"><h3>${d.can.admin ? 'Everyone' : 'Your team'}, ${rangeText(o.period)}</h3><button type="button" class="utility-secondary sh-tool" data-sh-excel>${icon('download')}Download Excel</button></div>
         <ul class="sh-totals">${used.map((t) => `<li><span>${t.label}</span><strong>${t.percent == null ? show(t, t.actual) : `${fmt(t.percent)}%`}</strong><small>${t.percent == null ? 'no target' : `${show(t, t.actual)} of ${show(t, whole(t.ideal))} ideal`}</small>${t.change == null ? '' : `<small>${changeText(t.change)} from the previous period</small>`}</li>`).join('')}</ul></section>
       <section class="sh-block"><div class="cs-section-head"><h3>Ideal against actual</h3><span class="sh-sub">Choose a name for the report</span></div>
         <div class="sh-scroll" tabindex="0" role="region" aria-label="Ideal against actual, per person"><table class="sh-table sh-overall">
@@ -457,6 +458,17 @@ export function initSalesHealthView({ toast }) {
     } else if (ds.shReport) {
       state.reportId = ds.shReport;
       setTab('report');
+    } else if ('shPrint' in ds) {
+      window.print(); // 'beforeprint' below makes the page
+    } else if ('shExcel' in ds) {
+      const { from, to } = state.overall.period;
+      b.disabled = true;
+      try {
+        const url = URL.createObjectURL(await healthOverallExcel({ from, to }));
+        const a = Object.assign(document.createElement('a'), { href: url, download: `sales-health_${from}_to_${to}.xlsx` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (err) { toast(err.message); } finally { b.disabled = false; }
     } else if (ds.shSort) {
       state.sort = { key: ds.shSort, dir: state.sort.key === ds.shSort ? -state.sort.dir : (ds.shSort === 'name' ? 1 : -1) };
       render();
@@ -534,6 +546,38 @@ export function initSalesHealthView({ toast }) {
       alerts: Object.fromEntries(ALERTS.map(([k]) => [k, { on: f.get(`${k}-on`) === 'on', time: f.get(`${k}-time`) }])),
     };
     act(async () => { state.admin = await healthSaveSettings(body); }, 'Settings saved.');
+  });
+
+  /* ---------------- paper ---------------- */
+  // Printing an open employee report prints a white copy of it, and nothing else of the app.
+  // Some phones report "done" before they have read the page, so the (hidden) copy stays until the next touch or key.
+  let endPrint = null;
+  window.addEventListener('beforeprint', () => {
+    if (endPrint) endPrint();
+    const report = state.tab === 'report' && root.offsetParent && root.querySelector('.sh-rep-head')?.closest('.sh-person');
+    if (!report) return;
+    const copy = report.cloneNode(true);
+    copy.querySelectorAll('button, .sh-tip').forEach((x) => x.remove());
+    copy.querySelectorAll('details').forEach((x) => { x.open = true; });
+    copy.querySelectorAll('[tabindex]').forEach((x) => x.removeAttribute('tabindex'));
+    const page = document.createElement('div');
+    page.id = 'shPaper';
+    const fresh = state.data.freshness.lastSuccessAt;
+    page.innerHTML = `<style>@page { size: A4; margin: 12mm; }</style><p class="sh-paper-top"><strong>Sales Health report</strong><span>${fresh ? `LMS data updated ${esc(new Date(fresh).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}` : ''}</span></p>`;
+    page.append(copy);
+    document.body.append(page);
+    document.body.classList.add('sh-printing');
+    const { title } = document;
+    const { period } = state.report;
+    document.title = `Sales Health - ${state.report.report.name} - ${period.from} to ${period.to}`; // the PDF's file name
+    endPrint = () => {
+      page.remove();
+      document.body.classList.remove('sh-printing');
+      document.title = title;
+      ['pointerdown', 'keydown'].forEach((k) => document.removeEventListener(k, endPrint, true));
+      endPrint = null;
+    };
+    ['pointerdown', 'keydown'].forEach((k) => document.addEventListener(k, endPrint, true));
   });
 
   // Chart tooltip: the whole column is the target, not just the bar.

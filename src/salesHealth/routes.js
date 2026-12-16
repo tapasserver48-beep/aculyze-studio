@@ -17,6 +17,7 @@
  *
  *   GET    /report/person/:id?from=&to=   ideal and actual for one person; :id can be "me"
  *   GET    /report/overall?from=&to=      the same for a team; managers and admins
+ *   GET    /report/overall.xlsx?from=&to= that report as an Excel file
  *
  *   period: today | 7d | month | last_month, or from= and to= (YYYY-MM-DD, at most 12 months back)
  */
@@ -109,6 +110,13 @@ function createSalesHealthRouter({ dataDir }) {
   }));
   router.get('/report/overall', need(service.isLead, 'Only managers and admins can see the overall report.'), wrap(async (req, res) => {
     res.json(await service.overallReport(dataDir, req.user, periodOf(req)));
+  }));
+  router.get('/report/overall.xlsx', need(service.isLead, 'Only managers and admins can download the overall report.'), wrap(async (req, res) => {
+    const { name, file } = await service.overallExcel(dataDir, req.user, periodOf(req));
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    }).send(file);
   }));
 
   router.get('/targets', need(service.isLead, 'Only managers and admins can see targets.'), wrap(async (req, res) => {

@@ -1885,6 +1885,35 @@ body.pipeline-focus #customerPage { max-width: none; }
 .sh-overall td small { white-space: normal; }
 .sh-overall tbody th { min-width: 96px; }
 .sh-foot { margin: 10px 0 0; }
+.sh-tool { display: inline-flex; align-items: center; gap: 6px; }
+#shRoot .sh-tool .material-symbols-outlined { font-size: 18px; }
+#shPaper { display: none; }
+@media print {
+  html:has(body.sh-printing), body.sh-printing { height: auto !important; min-height: 0; overflow: visible !important; background: #fff !important; }
+  body.sh-printing > :not(#shPaper) { display: none !important; }
+  body.sh-printing::before, body.sh-printing::after { display: none !important; }
+  body.sh-printing > #shPaper {
+    --surface: #fff; --surface-2: #f1f3f8; --border: #d5d9e2; --text: #111827; --text-body: #374151; --text-sub: #374151; --text-muted: #4b5563;
+    --accent: #4f46e5; --warn: #92400e; --danger: #b91c1c; --st-done: #166534;
+    display: block; color: var(--text); background: #fff; color-scheme: light; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .sh-paper-top { display: flex; justify-content: space-between; gap: 16px; margin: 0 0 12px; font-size: 12px; color: var(--text-sub); }
+  #shPaper .sh-person { margin: 0; border: 0; border-radius: 0; }
+  #shPaper .sh-rep-head, #shPaper .sh-rep-note { padding-left: 0; padding-right: 0; }
+  #shPaper .sh-rep-head { padding-top: 0; }
+  #shPaper .sh-chart { padding: 14px 16px 14px 10px; border: 0; break-inside: avoid; }
+  #shPaper .sh-plot { height: 150px; }
+  #shPaper .sh-axis .is-extra { visibility: visible; }
+  #shPaper .sh-log { border: 0; }
+  #shPaper .sh-log summary { padding: 6px 0; list-style: none; break-after: avoid; }
+  #shPaper .sh-scroll { max-height: none; overflow: visible; border-radius: 0; }
+  #shPaper .sh-table { font-size: 11.5px; }
+  #shPaper .sh-table th, #shPaper .sh-table td { position: static; min-width: 0; max-width: none; padding: 5px 4px; border-right: 0; white-space: normal; }
+  #shPaper .sh-table td { white-space: nowrap; }
+  #shPaper .sh-table thead { display: table-header-group; }
+  #shPaper .sh-table thead th, #shPaper .sh-table small { font-size: 10.5px; }
+  #shPaper .sh-table tr { break-inside: avoid; }
+}
 .sh-totals { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
 .sh-totals li { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 13.5px; }
 .sh-totals strong { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
