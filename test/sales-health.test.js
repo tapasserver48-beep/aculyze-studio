@@ -587,6 +587,98 @@ function startMock() {
     await store.saveDays(dataDir, '2026-12-01', '2026-12-15', kept.map((d) => ({ ...d, employee_id: d.lms_id })));
   });
 
+  console.log('daily email');
+  await test('settings: admins only, 19:30 by default, checked and kept', async () => {
+    for (const [m, u] of [['GET', ''], ['PUT', ''], ['GET', `/preview?user=${boss.id}&date=2026-12-15`], ['GET', `/preview.xlsx?user=${boss.id}&date=2026-12-15`]]) {
+      assert.strictEqual((await call(m, `/admin/daily-email${u}`, boss, m === 'PUT' ? {} : undefined)).status, 403);
+      assert.strictEqual((await call(m, `/admin/daily-email${u}`, null, m === 'PUT' ? {} : undefined)).status, 401);
+    }
+    const first = (await call('GET', '/admin/daily-email', admin)).body;
+    assert.strictEqual(first.time, '19:30');
+    assert.deepStrictEqual(first.extra, []);
+    const put = (b) => call('PUT', '/admin/daily-email', admin, b);
+    for (const b of [{ time: '25:00' }, { time: '' }, { time: '19:00', extra: ['nope'] }, { time: '19:00', extra: ['a@b.test, c@d.test'] }, { time: '19:00', extra: ['x@y.test\r\nBcc: z@y.test'] },
+      { time: '19:00', extra: ['<b>@y.test'] }, { time: '19:00', extra: [''] }, { time: '19:00', extra: ['MAYA@x.test'] }, { time: '19:00', extra: Array.from({ length: 21 }, (_, i) => `p${i}@y.test`) }]) assert.strictEqual((await put(b)).status, 400, JSON.stringify(b));
+    const { body } = await put({ time: '20:15', extra: [' Boss@Head.test ', 'boss@head.test'], evil: 1 });
+    assert.deepStrictEqual([body.time, body.extra], ['20:15', ['boss@head.test']]);
+    assert.deepStrictEqual(store.getDailyEmail(dataDir), { time: '20:15', extra: ['boss@head.test'] });
+  });
+  await test('who gets it, and why someone does not', async () => {
+    const { receivers } = (await call('GET', '/admin/daily-email', admin)).body;
+    const of = (u) => receivers.find((r) => r.id === u.id);
+    assert.ok(receivers.every((r) => ['admin', 'manager'].includes(r.role)));
+    assert.strictEqual(of(admin).everyone, true);
+    assert.strictEqual(of(admin).skip, '');
+    assert.deepStrictEqual([of(boss).everyone, of(boss).people, of(boss).skip], [false, 1, '']);
+    const alone = await mk('Lena', 'manager');
+    const list = await service.reportReceivers(dataDir);
+    assert.strictEqual(list.list.find((r) => r.id === alone.id).skip, 'Nobody reports to them');
+    await store.addLeave(dataDir, { lmsId: '3', from: '2026-12-16', to: '2026-12-16', half: false }, admin.id);
+    const away = await service.reportReceivers(dataDir);
+    assert.strictEqual(away.list.find((r) => r.id === boss.id).skip, 'On leave today');
+    for (const l of (await store.listLeave(dataDir)).filter((x) => x.lms_id === '3')) await store.removeLeave(dataDir, l.id);
+    await authStore.deleteUser(dataDir, alone.id);
+  });
+  await test("a manager's email has only their team, in the text, the page and the Excel", async () => {
+    const at = (u, d) => call('GET', `/admin/daily-email/preview?user=${u.id}&date=${d}`, admin);
+    const mine = (await at(boss, '2026-12-15')).body;
+    for (const part of [mine.html, mine.text]) assert.ok(part.includes('Asha LMS') && !part.includes('Ravi LMS') && part.includes('Your team'));
+    const all = (await at(admin, '2026-12-15')).body;
+    for (const part of [all.html, all.text]) assert.ok(part.includes('Asha LMS') && part.includes('Ravi LMS') && part.includes('Everyone'));
+    assert.match(mine.subject, /^Sales report, Tue 15 Dec: \d+ calls?, \d+% of target$/);
+    assert.strictEqual((await at(asha, '2026-12-15')).status, 404);
+    for (const d of ['2026-12-17', '2020-01-01', '2026-02-31', '']) assert.strictEqual((await at(boss, d)).status, 400, d);
+  });
+  await test('today counts against the whole day, and the Excel says the same', async () => {
+    const data = await service.dailyReport(dataDir, boss, '2026-12-16', clock);
+    const asha1 = data.people.find((p) => p.name === 'Asha LMS');
+    const target = (await call('GET', '/targets', admin)).body;
+    const full = target.people.find((p) => p.name === 'Asha LMS').calls_day ?? target.default.calls_day;
+    assert.strictEqual(asha1.callsTarget, full);
+    const partly = (await call('GET', '/report/overall?from=2026-12-16&to=2026-12-16', boss)).body;
+    assert.ok(partly.total[0].ideal < full, 'the page still counts the passed part');
+    const { name, file } = await service.dailyExcel(dataDir, boss, '2026-12-16', clock);
+    assert.strictEqual(name, 'sales-report_2026-12-16.xlsx');
+    const zip = await require('jszip').loadAsync(file);
+    const sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
+    assert.ok(sheet.includes('Asha LMS') && !sheet.includes('Ravi LMS') && !sheet.includes('Today counts by'));
+    assert.ok(sheet.includes(`<v>${full}</v>`));
+  });
+  await test('holiday and weekly day off are marked; leave is shown and not blamed', async () => {
+    assert.strictEqual((await service.dailyReport(dataDir, admin, '2026-12-13', clock)).dayOff, 'Not a workday');
+    await store.saveHoliday(dataDir, { date: '2026-12-16', name: 'Founders day' }, admin.id);
+    assert.strictEqual((await service.dailyReport(dataDir, admin, '2026-12-16', clock)).dayOff, 'Founders day');
+    await store.removeHoliday(dataDir, '2026-12-16');
+    await store.addLeave(dataDir, { lmsId: '2', from: '2026-12-16', to: '2026-12-16', half: false }, admin.id);
+    const mail = await service.dailyEmail(dataDir, admin, '2026-12-16', { link: 'https://s.test', now: clock });
+    assert.match(mail.text, /- Ravi LMS: On leave/);
+    assert.ok(!mail.text.split('Each person')[0].includes('Ravi LMS'));
+    for (const l of (await store.listLeave(dataDir)).filter((x) => x.lms_id === '2' && x.from_date === '2026-12-16')) await store.removeLeave(dataDir, l.id);
+  });
+  await test('the email: empty day, old numbers, names are text, long lists, size', async () => {
+    const { reportEmail } = require('../src/salesHealth/reportEmail');
+    const person = (x) => ({ name: 'P', off: '', away: false, calls: 30, callsTarget: 30, callsPercent: 100, connected: 9, appointments: 1, proposals: 0, salesValue: 0, overdue: 0, score: 80, status: 'on_track', ...x });
+    const base = { date: '2026-12-16', isToday: true, currency: 'INR', timeZone: 'Asia/Kolkata', idle: false, stale: false, behindAt: 60, lastSuccessAt: ist('2026-12-16', '19:28'),
+      total: [{ key: 'calls', label: 'Calls', ideal: 100, actual: 1, percent: 1 }, { key: 'sales_value', label: 'Sales value', money: true, ideal: 0, actual: 0, percent: null }], people: [person()] };
+    const make = (x) => reportEmail({ ...base, ...x }, { who: 'Everyone', link: 'https://s.test/?a=1&b="2"' });
+    assert.strictEqual(make({}).subject, 'Sales report, Wed 16 Dec: 1 call, 1% of target');
+    assert.ok(!make({}).html.includes('Needs attention') && !make({}).html.includes('Sales value') && make({}).html.includes('19:28'));
+    const empty = make({ idle: true, people: [person({ calls: 0, callsPercent: 0, name: 'Quiet' }), person({ name: 'Late', calls: 0, callsPercent: 0, overdue: 2 })] });
+    assert.match(empty.subject, /nothing logged$/);
+    assert.ok(empty.text.includes('Nobody logged any activity') && !empty.text.includes('Quiet') && empty.text.includes('Late: 2 overdue follow-ups'));
+    const old = make({ stale: true, idle: true });
+    assert.match(old.subject, /out of date$/);
+    assert.ok(old.html.includes('last read on') && !old.html.includes('Nobody logged'));
+    const evil = make({ people: [person({ name: '<img src=x onerror=1>"', calls: 0, callsPercent: 0, off: '<b>x' })] });
+    assert.ok(!evil.html.includes('<img') && !evil.html.includes('<b>x') && evil.html.includes('&lt;img') && evil.html.includes('b=&quot;2&quot;'));
+    const look = make({ people: [person({ name: 'Zero', calls: 0, callsPercent: 0 }), person({ name: 'Low', calls: 17, callsPercent: 57 }), person({ name: 'Edge', calls: 18, callsPercent: 60 }), person({ name: 'Free', calls: 0, callsTarget: 0, callsPercent: null })] });
+    const part = look.text.split('Needs attention')[1].split('Each person')[0];
+    assert.ok(part.includes('Zero: no calls logged') && part.includes('Low: 17 calls, 57% of target') && !part.includes('Edge') && !part.includes('Free'));
+    const many = make({ people: Array.from({ length: 200 }, (_, i) => person({ name: `A rather long LMS person name ${i}`, calls: 0, callsPercent: 0, overdue: 12, off: 'Half-day leave', status: 'needs_help' })) });
+    assert.ok(many.html.includes('And 140 more in the Excel file') && many.html.includes('and 185 more'));
+    assert.ok(Buffer.byteLength(many.html) < 100000, `${Buffer.byteLength(many.html)} bytes`);
+  });
+
   console.log('alerts');
   await test('no alerts on a holiday or to someone on leave', async () => {
     await store.saveHoliday(dataDir, { date: '2026-12-16', name: 'Off' });

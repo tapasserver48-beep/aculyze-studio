@@ -8206,7 +8206,7 @@ var researchView = initResearchView({ toast, confirm: showAppConfirm });
 var sdrView = initSdrView({ toast, confirm: showAppConfirm });
 var dataView = initDataView({ toast });
 var deckView = initDeckView({ toast, confirm: showAppConfirm });
-var salesHealthView = initSalesHealthView({ toast });
+var salesHealthView = initSalesHealthView({ toast, confirm: showAppConfirm });
 var customersView = initCustomersView({ toast });
 customersView.setAllowed(!!(authState.user && authState.user.pages && authState.user.pages.customer));
 var meetingsView = initMeetingsView({ toast, confirm: showAppConfirm });

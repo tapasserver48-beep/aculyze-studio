@@ -14,6 +14,10 @@
  *   PUT    /admin/links/:userId       { lmsId } or { lmsId: null } to unlink
  *   PATCH  /admin/people/:id          { onBoard: true | false } or { startDate: 'YYYY-MM-DD' | null }
  *   PUT    /admin/settings            { workdays, dayStart, dayEnd, alerts }
+ *   GET    /admin/daily-email         time, extra addresses, and who gets the report (nothing is sent yet)
+ *   PUT    /admin/daily-email         { time, extra: [email] }
+ *   GET    /admin/daily-email/preview?user=&date=       the email that person would get
+ *   GET    /admin/daily-email/preview.xlsx?user=&date=  and its Excel file
  *
  *   GET    /report/person/:id?from=&to=   ideal and actual for one person; :id can be "me"
  *   GET    /report/overall?from=&to=      the same for a team; managers and admins
@@ -26,6 +30,7 @@ const { requirePage } = require('../auth/authorize');
 const store = require('./store');
 const service = require('./service');
 const sync = require('./sync');
+const { publicOrigin } = require('../auth/google');
 const { PERIODS, minutes, addDays } = require('./score');
 
 const LIMITS = { calls_day: 1000, connected_day: 1000, appointments_month: 10000, proposals_month: 10000, sales_value_month: 1e12 };
@@ -80,6 +85,27 @@ function cleanSettings(body) {
   return { workdays, dayStart, dayEnd, alerts };
 }
 
+const MAX_EXTRA = 20;
+const EMAIL = /^[^\s@<>(),;:"\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+/** leads: { email } of the managers and admins, who get their own report. */
+function cleanDailyEmail(body, leads) {
+  if (!HM.test(body.time)) throw bad('Enter the time of the email.');
+  const extra = [...new Set((Array.isArray(body.extra) ? body.extra : []).map((v) => String(v || '').trim().toLowerCase()))];
+  if (extra.length > MAX_EXTRA) throw bad(`You can add at most ${MAX_EXTRA} addresses.`);
+  const wrong = extra.find((v) => v.length > 254 || !EMAIL.test(v));
+  if (wrong !== undefined) throw bad(`"${wrong.slice(0, 80)}" is not a full email address.`);
+  const lead = extra.find((v) => leads.some((l) => l.email.toLowerCase() === v));
+  if (lead) throw bad(`${lead} belongs to a manager or admin, who is already in the list.`);
+  return { time: body.time, extra };
+}
+
+function sendExcel(res, { name, file }) {
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+  }).send(file);
+}
+
 function createSalesHealthRouter({ dataDir }) {
   const router = express.Router();
   router.use(requirePage('health'));
@@ -112,11 +138,7 @@ function createSalesHealthRouter({ dataDir }) {
     res.json(await service.overallReport(dataDir, req.user, periodOf(req)));
   }));
   router.get('/report/overall.xlsx', need(service.isLead, 'Only managers and admins can download the overall report.'), wrap(async (req, res) => {
-    const { name, file } = await service.overallExcel(dataDir, req.user, periodOf(req));
-    res.set({
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-    }).send(file);
+    sendExcel(res, await service.overallExcel(dataDir, req.user, periodOf(req)));
   }));
 
   router.get('/targets', need(service.isLead, 'Only managers and admins can see targets.'), wrap(async (req, res) => {
@@ -175,6 +197,31 @@ function createSalesHealthRouter({ dataDir }) {
   router.put('/admin/settings', wrap(async (req, res) => {
     store.saveSettings(dataDir, cleanSettings(req.body || {}));
     res.json(await service.adminPeople(dataDir));
+  }));
+
+  const dailyEmail = async () => {
+    const { list, ...rest } = await service.reportReceivers(dataDir);
+    return { ...rest, ...store.getDailyEmail(dataDir), receivers: list };
+  };
+  router.get('/admin/daily-email', wrap(async (_req, res) => res.json(await dailyEmail())));
+  router.put('/admin/daily-email', wrap(async (req, res) => {
+    const { list } = await service.reportReceivers(dataDir);
+    store.saveDailyEmail(dataDir, cleanDailyEmail(req.body || {}, list));
+    res.json(await dailyEmail());
+  }));
+  /** The receiver and the day of a preview. The report is made as that person, never as the admin who looks. */
+  const previewOf = async (req) => {
+    const date = cleanDate(req.query.date, 'The date');
+    const user = await service.leadById(dataDir, req.query.user);
+    if (!user) throw bad('Choose a manager or admin.', 404);
+    return [user, date];
+  };
+  router.get('/admin/daily-email/preview', wrap(async (req, res) => {
+    const [user, date] = await previewOf(req);
+    res.json(await service.dailyEmail(dataDir, user, date, { link: publicOrigin(req) }));
+  }));
+  router.get('/admin/daily-email/preview.xlsx', wrap(async (req, res) => {
+    sendExcel(res, await service.dailyExcel(dataDir, ...(await previewOf(req))));
   }));
 
   return router;

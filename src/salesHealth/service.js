@@ -10,6 +10,7 @@ const store = require('./store');
 const sync = require('./sync');
 const score = require('./score');
 const { overallWorkbook } = require('./excel');
+const { reportEmail } = require('./reportEmail');
 const { listUsers } = require('../auth/store');
 const { sendMessage } = require('../inbox/store');
 const { localParts, prettyDate, executiveAgent } = require('../executive/service');
@@ -297,29 +298,113 @@ async function personReport(dataDir, user, lmsId, chosen, now = Date.now()) {
   };
 }
 
-/** Managers: their team. Admins: everyone on the leaderboard. */
-async function overallReport(dataDir, user, chosen, now = Date.now(), { breakdown = false } = {}) {
-  const b = await base(dataDir, now);
+const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
+const DAY_OVER = '23:59'; // the daily email always measures against the full day
+
+/** Whose numbers are in a team report. Managers: their team. Admins: everyone on the leaderboard. */
+function reportTeam(b, user) {
   const own = b.lmsOf.get(String(user.id));
-  const ids = new Set(canReport(b, user).filter((p) => isAdmin(user) || p.lms_id !== own).map((p) => p.lms_id));
+  return new Set(canReport(b, user).filter((p) => isAdmin(user) || p.lms_id !== own).map((p) => p.lms_id));
+}
+
+function teamTotals(team) {
+  return score.GOALS.map((g) => {
+    // People without a target for this number would distort the percentage.
+    const measured = team.filter((r) => goalOf(r.evaluation, g.key).expected > 0);
+    const ideal = sum(measured, (r) => goalOf(r.evaluation, g.key).expected);
+    return {
+      key: g.key, label: g.label, money: !!g.money, ideal: round1(ideal), actual: sum(team, (r) => goalOf(r.evaluation, g.key).actual),
+      percent: ideal > 0 ? Math.round((sum(measured, (r) => goalOf(r.evaluation, g.key).actual) / ideal) * 100) : null,
+    };
+  });
+}
+
+/**
+ * One day for the daily email. The score is the month up to that day: a single
+ * day says little about appointments and proposals, which have monthly targets.
+ */
+async function dailyReport(dataDir, user, date, now = Date.now()) {
+  const b = await base(dataDir, now);
+  b.hm = DAY_OVER;
+  const ids = reportTeam(b, user);
+  const { rows } = await evaluateAll(dataDir, b, { from: date, to: date });
+  const month = await evaluateAll(dataDir, { ...b, checked: true }, { from: `${date.slice(0, 8)}01`, to: date });
+  const monthOf = new Map(month.rows.map((r) => [r.person.lms_id, r.evaluation]));
+  const team = rows.filter((r) => ids.has(r.person.lms_id));
+  const isToday = date === b.today;
+  const people = team.map((r) => {
+    const calls = goalOf(r.evaluation, 'calls');
+    const m = monthOf.get(r.person.lms_id);
+    return {
+      name: r.person.name, off: offReason(b, r.ctx, date), away: score.presence(date, r.ctx.person) === 0 || !!(r.person.start_date && date < r.person.start_date),
+      calls: r.totals.calls, callsTarget: round1(calls.expected || 0), callsPercent: calls.percent,
+      connected: r.totals.calls_connected, appointments: r.totals.appointments, proposals: r.totals.proposals, salesValue: r.totals.sales_value,
+      overdue: isToday ? r.person.overdue : null, // the LMS only tells what is overdue now
+      score: m.score, status: m.status,
+    };
+  }).sort((x, y) => x.away - y.away || y.calls - x.calls || x.name.localeCompare(y.name));
+  const { lastSuccessAt } = b.status;
+  return {
+    date, isToday, currency: b.status.currency || 'INR', timeZone: sync.zone(dataDir),
+    dayOff: dayOffOn(b, date), idle: !team.some((r) => hasActivity(r.totals)),
+    total: teamTotals(team), people, behindAt: BEHIND_AT,
+    lastSuccessAt: lastSuccessAt || null, stale: isToday && (!lastSuccessAt || now - lastSuccessAt > STALE_MS),
+  };
+}
+
+const leadById = async (dataDir, id) => (await listUsers(dataDir)).find((u) => String(u.id) === String(id) && isLead(u)) || null;
+const whoOf = (user) => (isAdmin(user) ? 'Everyone' : 'Your team');
+
+/** The email one receiver gets: { date, dayOff, subject, html, text }. Extra addresses get an admin's report. */
+async function dailyEmail(dataDir, user, date, { link, now = Date.now() }) {
+  const data = await dailyReport(dataDir, user, date, now);
+  return { date, dayOff: data.dayOff, ...reportEmail(data, { who: whoOf(user), link }) };
+}
+
+/** The Excel file attached to it. */
+async function dailyExcel(dataDir, user, date, now = Date.now()) {
+  const { file } = await overallExcel(dataDir, user, { from: date, to: date }, now, { wholeDay: true });
+  return { name: `sales-report_${date}.xlsx`, file };
+}
+
+/** Why no daily email goes out on this date, or ''. */
+function dayOffOn(b, date) {
+  if (b.holidays.has(date)) return b.holidays.get(date) || 'Holiday';
+  return b.settings.workdays.includes(score.weekdayOf(date)) ? '' : 'Not a workday';
+}
+
+/** Managers and admins, with how many people are in their report, or why they get none. */
+async function reportReceivers(dataDir, now = Date.now()) {
+  const b = await base(dataDir, now);
+  return {
+    today: b.today, min: bounds(b).min, dayOff: dayOffOn(b, b.today), timeZone: sync.zone(dataDir),
+    list: b.users.filter(isLead).map((u) => {
+      const people = reportTeam(b, u).size;
+      const lmsId = b.lmsOf.get(String(u.id));
+      let skip = '';
+      if (u.pages && u.pages.health === false) skip = 'May not open Sales Health';
+      else if (!u.email) skip = 'Has no email address';
+      else if (!people) skip = isAdmin(u) ? 'Nobody is on the leaderboard' : 'Nobody reports to them';
+      else if (lmsId && leaveDays(b, lmsId, b.today, b.today).get(b.today) === 0) skip = 'On leave today';
+      return { id: String(u.id), name: u.name || u.email, email: u.email || '', role: u.role, everyone: isAdmin(u), people, skip };
+    }),
+  };
+}
+
+/** Managers: their team. Admins: everyone on the leaderboard. */
+async function overallReport(dataDir, user, chosen, now = Date.now(), { breakdown = false, wholeDay = false } = {}) {
+  const b = await base(dataDir, now);
+  if (wholeDay) b.hm = DAY_OVER;
+  const ids = reportTeam(b, user);
   const { period, rows, previous } = await withPrevious(dataDir, b, chosen);
   const team = rows.filter((r) => ids.has(r.person.lms_id));
-  const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
   const past = previous ? team.map((r) => previous.rows.get(r.person.lms_id)).filter(Boolean) : null;
   return {
     period, bounds: bounds(b), currency: b.status.currency || 'INR',
     previous: previous ? { from: previous.from, to: previous.to } : null,
-    total: score.GOALS.map((g) => {
-      // People without a target for this number would distort the percentage.
-      const measured = team.filter((r) => goalOf(r.evaluation, g.key).expected > 0);
-      const ideal = sum(measured, (r) => goalOf(r.evaluation, g.key).expected);
-      const actual = sum(team, (r) => goalOf(r.evaluation, g.key).actual);
+    total: teamTotals(team).map((g) => {
       const before = past ? sum(past, (r) => goalOf(r.evaluation, g.key).actual) : null;
-      return {
-        key: g.key, label: g.label, money: !!g.money, ideal: round1(ideal), actual,
-        percent: ideal > 0 ? Math.round((sum(measured, (r) => goalOf(r.evaluation, g.key).actual) / ideal) * 100) : null,
-        before, change: before == null ? null : changeOf(actual, before),
-      };
+      return { ...g, before, change: before == null ? null : changeOf(g.actual, before) };
     }),
     rows: team.map((r) => ({
       id: r.person.lms_id, name: r.person.name, workdays: r.evaluation.elapsed,
@@ -333,14 +418,14 @@ async function overallReport(dataDir, user, chosen, now = Date.now(), { breakdow
 }
 
 /** The overall report as an Excel file: the same people and numbers as on the page. */
-async function overallExcel(dataDir, user, chosen, now = Date.now()) {
-  const data = await overallReport(dataDir, user, chosen, now, { breakdown: true });
+async function overallExcel(dataDir, user, chosen, now = Date.now(), { wholeDay = false } = {}) {
+  const data = await overallReport(dataDir, user, chosen, now, { breakdown: true, wholeDay });
   const { lastSuccessAt } = store.getStatus(dataDir);
   const timeZone = sync.zone(dataDir);
   const updated = lastSuccessAt ? `${new Date(lastSuccessAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone })} (${timeZone})` : 'not yet';
   return {
     name: `sales-health_${data.period.from}_to_${data.period.to}.xlsx`,
-    file: await overallWorkbook({ ...data, updated, who: isAdmin(user) ? 'Everyone' : 'Your team', today: data.period.to === data.bounds.max }),
+    file: await overallWorkbook({ ...data, updated, who: whoOf(user), today: !wholeDay && data.period.to === data.bounds.max }),
   };
 }
 
@@ -529,4 +614,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, overallExcel, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

@@ -1743,12 +1743,17 @@ export async function healthOverview(period) { return authRequest(sh(`/overview?
 export async function healthPerson(id, period) { return authRequest(sh(`/people/${enc(id)}?${shDates(period)}`)); }
 export async function healthReport(id, range) { return authRequest(sh(`/report/person/${enc(id)}?${shDates(range)}`)); }
 export async function healthOverall(range) { return authRequest(sh(`/report/overall?${shDates(range)}`)); }
-/** The same report as an .xlsx Blob. */
-export async function healthOverallExcel(range) {
-  const res = await fetch(sh(`/report/overall.xlsx?${shDates(range)}`), { credentials: 'include' });
+async function shExcel(path) {
+  const res = await fetch(sh(path), { credentials: 'include' });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The Excel file could not be made. Try again.');
   return res.blob();
 }
+/** The same report as an .xlsx Blob. */
+export async function healthOverallExcel(range) { return shExcel(`/report/overall.xlsx?${shDates(range)}`); }
+export async function healthDailyEmail() { return authRequest(sh('/admin/daily-email')); }
+export async function healthSaveDailyEmail(settings) { return authRequest(sh('/admin/daily-email'), { method: 'PUT', body: settings }); }
+export async function healthEmailPreview(user, date) { return authRequest(sh(`/admin/daily-email/preview?user=${enc(user)}&date=${enc(date)}`)); }
+export async function healthEmailExcel(user, date) { return shExcel(`/admin/daily-email/preview.xlsx?user=${enc(user)}&date=${enc(date)}`); }
 export async function healthTargets() { return authRequest(sh('/targets')); }
 export async function healthSaveTargets(key, values) { return authRequest(sh(`/targets/${enc(key)}`), { method: 'PUT', body: values }); }
 export async function healthAdmin() { return authRequest(sh('/admin')); }

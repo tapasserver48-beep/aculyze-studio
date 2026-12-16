@@ -4,7 +4,7 @@
  *  Everyone: own score, progress against targets, daily calls, activity log, leaderboard,
  *            and a report of ideal against actual for any dates in the last 12 months.
  *  Managers: overall performance of their team for the same dates, each person in detail, their targets and leave.
- *  Admins:   everyone, company targets, holidays, account linking, sync and alert settings.
+ *  Admins:   everyone, company targets, holidays, account linking, sync, alert settings, and the daily email with a preview.
  *
  * The server decides what each role receives; this file only draws it.
  */
@@ -12,6 +12,7 @@ import {
   healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
+  healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
@@ -60,11 +61,18 @@ function cash(n, cur) {
 }
 const statusChip = (s) => (STATUS[s] ? `<span class="ex-chip sh-status ${STATUS[s][2]}">${icon(STATUS[s][1])}${STATUS[s][0]}</span>` : '');
 
-export function initSalesHealthView({ toast }) {
+function saveFile(blob, download) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -80,12 +88,12 @@ export function initSalesHealthView({ toast }) {
       const person = state.person ? await healthPerson(state.person, chosen).catch(() => null) : null;
       const report = state.tab === 'report' ? await healthReport(state.reportId, range) : state.report;
       const overall = state.tab === 'overall' ? await healthOverall(range) : state.overall;
-      let { targets, admin, cal } = state;
+      let { targets, admin, mail, cal } = state;
       if (state.tab === 'targets') targets = await healthTargets();
-      if (state.tab === 'setup') admin = await healthAdmin();
+      if (state.tab === 'setup') [admin, mail] = await Promise.all([healthAdmin(), healthDailyEmail()]);
       if (state.tab === 'daysoff') cal = await healthCalendar();
       if (mine !== loadNo) return; // a newer choice was made meanwhile
-      Object.assign(state, { data, range, report, overall, targets, admin, cal, personData: person, person: person ? state.person : null });
+      Object.assign(state, { data, range, report, overall, targets, admin, mail, cal, personData: person, person: person ? state.person : null });
     } catch (err) {
       if (mine !== loadNo) return;
       state.error = err.message || 'Could not load Sales Health.';
@@ -110,6 +118,13 @@ export function initSalesHealthView({ toast }) {
       return false;
     } finally { state.busy = false; }
   }
+
+  /** A change in People and settings can also change who gets the daily email and what is in it. */
+  const actAdmin = (fn, done) => act(async () => {
+    state.admin = await fn();
+    state.preview = null;
+    state.mail = await healthDailyEmail();
+  }, done);
 
   /* ---------------- one person ---------------- */
   function goalHtml(g, cur) {
@@ -395,7 +410,32 @@ export function initSalesHealthView({ toast }) {
           <div class="sh-alerts">${ALERTS.map(([k, l, d]) => `<div><label><input type="checkbox" name="${k}-on" ${a.settings.alerts[k].on ? 'checked' : ''}> <span><strong>${l}</strong><small>${d}</small></span></label><input type="time" name="${k}-time" value="${esc(a.settings.alerts[k].time)}" aria-label="${l}: time"></div>`).join('')}</div>
           <p class="ex-note">Times are in ${esc(s.timezone || 'Asia/Kolkata')}. Alerts arrive in the Inbox from the Executive Agent, on workdays only.</p>
           <button type="submit" class="utility-primary" data-sh-save="settings">Save settings</button>
-        </form></section>`;
+        </form></section>${state.mail ? mailHtml(state.mail) : ''}`;
+  }
+
+  function mailHtml(m) {
+    const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+    const p = state.preview;
+    const chosen = p || { user: (m.receivers.find((r) => !r.skip) || m.receivers[0] || {}).id, date: m.today };
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Daily email</h3></div>
+        <div class="sh-note">${icon('info')}<p><strong>No emails are sent yet.</strong> A Gmail account has to be connected first, and that part is not built. Check the report and choose who gets it here.</p></div>
+        <p class="ex-note">A sales report about the same day, on workdays. Managers get their own team. Admins get everyone.</p>
+        <form class="sh-row-form" id="shMailTime" novalidate><label class="ex-field">Send at (${esc(m.timeZone)})<input type="time" name="time" value="${esc(m.time)}"></label>
+          <button type="submit" class="utility-primary" data-sh-save="mailtime">Save time</button></form>
+        <h4 class="sh-h4">Who gets it</h4>
+        <ul class="sh-list sh-mail-list">${m.receivers.map((r) => `<li><strong>${esc(r.name)}<small>${esc(r.email)}</small></strong><span>${r.skip ? `Gets no email. ${esc(r.skip)}.` : `${r.everyone ? 'Everyone' : 'Their team'}, ${people(r.people)}`}</span></li>`).join('')}
+          ${m.extra.map((e) => `<li><strong>${esc(e)}</strong><span>Everyone, extra address</span><button type="button" class="utility-secondary" data-sh-save="unmail" data-id="${esc(e)}" aria-label="Remove ${esc(e)}">Remove</button></li>`).join('')}</ul>
+        <form class="sh-row-form sh-mail-add" id="shMailAdd" novalidate><label class="ex-field">Another address<input type="email" name="email" maxlength="254" placeholder="name@company.com" autocomplete="off"></label>
+          <button type="submit" class="utility-secondary" data-sh-save="mailadd">Add address</button></form>
+        <h4 class="sh-h4">Preview</h4>
+        <form class="sh-row-form" id="shMailPreview" novalidate>
+          <label class="ex-field">Report for<select name="user">${m.receivers.map((r) => `<option value="${esc(r.id)}" ${r.id === chosen.user ? 'selected' : ''}>${esc(r.name)}${r.everyone ? ' (everyone)' : ' (their team)'}</option>`).join('')}</select></label>
+          <label class="ex-field">Day<input type="date" name="date" value="${esc(chosen.date)}" min="${esc(m.min)}" max="${esc(m.today)}"></label>
+          <button type="submit" class="utility-primary" data-sh-save="preview">Show preview</button></form>
+        ${p ? `<div class="sh-mail">
+          ${p.dayOff ? `<div class="sh-note">${icon('event_busy')}<p><strong>No email goes out for this day.</strong> ${esc(p.dayOff)}.</p></div>` : ''}
+          <p class="sh-mail-head"><span><small>Subject</small>${esc(p.subject)}</span><button type="button" class="utility-secondary sh-tool" data-sh-mailexcel>${icon('download')}Attached Excel file</button></p>
+          <iframe title="Preview of the email" sandbox="allow-same-origin" srcdoc="${esc(p.html)}"></iframe></div>` : ''}</section>`;
   }
 
   /* ---------------- draw ---------------- */
@@ -421,6 +461,12 @@ export function initSalesHealthView({ toast }) {
     const form = document.getElementById('shDates');
     const typing = form && form.contains(document.activeElement) ? { name: document.activeElement.name, from: form.elements.from.value, to: form.elements.to.value } : null;
     root.innerHTML = `${tabs}${err}<div id="shPanel" ${tabs ? `role="tabpanel" aria-labelledby="shTab-${state.tab}"` : ''}>${body || (err ? '' : '<p class="ex-note" role="status">Loading…</p>')}</div>`;
+    // No scripts run in the preview; same-origin only lets us read its height.
+    const frame = root.querySelector('.sh-mail iframe');
+    if (frame) {
+      const fit = () => { const doc = frame.contentDocument; if (doc && doc.body) frame.style.height = `${doc.body.scrollHeight}px`; };
+      frame.addEventListener('load', () => { fit(); new ResizeObserver(fit).observe(frame); });
+    }
     const again = document.getElementById('shDates');
     if (typing && again) {
       again.elements.from.value = typing.from;
@@ -436,6 +482,16 @@ export function initSalesHealthView({ toast }) {
     document.getElementById(`shTab-${tab}`)?.focus();
     await load();
     if (document.activeElement === document.body) document.getElementById(`shTab-${tab}`)?.focus();
+  }
+
+  /** Saves one part of the daily email settings; a time that is typed but not saved stays in its box. */
+  async function saveMail(change, done) {
+    const typed = root.querySelector('#shMailTime [name="time"]').value;
+    const { time, extra } = state.mail;
+    const ok = await act(async () => { state.mail = await healthSaveDailyEmail({ time, extra, ...change }); }, done);
+    const box = root.querySelector('#shMailTime [name="time"]');
+    if (ok && box) box.value = typed;
+    return ok;
   }
 
   /* ---------------- events ---------------- */
@@ -464,11 +520,14 @@ export function initSalesHealthView({ toast }) {
       const { from, to } = state.overall.period;
       b.disabled = true;
       try {
-        const url = URL.createObjectURL(await healthOverallExcel({ from, to }));
-        const a = Object.assign(document.createElement('a'), { href: url, download: `sales-health_${from}_to_${to}.xlsx` });
-        document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        saveFile(await healthOverallExcel({ from, to }), `sales-health_${from}_to_${to}.xlsx`);
       } catch (err) { toast(err.message); } finally { b.disabled = false; }
+    } else if ('shMailexcel' in ds) {
+      const { user, date } = state.preview;
+      b.disabled = true;
+      try { saveFile(await healthEmailExcel(user, date), `sales-report_${date}.xlsx`); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+    } else if (ds.shSave === 'unmail') {
+      saveMail({ extra: state.mail.extra.filter((x) => x !== ds.id) }, 'Address removed.');
     } else if (ds.shSort) {
       state.sort = { key: ds.shSort, dir: state.sort.key === ds.shSort ? -state.sort.dir : (ds.shSort === 'name' ? 1 : -1) };
       render();
@@ -483,7 +542,7 @@ export function initSalesHealthView({ toast }) {
       render();
       root.querySelector(`[data-sh-person="${CSS.escape(id)}"]`)?.focus();
     } else if (ds.shSuggest) {
-      act(async () => { state.admin = await healthLink(ds.user, ds.shSuggest); }, 'Linked.');
+      actAdmin(() => healthLink(ds.user, ds.shSuggest), 'Linked.');
     } else if (ds.shSave === 'target') {
       const row = b.closest('tr');
       const body = Object.fromEntries([...row.querySelectorAll('input')].map((i) => [i.name, i.value.trim() === '' ? null : Number(i.value)]));
@@ -515,12 +574,12 @@ export function initSalesHealthView({ toast }) {
       state.reportId = el.value;
       await load();
       document.getElementById('shReportPerson')?.focus();
-    } else if (el.dataset.shLinkuser) ok = await act(async () => { state.admin = await healthLink(el.dataset.shLinkuser, el.value || null); }, el.value ? 'Linked.' : 'Link removed.');
-    else if (el.dataset.shOnboard) ok = await act(async () => { state.admin = await healthOnBoard(el.dataset.shOnboard, el.checked); }, 'Leaderboard updated.');
-    else if (el.dataset.shStart) ok = await act(async () => { state.admin = await healthStartDate(el.dataset.shStart, el.value || null); }, el.value ? 'Start date saved.' : 'Start date removed.');
+    } else if (el.dataset.shLinkuser) ok = await actAdmin(() => healthLink(el.dataset.shLinkuser, el.value || null), el.value ? 'Linked.' : 'Link removed.');
+    else if (el.dataset.shOnboard) ok = await actAdmin(() => healthOnBoard(el.dataset.shOnboard, el.checked), 'Leaderboard updated.');
+    else if (el.dataset.shStart) ok = await actAdmin(() => healthStartDate(el.dataset.shStart, el.value || null), el.value ? 'Start date saved.' : 'Start date removed.');
     if (!ok) render(); // put the control back to what is saved
   });
-  root.addEventListener('submit', (e) => {
+  root.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     if (e.target.id === 'shDates') {
@@ -540,12 +599,31 @@ export function initSalesHealthView({ toast }) {
       act(async () => { state.cal = await healthSaveHoliday(f.get('date'), f.get('name')); }, 'Holiday added.');
       return;
     }
+    if (e.target.id === 'shMailTime') {
+      if (!f.get('time')) { toast('Enter the time of the email.'); return; }
+      saveMail({ time: f.get('time') }, 'Time saved.');
+      return;
+    }
+    if (e.target.id === 'shMailAdd') {
+      const email = f.get('email').trim().toLowerCase();
+      if (!/^\S+@\S+\.\S+$/.test(email)) { toast('Enter a full email address.'); return; }
+      if (state.mail.extra.includes(email)) { toast('That address is already in the list.'); return; }
+      const yes = await confirm({ title: `Add ${email}?`, detail: "Once emails are switched on, this address gets the names and sales numbers of everyone on the leaderboard, every workday. Anyone who can read that mailbox can see them, also without a Studio account.", okLabel: 'Add address' });
+      if (yes && await saveMail({ extra: [...state.mail.extra, email] }, 'Address added.')) root.querySelector('#shMailAdd input')?.focus();
+      return;
+    }
+    if (e.target.id === 'shMailPreview') {
+      const user = f.get('user'); const date = f.get('date');
+      if (!date) { toast('Choose a day.'); return; }
+      if (await act(async () => { state.preview = { user, ...await healthEmailPreview(user, date) }; })) root.querySelector('#shMailPreview button')?.focus();
+      return;
+    }
     if (e.target.id !== 'shSettings') return;
     const body = {
       workdays: f.getAll('workdays').map(Number), dayStart: f.get('dayStart'), dayEnd: f.get('dayEnd'),
       alerts: Object.fromEntries(ALERTS.map(([k]) => [k, { on: f.get(`${k}-on`) === 'on', time: f.get(`${k}-time`) }])),
     };
-    act(async () => { state.admin = await healthSaveSettings(body); }, 'Settings saved.');
+    actAdmin(() => healthSaveSettings(body), 'Settings saved.');
   });
 
   /* ---------------- paper ---------------- */

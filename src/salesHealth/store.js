@@ -355,6 +355,13 @@ function getSettings(dataDir) {
 }
 const saveSettings = (dataDir, s) => docstore.writeJson(dataDir, DOC(dataDir, 'settings'), s);
 
+/** The daily report email: when, and which addresses besides managers and admins. */
+function getDailyEmail(dataDir) {
+  const s = docstore.readJson(dataDir, DOC(dataDir, 'daily-email'), {}) || {};
+  return { time: s.time || '19:30', extra: Array.isArray(s.extra) ? s.extra : [] };
+}
+const saveDailyEmail = (dataDir, s) => docstore.writeJson(dataDir, DOC(dataDir, 'daily-email'), { time: s.time, extra: s.extra });
+
 const getStatus = (dataDir) => docstore.readJson(dataDir, DOC(dataDir, 'status'), {}) || {};
 function patchStatus(dataDir, patch) {
   const next = { ...getStatus(dataDir), ...patch };
@@ -376,5 +383,5 @@ module.exports = {
   ensureSchema, savePeople, listPeople, setIncluded, setStartDate, saveDays, listDays, lastCallDate,
   listLinks, setLink, removeLink, targetHistory, setTarget,
   listHolidays, saveHoliday, removeHoliday, listLeave, addLeave, removeLeave,
-  getSettings, saveSettings, getStatus, patchStatus, sentOn, markSent,
+  getSettings, saveSettings, getDailyEmail, saveDailyEmail, getStatus, patchStatus, sentOn, markSent,
 };

@@ -209,4 +209,4 @@ function createGoogleAuth({ dataDir }) {
   return { login, callback, isConfigured, redirectUri, ERROR_COPY };
 }
 
-module.exports = { createGoogleAuth, ERROR_COPY, isConfigured, redirectUri };
+module.exports = { createGoogleAuth, ERROR_COPY, isConfigured, redirectUri, publicOrigin };
