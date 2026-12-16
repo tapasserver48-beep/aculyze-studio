@@ -18,7 +18,7 @@ const METRICS = [
 ];
 const TARGET_KEYS = ['calls_day', 'connected_day', 'appointments_month', 'proposals_month', 'sales_value_month'];
 /** Starter values — an admin confirms or changes them on the page. */
-const STARTER_TARGETS = { calls_day: 30, connected_day: 12, appointments_month: 15, proposals_month: 8, sales_value_month: 0 };
+const STARTER_TARGETS = { calls_day: 30, connected_day: 12, appointments_month: 15, proposals_month: 8, sales_value_month: 750000 };
 const DEFAULT_SETTINGS = {
   workdays: [1, 2, 3, 4, 5, 6],
   dayStart: '09:30',

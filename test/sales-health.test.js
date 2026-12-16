@@ -127,6 +127,47 @@ async function scoreTests() {
     const e = score.evaluate({ totals: ZERO, targets: T, period: dec, ctx: { ...after, person: { start: '2027-01-01', leave: new Map() } } });
     assert.deepStrictEqual([e.score, e.reason], [null, 'away']);
   });
+  const L = 100000;
+  const month22 = (o = {}) => score.salesMonth({ ctx: { today: '2026-12-22', hm: '14:00', settings: SETTINGS, ...o.ctx }, targetOn: o.on || (() => 30 * L), days: o.days || [{ date: '2026-12-10', sales_value: 17.68 * L }, { date: '2026-12-22', sales_value: 0.92 * L }, { date: '2026-11-30', sales_value: 99 * L }] });
+  await test("the concept's month: 18.6 of 30 lakh = 62%, 21.1 due by today, 1.37 needed a day, 9 workdays left", () => {
+    const p = score.salesProgress(month22());
+    assert.deepStrictEqual([p.target, p.achieved, p.gap, p.percent], [30 * L, 1860000, 1140000, 62]);
+    assert.deepStrictEqual([p.due, p.duePercent, p.left], [2111111, 70, 9]);
+    assert.deepStrictEqual([p.dayTarget, p.today, p.dayPercent, p.status], [136889, 92000, 67, 'on_track']);
+  });
+  await test('needed per day stays the same while sales come in today', () => {
+    const more = score.salesProgress(month22({ days: [{ date: '2026-12-10', sales_value: 17.68 * L }, { date: '2026-12-22', sales_value: 5 * L }] }));
+    assert.strictEqual(more.dayTarget, 136889);
+  });
+  await test('first day, last workday, after it, day off, target reached, no target', () => {
+    const at = (today, x = {}) => score.salesProgress(month22({ days: [], ...x, ctx: { today, ...x.ctx } }));
+    assert.deepStrictEqual([at('2026-12-01').status, at('2026-12-01').left, at('2026-12-01').dayTarget], [null, 27, 111111]);
+    assert.strictEqual(at('2026-12-02').status, 'needs_help');
+    assert.deepStrictEqual([at('2026-12-31').left, at('2026-12-31').dayTarget], [1, 30 * L]);
+    const sunday = at('2026-12-20');
+    assert.deepStrictEqual([sunday.dayTarget, sunday.dayOff, sunday.left], [null, true, 10]);
+    const end = at('2027-01-31'); // a Sunday, the last day of its month
+    assert.deepStrictEqual([end.left, end.dayTarget, end.gap], [0, null, 30 * L]);
+    const won = at('2026-12-22', { days: [{ date: '2026-12-01', sales_value: 31 * L }] });
+    assert.deepStrictEqual([won.gap, won.percent, won.dayTarget], [-L, 103, 0]);
+    assert.strictEqual(at('2026-12-22', { days: [{ date: '2026-12-01', sales_value: 29.95 * L }] }).percent, 99); // not 100 yet
+    const none = at('2026-12-22', { on: () => 0, days: [{ date: '2026-12-01', sales_value: 5 }] });
+    assert.deepStrictEqual([none.target, none.percent, none.status, none.gap, none.achieved], [0, null, null, null, 5]);
+  });
+  await test('month target: holiday, leave, half day, start date, change halfway, first target entered late', () => {
+    const t = (ctx, on) => Math.round(month22({ ctx, on }).target);
+    assert.strictEqual(t({ holidays: new Set(['2026-12-25']) }), 30 * L); // spread over 26 days
+    assert.strictEqual(month22({ ctx: { holidays: new Set(['2026-12-25']) } }).left, 8);
+    assert.strictEqual(t({ person: { leave: new Map([['2026-12-24', 0], ['2026-12-26', 0.5]]) } }), Math.round((30 * L * 25.5) / 27));
+    assert.strictEqual(t({ person: { start: '2026-12-16', leave: new Map() } }), Math.round((30 * L * 14) / 27));
+    assert.strictEqual(t({}, (d) => (d < '2026-12-16' ? 27 * L : 54 * L)), (13 * 1 + 14 * 2) * L);
+    assert.strictEqual(t({}, (d) => (d < '2026-12-16' ? 0 : 27 * L)), 27 * L);
+    const half = score.salesProgress(month22({ days: [], ctx: { person: { leave: new Map([['2026-12-22', 0.5]]) } } }));
+    assert.strictEqual(half.dayTarget, Math.round((((30 * L * 26.5) / 27) / 8.5) * 0.5));
+  });
+  await test('conversion: none, under 10, normal, above 100%', () => {
+    assert.deepStrictEqual([score.conversion(0, 0).percent, score.conversion(6, 8).percent, score.conversion(6, 48).percent, score.conversion(12, 10).percent], [null, null, 12.5, 120]);
+  });
   await test('tips name the gap in plain numbers', () => {
     const totals = { ...ZERO, calls: 135, calls_connected: 20, appointments: 2, proposals: 8 };
     const e = score.evaluate({ totals, targets: T, period: month, ctx });
@@ -434,6 +475,24 @@ function startMock() {
     assert.strictEqual((await call('GET', '/overview', admin)).body.team.length, 2);
   });
 
+  await test('this month: each role gets its own people; the same for every chosen period', async () => {
+    const get = async (u, q = '') => (await call('GET', `/overview${q}`, u)).body.month;
+    const own = await get(asha);
+    assert.deepStrictEqual([own.own, own.people, own.team, own.sales.achieved], [true, 1, [], 1500.5]);
+    assert.ok(!JSON.stringify(own).includes('Ravi'));
+    const team = await get(boss);
+    assert.deepStrictEqual(team.team.map((t) => t.name), ['Asha LMS']);
+    const all = await get(admin);
+    assert.deepStrictEqual([all.team.length, all.sales.target, all.sales.achieved, all.days.length], [2, 1500000, 1500.5, 31]);
+    assert.strictEqual(all.days[15].done, 1500.5);
+    assert.strictEqual(all.days[16].done, null);
+    assert.strictEqual(all.days[30].plan, all.sales.target);
+    assert.strictEqual(all.score, Math.round((await call('GET', '/overview', admin)).body.team.reduce((a, t) => a + t.score, 0) / 2));
+    assert.deepStrictEqual(all.team.find((t) => t.id === '1').conversion.calls, { done: 2, of: 14, percent: 14.3 });
+    assert.deepStrictEqual(await get(admin, '?period=7d'), all);
+    assert.strictEqual(await get(newbie), null);
+  });
+
   console.log('targets and settings');
   await test('starter values until an admin saves; a person overrides only what is set', async () => {
     assert.strictEqual((await call('GET', '/targets', admin)).body.default.starter, true);
@@ -569,6 +628,8 @@ function startMock() {
     assert.ok(line.includes('=HYPERLINK(&quot;http://x.test&quot;,&quot;&lt;Ravi&gt; &amp; co&quot;)</t>'), line.slice(0, 300));
     assert.deepStrictEqual([...line.matchAll(/<v>(.*?)<\/v>/g)].slice(0, 6).map((m) => Number(m[1])), [report.score, 11, 330, 297, -33, 0.9]);
     assert.ok(one.includes('1 Dec 2026 to 15 Dec 2026') && one.includes('LMS: 16 Dec 2026'));
+    for (const head of ['Calls to appointments %', 'Leads received', 'Sales won', 'Leads to sales %']) assert.ok(one.includes(head), head);
+    assert.ok(!two.includes('Leads received'));
     const daily = [...two.matchAll(/<row [^>]*>.*?<\/row>/g)].map((m) => m[0]).filter((x) => x.includes('HYPERLINK'));
     assert.strictEqual(daily.length, report.breakdown.rows.length);
     assert.ok(daily.some((x) => x.includes('Festival')) && daily[0].includes('<v>46357</v>')); // 1 Dec 2026 as a real date

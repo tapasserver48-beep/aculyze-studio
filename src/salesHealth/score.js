@@ -189,6 +189,55 @@ function evaluate({ totals, targets, overdue = 0, period, ctx, idle = false }) {
   };
 }
 
+/**
+ * Won sales against the monthly target of one person, for the month of `today`.
+ *   plan      what each day adds to the target; leave and days before the start date add nothing
+ *   due       where the month should be at the end of today
+ *   left      workdays left, today included
+ * targetOn(date) is the monthly target in force that day. Days before the month's first
+ * target use that first one, so a target entered halfway covers the whole month.
+ */
+function salesMonth({ ctx, targetOn, days }) {
+  const { today } = ctx;
+  const dates = eachDay(monthStart(today), monthEnd(today));
+  const count = dates.filter((d) => isWorkday(d, ctx)).length || 1;
+  const first = dates.map(targetOn).find((t) => t > 0) || 0;
+  let seen = false;
+  const plan = dates.map((date) => {
+    const t = Number(targetOn(date)) || 0;
+    if (t > 0) seen = true;
+    const work = isWorkday(date, ctx) ? presence(date, ctx.person) : 0;
+    return { date, work, share: (work * (seen ? t : first)) / count };
+  });
+  const sumOf = (list, f) => list.reduce((a, x) => a + f(x), 0);
+  const won = (test) => sumOf(days.filter((d) => test(d.date)), (d) => Number(d.sales_value) || 0);
+  return {
+    target: sumOf(plan, (d) => d.share), due: sumOf(plan.filter((d) => d.date <= today), (d) => d.share),
+    before: won((d) => d < today && d >= dates[0]), today: won((d) => d === today),
+    left: sumOf(plan.filter((d) => d.date >= today), (d) => d.work), passed: sumOf(plan.filter((d) => d.date < today), (d) => d.work),
+    working: plan.find((d) => d.date === today).work, plan,
+  };
+}
+
+/** What the page shows. Today's target is set from what was won before today, so it stays the same all day. */
+function salesProgress({ target, due, before, today, left, passed, working }) {
+  const achieved = before + today;
+  const has = target > 0;
+  const dayTarget = has && left > 0 && working > 0 ? Math.max(0, Math.round(((target - before) / left) * working)) : null;
+  // 99.6% is not "100%" while there is still something to go.
+  const percent = (a, b) => (b > 0 ? (a < b ? Math.min(99, Math.round((a / b) * 100)) : Math.round((a / b) * 100)) : null);
+  return {
+    target: Math.round(target), achieved, due: Math.round(due), gap: has ? Math.round(target - achieved) : null,
+    percent: percent(achieved, target), duePercent: has ? Math.round((due / target) * 100) : null,
+    status: has && passed >= 1 && due > 0 ? statusOf((achieved / due) * 100) : null,
+    today, dayTarget, dayPercent: dayTarget ? percent(today, dayTarget) : null, left, dayOff: !(working > 0),
+  };
+}
+
+const FEW = 10;
+/** A share of a handful would jump with every single one, so under 10 there is no percentage. */
+const conversion = (done, of) => ({ done, of, percent: of >= FEW ? Math.round((done / of) * 1000) / 10 : null });
+
 /** Same value = same rank (1, 2, 2, 4). People without a value go last, unranked. */
 function rank(list, valueOf) {
   const sorted = list.slice().sort((a, b) => {
@@ -236,5 +285,5 @@ function tips({ evaluation, totals, person, targets, period, ctx }) {
 
 module.exports = {
   PERIODS, PARTS, GOALS, addDays, eachDay, weekdayOf, monthStart, monthEnd, minutes,
-  periodRange, previousRange, buckets, dayWeight, pace, sumDays, effectiveTargets, targetsOn, isWorkday, presence, evaluate, statusOf, rank, tips,
+  periodRange, previousRange, buckets, dayWeight, pace, sumDays, effectiveTargets, targetsOn, isWorkday, presence, salesMonth, salesProgress, conversion, evaluate, statusOf, rank, tips,
 };

@@ -9,7 +9,7 @@ const JSZip = require('jszip');
 
 // Places in the cellXfs list below.
 const ST = { title: 1, note: 2, head: 3, text: 4, int: 5, dec: 6, pct: 7, date: 8, totalText: 9, totalInt: 10, totalDec: 11, totalPct: 12 };
-const STATUS = { on_track: 'On track', watch: 'Watch', needs_help: 'Needs help' };
+const STATUS = { on_track: 'On track', watch: 'At risk', needs_help: 'Needs help' };
 
 const clean = (s) => String(s == null ? '' : s)
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '') // not allowed in XML, even escaped
@@ -76,6 +76,9 @@ const textDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { 
 
 /** Ideal, actual, gap and % for one measure. No ideal leaves the other three empty. */
 const four = (g, showPercent = true) => [[g.ideal > 0 ? g.ideal : null, g.money ? ST.int : ST.dec], [g.actual, ST.int], [gapOf(g), g.money ? ST.int : ST.dec], [showPercent ? share(g.percent) : null, ST.pct]];
+/** Calls to appointments, then leads to sales. Under 10 calls or leads the percentage stays empty. */
+const CONVERSION = ['Calls to appointments %', 'Leads received', 'Sales won', 'Leads to sales %'];
+const convert = (c, int = ST.int, pct = ST.pct) => [[share(c.calls.percent), pct], [c.leads.of, int], [c.leads.done, int], [share(c.leads.percent), pct]];
 const three = (f) => [[f.completed, ST.int], [f.onTime, ST.int], [share(f.percent), ST.pct]];
 
 /** data: overallReport(…, { breakdown: true }) plus { who, updated, today }. */
@@ -104,14 +107,15 @@ function overallWorkbook(data) {
       // Like the percentage, the gap leaves out people who have no target.
       [t.ideal > 0 ? sumOf(t.key, gapOf) : null, t.money ? ST.totalInt : ST.totalDec], [share(t.percent), ST.totalPct],
     ]),
-    [done, ST.totalInt], [onTime, ST.totalInt], [done ? Math.round((onTime / done) * 100) / 100 : null, ST.totalPct]];
+    [done, ST.totalInt], [onTime, ST.totalInt], [done ? Math.round((onTime / done) * 100) / 100 : null, ST.totalPct],
+    ...convert(data.conversion, ST.totalInt, ST.totalPct)];
 
   const perDay = unit === 'day';
   return workbook([
     {
       name: 'Overall', intro: intro('Sales Health: overall performance'),
-      head: ['Name', 'Score', 'Status', 'Workdays counted', ...heads], widths: [32, 9, 13, 12, ...widths],
-      rows: rows.map((r) => [[r.name, ST.text], [r.score, ST.int], [STATUS[r.status] || 'No score', ST.text], [r.workdays, ST.dec], ...r.goals.flatMap((g) => four(g)), ...three(r.followUps)]),
+      head: ['Name', 'Score', 'Status', 'Workdays counted', ...heads, ...CONVERSION], widths: [32, 9, 13, 12, ...widths, 15, 11, 9, 11],
+      rows: rows.map((r) => [[r.name, ST.text], [r.score, ST.int], [STATUS[r.status] || 'No score', ST.text], [r.workdays, ST.dec], ...r.goals.flatMap((g) => four(g)), ...three(r.followUps), ...convert(r.conversion)]),
       total: rows.length ? total : null,
     },
     {

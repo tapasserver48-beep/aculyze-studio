@@ -5,7 +5,7 @@
  */
 const MAX_PEOPLE = 60; // Gmail cuts off an email above about 102 KB
 const MAX_ATTENTION = 15;
-const STATUS = { on_track: ['On track', '#047857'], watch: ['Watch', '#b45309'], needs_help: ['Needs help', '#b91c1c'] };
+const STATUS = { on_track: ['On track', '#047857'], watch: ['At risk', '#b45309'], needs_help: ['Needs help', '#b91c1c'] };
 const SHORT = { calls_connected: 'Connected' };
 const INK = '#1e1b4b'; const SUB = '#57536b'; const LINE = '#e5e3f1'; const LATE = '#b91c1c';
 

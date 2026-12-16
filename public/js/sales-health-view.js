@@ -1,7 +1,7 @@
 /**
  * Sales Health page (Phase 05.3).
  *
- *  Everyone: own score, progress against targets, daily calls, activity log, leaderboard,
+ *  Everyone: this month at the top (health, sales against target), own score, progress against targets, daily calls, activity log, leaderboard,
  *            and a report of ideal against actual for any dates in the last 12 months.
  *  Managers: overall performance of their team for the same dates, each person in detail, their targets and leave.
  *  Admins:   everyone, company targets, holidays, account linking, sync, alert settings, and the daily email with a preview.
@@ -20,7 +20,7 @@ import { escapeHtml as esc, relativeTime } from './work-ui.js';
 const PERIODS = [['today', 'Today'], ['7d', 'Last 7 days'], ['month', 'This month'], ['last_month', 'Last month']];
 export const STATUS = {
   on_track: ['On track', 'check_circle', 'is-ok'],
-  watch: ['Watch', 'visibility', 'is-warn'],
+  watch: ['At risk', 'warning', 'is-warn'],
   needs_help: ['Needs help', 'flag', 'is-err'],
 };
 export const NO_SCORE = {
@@ -149,20 +149,26 @@ export function initSalesHealthView({ toast, confirm }) {
     </li>`;
   }
 
-  /** Columns with an optional line: one target for all, or an ideal per column. One chart per page. */
-  function plotHtml({ title, key, rows, target = 0, about }) {
-    state.tips = rows.map((r) => r.tip);
-    const max = Math.max(target, 4, ...rows.map((r) => Math.max(r.value, r.ideal || 0)));
+  /** Grid lines at 1, 2 or 5 times a power of ten, at most four of them. */
+  function scale(max) {
     let step = 1;
     for (let p = 1; max / step > 4; p *= 10) step = [1, 2, 5].map((m) => m * p).find((s) => max / s <= 4) || step;
     const top = Math.ceil((max * 1.04) / step) * step;
-    const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
+    return { top, ticks: Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step) };
+  }
+  /** Tooltip texts of every chart on the page share one list; returns the first place of this chart's. */
+  const addTips = (rows) => { const at = state.tips.length; state.tips.push(...rows.map((r) => r.tip)); return at; };
+
+  /** Columns with an optional line: one target for all, or an ideal per column. */
+  function plotHtml({ title, key, rows, target = 0, about }) {
+    const at = addTips(rows);
+    const { top, ticks } = scale(Math.max(target, 4, ...rows.map((r) => Math.max(r.value, r.ideal || 0))));
     const every = Math.ceil(rows.length / 8);
     return `<figure class="sh-chart">
       <figcaption>${title}${key ? `<span class="sh-key">${key}</span>` : ''}</figcaption>
       <div class="sh-plot" role="img" aria-label="${title}, ${about}. The numbers are in the table below.">
         ${ticks.map((t) => `<span class="sh-grid" style="bottom:${(t / top) * 100}%"><i>${fmt(t)}</i></span>`).join('')}
-        <div class="sh-bars">${rows.map((r, i) => `<span class="sh-col" data-tip="${i}"><b style="height:${(r.value / top) * 100}%"></b>${r.ideal ? `<u style="bottom:${(r.ideal / top) * 100}%"></u>` : ''}</span>`).join('')}</div>
+        <div class="sh-bars">${rows.map((r, i) => `<span class="sh-col" data-tip="${at + i}"><b style="height:${(r.value / top) * 100}%"></b>${r.ideal ? `<u style="bottom:${(r.ideal / top) * 100}%"></u>` : ''}</span>`).join('')}</div>
         ${target ? `<span class="sh-target" style="bottom:${(target / top) * 100}%"></span>` : ''}
         <div class="sh-tip" hidden></div>
       </div>
@@ -213,6 +219,79 @@ export function initSalesHealthView({ toast, confirm }) {
     </section>`;
   }
 
+  /* ---------------- this month ---------------- */
+  const bar = (percent, mark, text) => `<span class="sh-meter sh-bar" role="img" aria-label="${text}"><span style="width:${Math.max(0, Math.min(100, percent || 0))}%"></span>${mark == null ? '' : `<i style="left:${Math.min(100, mark)}%"></i>`}</span>`;
+  const daysLeft = (n) => `${fmt(n)} workday${n === 1 ? '' : 's'} left, today included`;
+
+  function healthHtml(m, d) {
+    const s = m.sales;
+    const who = m.own ? 'Your score this month' : (d.can.admin ? 'Average of everyone on the leaderboard' : 'Average of your team');
+    return `<section class="sh-block"><div class="cs-section-head"><h3>${m.own ? 'Your sales health' : 'Overall sales health'}</h3><span class="sh-sub">${dayText(m.today, { month: 'long', year: 'numeric' })}</span></div>
+      <div class="sh-hero">
+        <div><span class="sh-lab">Health score</span>${m.score == null ? `<p class="sh-noscore">${NO_SCORE[m.reason] || ''}</p>` : `<p class="sh-score-num"><strong>${m.score}</strong><span>out of 100</span></p>${statusChip(m.status)}<small>${who}${m.scored < m.people ? `. ${m.people - m.scored} without a score ${m.people - m.scored === 1 ? 'is' : 'are'} not counted` : ''}</small>`}</div>
+        <div><span class="sh-lab">What is in the score</span><ul class="sh-parts">${m.parts.map((p) => `<li><span>${p.label}</span><strong>${p.score == null ? 'Not counted' : p.score}</strong></li>`).join('')}</ul></div>
+        <div><span class="sh-lab">Target achieved</span>${s.percent == null ? `<p class="sh-score-num"><strong>–</strong></p><small>No target set</small>` : `<p class="sh-score-num"><strong>${fmt(s.percent)}%</strong></p><small>${cash(s.achieved, d.currency)} of ${cash(s.target, d.currency)}</small>`}</div>
+      </div></section>`;
+  }
+
+  /** Won sales added up day by day, against the pace that reaches the target on the last workday. */
+  function monthChart(m, cur) {
+    const n = m.days.length;
+    const last = m.days.filter((x) => x.done != null).length - 1;
+    const { top, ticks } = scale(Math.max(4, m.sales.target, m.sales.achieved));
+    const at = addTips(m.days.map((x) => ({ tip: `<strong>${dayText(x.date, { weekday: 'short', day: 'numeric', month: 'short' })}</strong>${x.done == null ? '' : `<span>Achieved ${cash(x.done, cur)}</span>`}${m.sales.target ? `<span>Target pace ${cash(x.plan, cur)}</span>` : ''}` })));
+    const line = (key, upTo) => m.days.slice(0, upTo + 1).map((x, i) => `${i + 0.5},${(100 - (x[key] / top) * 100).toFixed(2)}`).join(' ');
+    return `<figure class="sh-chart sh-month">
+      <figcaption>Month so far<span class="sh-lines"><span class="is-done">Achieved</span>${m.sales.target ? '<span>Target pace</span>' : ''}</span></figcaption>
+      <div class="sh-plot" role="img" aria-label="Month so far: ${cash(m.sales.achieved, cur)} achieved${m.sales.target ? `, the target pace for today is ${cash(m.sales.due, cur)}` : ''}.">
+        ${ticks.map((t) => `<span class="sh-grid" style="bottom:${(t / top) * 100}%"><i>${cash(t, cur)}</i></span>`).join('')}
+        <svg viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${m.sales.target ? `<polyline class="is-plan" points="${line('plan', n - 1)}"/>` : ''}<polyline class="is-done" points="${line('done', last)}"/></svg>
+        <span class="sh-dot" style="left:${((last + 0.5) / n) * 100}%;bottom:${(m.days[last].done / top) * 100}%"></span>
+        <div class="sh-bars">${m.days.map((x, i) => `<span class="sh-col" data-tip="${at + i}"></span>`).join('')}</div>
+        <div class="sh-tip" hidden></div>
+      </div>
+      <div class="sh-axis" aria-hidden="true">${m.days.map((x, i) => `<span>${i % 7 === 0 ? dayText(x.date) : ''}</span>`).join('')}</div>
+    </figure>`;
+  }
+
+  function targetHtml(m, d) {
+    const s = m.sales;
+    const money = (n) => cash(n, d.currency);
+    const setLink = d.can.lead ? ' <button type="button" class="sh-link" data-sh-tab="targets">Open Targets</button>' : '';
+    const monthNote = s.gap > 0 ? `${money(s.gap)} to go. The mark shows where the month should be at the end of today: ${money(s.due)}.` : `Target reached${s.gap < 0 ? `, ${money(-s.gap)} above it` : ''}.`;
+    const dayNote = s.dayTarget == null ? (s.left > 0 ? `No target today, it is a day off. ${fmt(s.left)} workday${s.left === 1 ? '' : 's'} left this month.` : 'No workdays left this month.')
+      : (s.dayTarget === 0 ? 'The month target was already reached before today.' : `What is needed per day to still reach ${money(s.target)}. ${daysLeft(s.left)}.`);
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Target and achievement</h3><span class="sh-sub">Won sales, from the LMS</span></div>
+      <div class="sh-target-grid"><div class="sh-target-cards">
+        <div class="sh-box"><div class="sh-box-head"><h4>This month</h4>${s.percent == null ? '' : `<strong>${fmt(s.percent)}%</strong>`}</div>
+          <p class="sh-money"><strong>${money(s.achieved)}</strong>${s.target ? ` of ${money(s.target)}` : ''}</p>
+          ${s.target ? `${bar(s.percent, s.duePercent, `${s.percent}% achieved, ${s.duePercent}% expected by the end of today`)}<small>${monthNote}</small>` : `<small>No target set.${setLink}</small>`}
+          ${s.target && m.noTarget ? `<small>${m.noTarget} ${m.noTarget === 1 ? 'person has' : 'people have'} no sales target. Their sales are counted.</small>` : ''}</div>
+        <div class="sh-box"><div class="sh-box-head"><h4>Today</h4>${s.dayPercent == null ? '' : `<strong>${fmt(s.dayPercent)}%</strong>`}</div>
+          <p class="sh-money"><strong>${money(s.today)}</strong>${s.dayTarget ? ` of ${money(s.dayTarget)}` : ''}</p>
+          ${s.dayTarget ? bar(s.dayPercent, null, `${s.dayPercent}% of today's target`) : ''}${s.target ? `<small>${dayNote}</small>` : ''}</div>
+      </div>${monthChart(m, d.currency)}</div>
+      ${m.own ? `<ul class="sh-conv">${convHtml('Calls to appointments', m.conversion.calls, 'connected calls')}${convHtml('Leads to sales', m.conversion.leads, 'leads')}</ul>` : ''}</section>`;
+  }
+  const share = (c, none) => (!c.of ? `<span class="is-zero">${none}</span>` : (c.percent == null ? `${fmt(c.done)} of ${fmt(c.of)}` : `${fmt(c.percent)}%`));
+  const convHtml = (label, c, of) => `<li><span>${label}</span><strong>${share(c, `No ${of}`)}</strong>${c.percent == null ? '' : `<small>${fmt(c.done)} of ${fmt(c.of)} ${of}</small>`}</li>`;
+
+  function peopleHtml(m, d) {
+    const money = (n) => cash(n, d.currency);
+    const cell = (label, c, none) => `<td data-l="${label}">${share(c, none)}${c.percent == null ? '' : `<small>${fmt(c.done)} of ${fmt(c.of)}</small>`}</td>`;
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Individual employee performance</h3><span class="sh-sub">Choose a name for the report</span></div>
+      <div class="sh-scroll" tabindex="0" role="region" aria-label="Individual employee performance"><table class="sh-table sh-cards">
+        <thead><tr><th scope="col">Name</th><th scope="col">Achieved</th><th scope="col">Target</th><th scope="col">Progress</th><th scope="col">Today</th><th scope="col">Calls to appointments</th><th scope="col">Leads to sales</th><th scope="col">Sales status</th></tr></thead>
+        <tbody>${m.team.map((p) => `<tr><th scope="row"><button type="button" class="sh-link" data-sh-report="${esc(p.id)}">${esc(p.name)}</button></th>
+          <td data-l="Achieved">${money(p.achieved)}</td><td data-l="Target">${p.target ? money(p.target) : '<span class="is-zero">Not set</span>'}</td>
+          <td data-l="Progress"><strong>${p.percent == null ? '–' : `${fmt(p.percent)}%`}</strong></td><td data-l="Today" class="${p.today ? '' : 'is-zero'}">${money(p.today)}</td>
+          ${cell('Calls to appointments', p.conversion.calls, 'No calls')}${cell('Leads to sales', p.conversion.leads, 'No leads')}
+          <td class="sh-cell-status">${statusChip(p.status) || '<span class="is-zero">–</span>'}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="ex-note sh-foot">Sales status compares won sales with where the month should be today. It can differ from the health score, which also counts calls and follow-ups. Under 10 calls or leads there is no percentage.</p></section>`;
+  }
+  const monthHtml = (d) => (d.month ? `${healthHtml(d.month, d)}${targetHtml(d.month, d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}` : '');
+
   /* ---------------- overview ---------------- */
   function boardHtml(d) {
     const today = state.period === 'today';
@@ -245,7 +324,9 @@ export function initSalesHealthView({ toast, confirm }) {
         <p>${d.can.admin ? esc(d.freshness.error || 'The first sync starts within a minute of the server starting.') : 'An admin needs to finish connecting the LMS.'}</p>
         ${d.can.admin ? '<button type="button" class="utility-primary" data-sh-tab="setup">Open People and settings</button>' : ''}</div>`;
     }
-    const buttons = `<div class="sh-periods" role="group" aria-label="Period">${[...PERIODS, ['custom', 'Custom dates']].map(([k, l]) => `<button type="button" data-sh-period="${k}" aria-pressed="${k === state.period}">${l}</button>`).join('')}</div>`;
+    const gap = d.noCallsSince ? `<div class="sh-note" role="status">${icon('info')}<p><strong>${d.noCallsSince.last ? `No calls have been logged in the LMS since ${dayText(d.noCallsSince.last, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'No calls have been logged in the LMS in the last 90 days.'}</strong> Scores need daily call records in the LMS.</p></div>` : '';
+    const month = state.person ? '' : `${gap}${monthHtml(d)}`;
+    const buttons = `${month}${month ? '<div class="cs-section-head"><h3>Activity and follow-ups</h3></div>' : ''}<div class="sh-periods" role="group" aria-label="Period">${[...PERIODS, ['custom', 'Custom dates']].map(([k, l]) => `<button type="button" data-sh-period="${k}" aria-pressed="${k === state.period}">${l}</button>`).join('')}</div>`;
     // Numbers on screen always belong to the chosen dates: until they arrive (or if they were refused) show none.
     const stale = state.period === 'custom' && state.range && (d.period.from !== state.range.from || d.period.to !== state.range.to);
     if (stale) return `${buttons}${state.error ? datesForm() : '<p class="ex-note" role="status">Loading…</p>'}`;
@@ -254,10 +335,9 @@ export function initSalesHealthView({ toast, confirm }) {
       return `${chips}<button type="button" class="utility-secondary sh-back" data-sh-back>${icon('arrow_back')}Back to the team</button>
         ${personHtml(state.personData.person, state.personData.currency, false)}`;
     }
-    const gap = d.noCallsSince ? `<div class="sh-note" role="status">${icon('info')}<p><strong>${d.noCallsSince.last ? `No calls have been logged in the LMS since ${dayText(d.noCallsSince.last, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'No calls have been logged in the LMS in the last 90 days.'}</strong> Scores need daily call records in the LMS.</p></div>` : '';
     const me = d.me ? personHtml(d.me, d.currency, true)
       : (d.can.lead ? '' : '<div class="ex-empty"><p><strong>Your account is not linked to your LMS profile yet.</strong></p><p>Ask an admin to link you in Sales Health. Your numbers will appear here right after.</p></div>');
-    return `${chips}${gap}${d.can.lead ? teamHtml(d) : ''}${me}${d.leaderboard.length ? boardHtml(d) : ''}`;
+    return `${chips}${d.can.lead ? teamHtml(d) : ''}${me}${d.leaderboard.length ? boardHtml(d) : ''}`;
   }
 
   /* ---------------- date reports ---------------- */
@@ -488,6 +568,7 @@ export function initSalesHealthView({ toast, confirm }) {
   /* ---------------- draw ---------------- */
   function render() {
     const d = state.data;
+    state.tips = [];
     if (!d) {
       root.innerHTML = state.error ? `<p class="tm-form-error" role="alert">${esc(state.error)}</p><button type="button" class="utility-secondary" data-sh-retry>Try again</button>` : '<p class="ex-note" role="status">Loading…</p>';
       return;
@@ -734,8 +815,7 @@ export function initSalesHealthView({ toast, confirm }) {
 
   // Chart tooltip: the whole column is the target, not just the bar.
   function hideTip() {
-    const tip = root.querySelector('.sh-tip');
-    if (tip) tip.hidden = true;
+    root.querySelectorAll('.sh-tip').forEach((tip) => { tip.hidden = true; });
     root.querySelector('.sh-col.is-on')?.classList.remove('is-on');
   }
   root.addEventListener('pointerover', (e) => {
@@ -743,7 +823,7 @@ export function initSalesHealthView({ toast, confirm }) {
     const col = e.target.closest('.sh-col');
     if (!col) return;
     const text = state.tips[Number(col.dataset.tip)];
-    const tip = root.querySelector('.sh-tip');
+    const tip = col.closest('.sh-plot').querySelector('.sh-tip');
     if (!text || !tip) return;
     col.classList.add('is-on');
     tip.innerHTML = text;

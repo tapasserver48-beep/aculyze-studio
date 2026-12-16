@@ -167,6 +167,43 @@ function freshness(b, user) {
   return out;
 }
 
+/** Percentages of the two steps the LMS has: call to appointment, and lead to won sale. */
+const conversionOf = (t) => ({ calls: score.conversion(t.appointments, t.calls_connected), leads: score.conversion(t.sales, t.leads) });
+
+/**
+ * The current month for the top of the page: health score, sales against target and, for
+ * managers and admins, one row per person. Employees get only themselves. Null = nobody to show.
+ */
+function monthOf(b, user, { rows, idle }, ids) {
+  const list = rows.filter((r) => ids.has(r.person.lms_id));
+  if (!list.length) return null;
+  const own = !isLead(user);
+  const sales = list.map((r) => score.salesMonth({ ctx: r.ctx, days: r.days, targetOn: (d) => r.on(d).sales_value_month }));
+  const company = score.salesMonth({ ctx: ctxOf(b), days: [], targetOn: () => 0 }); // the company's workdays, for a team
+  const add = (key) => sum(sales, (s) => s[key]);
+  const total = { target: add('target'), due: add('due'), before: add('before'), today: add('today'), ...(({ left, passed, working }) => ({ left, passed, working }))(own ? sales[0] : company) };
+  const scored = list.map((r) => r.evaluation).filter((e) => e.score != null);
+  const mean = (values) => { const v = values.filter((x) => x != null); return v.length ? Math.round(sum(v, (x) => x) / v.length) : null; };
+  const health = mean(scored.map((e) => e.score));
+  let done = 0; let plan = 0;
+  const wonOn = new Map();
+  for (const r of list) for (const d of r.days) wonOn.set(d.date, (wonOn.get(d.date) || 0) + d.sales_value);
+  return {
+    today: b.today, own,
+    score: health, status: score.statusOf(health), reason: health == null ? (idle ? 'idle' : list[0].evaluation.reason) : '', scored: scored.length, people: list.length,
+    parts: score.PARTS.map((p) => ({ key: p.key, label: p.label, weight: p.weight, score: mean(scored.map((e) => e.parts.find((x) => x.key === p.key).score)) })),
+    sales: score.salesProgress(total), noTarget: sales.filter((s) => !s.target).length,
+    conversion: conversionOf(score.sumDays(list.flatMap((r) => r.days))),
+    days: sales[0].plan.map(({ date }, i) => {
+      plan += sum(sales, (s) => s.plan[i].share);
+      done += wonOn.get(date) || 0;
+      return { date, plan: Math.round(plan), done: date <= b.today ? done : null };
+    }),
+    team: own ? [] : list.map((r, i) => ({ id: r.person.lms_id, name: r.person.name, ...score.salesProgress(sales[i]), conversion: conversionOf(r.totals) }))
+      .sort((x, y) => (x.percent == null) - (y.percent == null) || y.percent - x.percent || y.achieved - x.achieved || x.name.localeCompare(y.name)),
+  };
+}
+
 async function overview(dataDir, user, periodKey, now = Date.now()) {
   const b = await base(dataDir, now);
   const { period, rows, idle } = await evaluateAll(dataDir, b, periodKey);
@@ -182,11 +219,14 @@ async function overview(dataDir, user, periodKey, now = Date.now()) {
     can: { admin: isAdmin(user), lead: isLead(user) },
     // A manager or admin who doesn't sell has no personal score to show.
     me: mine && (onBoard(mine.person) || !isLead(user)) ? detail(b, mine, period) : null,
-    idle,
+    idle, month: null,
     noCallsSince: b.people.length && (!last || last < score.addDays(b.today, -6)) ? { last } : null,
     leaderboard: [], team: [],
   };
   if (!mine && !isLead(user)) return out; // not linked yet: no colleagues' numbers
+
+  const current = period.key === 'month' ? { rows, idle } : await evaluateAll(dataDir, b, 'month');
+  out.month = monthOf(b, user, current, isLead(user) ? reportTeam(b, user) : new Set([own]));
 
   const ranked = score.rank(rows.filter((r) => onBoard(r.person)),
     (r) => (period.key === 'today' ? (idle ? null : r.totals.calls) : r.evaluation.score));
@@ -408,12 +448,13 @@ async function overallReport(dataDir, user, chosen, now = Date.now(), { breakdow
       const before = past ? sum(past, (r) => goalOf(r.evaluation, g.key).actual) : null;
       return { ...g, before, change: before == null ? null : changeOf(g.actual, before) };
     }),
+    conversion: conversionOf(score.sumDays(team.flatMap((r) => r.days))),
     rows: team.map((r) => ({
       id: r.person.lms_id, name: r.person.name, workdays: r.evaluation.elapsed,
       score: r.evaluation.score, status: r.evaluation.status, reason: r.evaluation.reason,
       scoreChange: scoreChange(r, previous && previous.rows.get(r.person.lms_id)),
       goals: r.evaluation.goals.map((g) => ({ key: g.key, money: g.money, ideal: g.expected, actual: g.actual, percent: g.percent })),
-      followUps: followUps(r.totals),
+      followUps: followUps(r.totals), conversion: conversionOf(r.totals),
       ...(breakdown ? { breakdown: breakdownOf(b, r, period) } : {}),
     })),
   };
