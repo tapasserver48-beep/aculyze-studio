@@ -73,6 +73,8 @@ function decideApproval(dataDir, id, { status, userId, reason = null }) {
   if (idx === -1 || items[idx].status !== STATUS.PENDING) return null;
   items[idx] = { ...items[idx], status, decided_at: Date.now(), decided_by: userId, reason };
   writeAll(dataDir, items);
+  // For the approval rate: how many suggested actions people accepted.
+  require('../reliability/events').record({ kind: 'approval', name: status, userId: userId || '', ms: items[idx].created_at ? Date.now() - items[idx].created_at : null, detail: { tool: items[idx].tool || '', employeeId: items[idx].employee_id || items[idx].employeeId || '' } });
   return items[idx];
 }
 

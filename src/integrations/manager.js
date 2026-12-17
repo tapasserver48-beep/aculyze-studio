@@ -24,6 +24,10 @@ const crypto = require('crypto');
 const APP_CAP = 6000;      // per-app context slice
 const CONTEXT_CAP = 16000; // total context cap (web/erp contexts keep their own budget)
 const TOOL_TIMEOUT_MS = 20000;
+const RETRY_PAUSE_MS = Number(process.env.TOOL_RETRY_PAUSE_MS || 800);
+// Errors that mean "not now", not "no": worth one more try for a read.
+const TEMPORARY = new Set(['temporary', 'network', 'timeout', 'rate_limited', 'provider_down']);
+const events = require('../reliability/events');
 
 function makeVerifier() { return crypto.randomBytes(48).toString('base64url'); }
 function challenge(v) { return crypto.createHash('sha256').update(v).digest('base64url'); }
@@ -378,7 +382,31 @@ class IntegrationManager {
     };
   }
 
+  /**
+   * Run one app tool and log it. A read is tried once more after a short pause when the
+   * app was only briefly unavailable. A write (send, create, delete) is never repeated:
+   * it may already have happened.
+   */
   async runTool(uid, toolId, args) {
+    const def = getTool(toolId);
+    const started = Date.now();
+    let tries = 0;
+    for (;;) {
+      tries++;
+      try {
+        const out = await this._runToolOnce(uid, toolId, args);
+        events.record({ kind: 'action', name: toolId, ms: Date.now() - started, userId: uid, detail: { write: !!(def && def.kind === 'write'), tries } });
+        return out;
+      } catch (err) {
+        const temporary = TEMPORARY.has(err && err.code) || (err && err.status >= 500);
+        if (def && def.kind === 'read' && temporary && tries < 2) { await new Promise((r) => setTimeout(r, RETRY_PAUSE_MS)); continue; }
+        events.record({ kind: 'action', name: toolId, ok: false, ms: Date.now() - started, userId: uid, error: err, detail: { write: !!(def && def.kind === 'write'), tries, code: (err && err.code) || '' } });
+        throw err;
+      }
+    }
+  }
+
+  async _runToolOnce(uid, toolId, args) {
     const def = getTool(toolId);
     if (!def) throw new IntegrationError(`Unknown tool "${toolId}".`, { code: 'unsupported' });
     const appDef = getApp(def.app);

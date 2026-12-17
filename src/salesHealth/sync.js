@@ -18,6 +18,7 @@
  */
 const lms = require('../lms/client');
 const store = require('./store');
+const events = require('../reliability/events');
 const { addDays } = require('./score');
 const { cleanLead, cleanDeal } = require('./pipeline');
 const { localParts } = require('../executive/service');
@@ -112,6 +113,7 @@ async function fetchList(cred, path, query, since) {
 
 /** A problem here never spoils the activity numbers; the last good copy stays. */
 async function syncPipeline(dataDir, cred, all) {
+  const t0 = Date.now();
   try {
     const whole = all || !store.getStatus(dataDir).pipelineAt;
     const held = whole ? null : await store.listPipeline(dataDir);
@@ -121,7 +123,9 @@ async function syncPipeline(dataDir, cred, all) {
     await store.savePipeline(dataDir, 'leads', leads.map(cleanLead), { all: whole });
     await store.savePipeline(dataDir, 'deals', deals.map(cleanDeal), { all: whole });
     store.patchStatus(dataDir, { pipelineAt: Date.now(), pipelineError: null });
+    events.record({ kind: 'sync', name: 'lms leads and proposals', ms: Date.now() - t0, detail: { whole, leads: leads.length, deals: deals.length } });
   } catch (err) {
+    events.record({ kind: 'sync', name: 'lms leads and proposals', ok: false, ms: Date.now() - t0, error: explain(err), detail: { category: err.category || 'failed' } });
     if (!err.category) console.warn(`[sales-health] pipeline copy failed: ${err.message}`);
     store.patchStatus(dataDir, { pipelineError: err.category === 'permission' ? 'The LMS API key needs the permissions leads:read and sales:read for leads and proposals.' : `Leads and proposals: ${explain(err)}` });
   }
@@ -146,6 +150,7 @@ function historyState(status, today, tz) {
 }
 
 async function doSync(dataDir, { full = false, now = Date.now(), candidates } = {}) {
+  const t0 = Date.now();
   const before = store.getStatus(dataDir);
   const tz = zone(dataDir);
   const { date: today, hm, weekday } = localParts(now, tz);
@@ -190,8 +195,10 @@ async function doSync(dataDir, { full = false, now = Date.now(), candidates } = 
     if (weekly) patch.lastWeeklyDate = today;
     if (!before.backfilledAt) patch.backfilledAt = Date.now();
     store.patchStatus(dataDir, patch);
+    events.record({ kind: 'sync', name: 'lms activity', ms: Date.now() - t0, detail: { days, people, rows } });
   } catch (err) {
     const category = err.category || 'failed';
+    events.record({ kind: 'sync', name: 'lms activity', ok: false, ms: Date.now() - t0, error: explain(err), detail: { category } });
     if (!err.category) console.warn(`[sales-health] sync failed: ${err.message}`);
     store.patchStatus(dataDir, { error: explain(err), errorCategory: category, errorAt: Date.now() });
     return { ok: false, category, error: explain(err) };

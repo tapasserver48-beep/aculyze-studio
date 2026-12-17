@@ -193,13 +193,16 @@ async function send(dataDir, { to, subject, text, html, attachment }) {
       throw fail('unclear', 'The connection to Gmail broke while sending, so it is not known whether the email was sent.');
     }
   };
+  const started = Date.now();
   try {
     let r = await post();
     if (r.status === 401) { tokens.delete(dataDir); r = await post(); } // the short-lived key had just ended
     if (!r.ok) throw explainRefusal(r);
     setProblem(dataDir, null);
+    require('../reliability/events').record({ kind: 'email', name: 'sales report', ms: Date.now() - started, detail: { attachment: !!attachment } });
   } catch (err) {
     setProblem(dataDir, err);
+    require('../reliability/events').record({ kind: 'email', name: 'sales report', ok: false, ms: Date.now() - started, error: err, detail: { reason: err.kind || '' } });
     throw err;
   }
 }

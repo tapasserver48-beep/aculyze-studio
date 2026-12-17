@@ -281,7 +281,10 @@ async function createTask(dataDir, { title, description, assignedTo, assignedBy,
   };
 
   // The activity line refers to the task, so in Postgres the task must exist first.
-  const logAssigned = () => addActivity(dataDir, { taskId: id, actorType: assignedByObj.type, actorId: assignedByObj.id, action: 'assigned', details: { assignedTo: assignedToObj.id } });
+  const logAssigned = async () => {
+    await addActivity(dataDir, { taskId: id, actorType: assignedByObj.type, actorId: assignedByObj.id, action: 'assigned', details: { assignedTo: assignedToObj.id } });
+    require('../reliability/events').record({ kind: 'task', name: 'created', userId: assignedByObj.type === 'human' ? assignedByObj.id : '', detail: { to: assignedToObj.type, by: assignedByObj.type, priority: task.priority } });
+  };
 
   if (pg.enabled()) {
     await pg.query(
@@ -315,6 +318,15 @@ const UPDATABLE_COLUMNS = new Set([
 ]);
 
 async function updateTask(dataDir, id, updates) {
+  const task = await updateTaskRow(dataDir, id, updates);
+  // Task success rate: how tasks end (completed, cancelled, sent for review …).
+  if (task && updates && updates.status) {
+    require('../reliability/events').record({ kind: 'task', name: `status ${updates.status}`, detail: { to: task.assigned_to_type, priority: task.priority, ageMs: Date.now() - Number(task.created_at) } });
+  }
+  return task;
+}
+
+async function updateTaskRow(dataDir, id, updates) {
   const nowTs = now();
   const updatesWithTs = {};
   for (const [k, v] of Object.entries({ ...(updates || {}), updated_at: nowTs })) {

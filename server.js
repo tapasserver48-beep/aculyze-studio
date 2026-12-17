@@ -44,6 +44,8 @@ const app = express();
 // real client, not the proxy. Without this the Customer Executive per-visitor
 // rate limit collapses to one shared bucket for every website visitor.
 app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
+// Event log (Phase 06): every answer with a server error is recorded.
+app.use(require('./src/reliability/events').httpErrors());
 const PORT = Number(process.env.PORT || 3000);
 const DEFAULT_TEMPERATURE = Number(process.env.DEFAULT_TEMPERATURE ?? 0.7);
 const DEFAULT_MAX_TOKENS = Number(process.env.DEFAULT_MAX_TOKENS ?? 2048);
@@ -1343,6 +1345,7 @@ async function initStorage() {
     // Customer Executive tables: created, or repaired from the older design.
     await require('./src/customerExecutive/schema').ensureAll();
     await require('./src/salesHealth/store').ensureSchema();
+    await require('./src/reliability/events').ensureSchema();
     const a = await authStore.migrateToPostgres(DATA_DIR);
     const b = await inboxStore.migrateToPostgres(DATA_DIR);
     // Keys, app connections, automations, approvals, check-ins, plans, usage.
@@ -1392,6 +1395,7 @@ initStorage()
       process.on(sig, async () => {
         if (searchProvider.shutdown) await searchProvider.shutdown();
         await observability.shutdown();
+        await require('./src/reliability/events').flush();
         try { require('./src/chat/db').closeDb(); } catch { /* not open */ }
         try { await require('./src/db/pg').closePool(); } catch { /* not open */ }
         server.close(() => process.exit(0));

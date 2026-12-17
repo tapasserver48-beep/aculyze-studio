@@ -54,6 +54,9 @@ function createRouterFromEnv(env = process.env) {
     effectiveProviderName = 'lmstudio';
   }
 
+  // Every AI call is logged (time, model, failure, cut-off answers), whichever part asks.
+  active = require('../../reliability/events').instrumentAi(active);
+
   return {
     active,
     providers: { lmstudio, nvidia, zara },

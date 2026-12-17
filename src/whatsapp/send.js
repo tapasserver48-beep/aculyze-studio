@@ -50,14 +50,14 @@ function to(conv) {
   return String(conv.external_user_id || '');
 }
 
-async function sendText(dataDir, account, conv, text) {
+async function sendTextRaw(dataDir, account, conv, text) {
   return graph.sendMessage(tokenOf(dataDir, account), account.phone_number_id, to(conv), {
     type: 'text', text: { body: String(text).slice(0, 4096), preview_url: false },
   });
 }
 
 /** Upload then send a file. Returns { wamid, mediaId, kind, mime }. */
-async function sendFile(dataDir, account, conv, { buffer, mime, filename, caption }) {
+async function sendFileRaw(dataDir, account, conv, { buffer, mime, filename, caption }) {
   const k = kindForMime(mime);
   if (!k) throw new graph.GraphError('WhatsApp can\'t send this type of file. Use a photo (JPG/PNG), PDF, Office file, MP4 video or audio.', { status: 400 });
   const token = tokenOf(dataDir, account);
@@ -78,7 +78,7 @@ function renderTemplate(body, params) {
 }
 
 /** Check the variables, then send an approved template. Returns { wamid, text }. */
-async function sendTemplate(dataDir, account, conv, template, params) {
+async function sendTemplateRaw(dataDir, account, conv, template, params) {
   const need = templateVarCount(template.body);
   const values = (Array.isArray(params) ? params : []).slice(0, need).map((v) => String(v == null ? '' : v).trim().slice(0, 1000));
   if (values.length < need || values.some((v) => !v)) {
@@ -92,6 +92,12 @@ async function sendTemplate(dataDir, account, conv, template, params) {
   const wamid = await graph.sendMessage(tokenOf(dataDir, account), account.phone_number_id, to(conv), payload);
   return { wamid, text: renderTemplate(template.body, values) || `Template: ${template.name}` };
 }
+
+/** Every message is logged (never its text): sent or not, and how long it took. */
+const logged = (name, fn) => (...args) => require('../reliability/events').time('whatsapp', name, () => fn(...args));
+const sendText = logged('text', sendTextRaw);
+const sendFile = logged('file', sendFileRaw);
+const sendTemplate = logged('template', sendTemplateRaw);
 
 module.exports = {
   WINDOW_MS, windowEndsAt, windowOpen, windowExpiring, kindForMime, MEDIA_TYPES,

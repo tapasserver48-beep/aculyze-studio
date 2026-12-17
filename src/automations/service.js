@@ -79,6 +79,7 @@ async function fire(dataDir, automation, { key, title, context, now = Date.now()
   const a = store.get(dataDir, automation.id) || automation;
   const skip = (reason) => {
     store.addHistory(dataDir, { automationId: a.id, key, status: 'skipped', reason, title, at: now });
+    require('../reliability/events').record({ kind: 'automation', name: 'skipped', userId: a.ownerId || '', detail: { trigger: (a.trigger && a.trigger.type) || '', reason } });
     return { skipped: reason };
   };
   if (!a.active && !test) return { skipped: 'paused' };
@@ -131,6 +132,7 @@ async function fire(dataDir, automation, { key, title, context, now = Date.now()
     throw err;
   }));
   store.updateHistory(dataDir, hist.id, { executionId: run.id });
+  require('../reliability/events').record({ kind: 'automation', name: 'started', userId: owner.id, detail: { trigger: (a.trigger && a.trigger.type) || '', test: !!test } });
   store.patch(dataDir, a.id, { lastRunAt: now, lastError: null });
   return { taskId: task.id, executionId: run.id, historyId: hist.id };
 }

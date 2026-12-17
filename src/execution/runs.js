@@ -72,11 +72,21 @@ function start({ taskId, employeeId, userId, kind = 'execute' }, work) {
         approval: out.approval,
         error: out.error,
       });
+      logRun(run);
     })
     .catch((err) => {
       Object.assign(run, { status: 'done', phase: null, finishedAt: Date.now(), outcome: 'failed', error: String((err && err.message) || err) });
+      logRun(run);
     });
   return run;
+}
+
+/** One line in the event log per finished run. Paused or stopped runs are not failures. */
+function logRun(run) {
+  require('../reliability/events').record({
+    kind: 'agent', name: run.kind, ok: run.outcome !== 'failed', ms: run.finishedAt - run.startedAt, userId: run.userId || '',
+    detail: { employeeId: run.employeeId || '', outcome: run.outcome || '', steps: run.steps.length }, error: run.error || '',
+  });
 }
 
 function get(id) { return runs.get(id) || null; }
