@@ -1,0 +1,31 @@
+# Runs every test on each push to main and on pull requests.
+# Render goes live only after this check passes ("After CI Checks Pass" in its settings),
+# so a change with a failing test never reaches the live Studio.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The same install as Render's build (package-lock.json is not in the repo).
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm test

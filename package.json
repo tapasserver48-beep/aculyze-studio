@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test": "node scripts/run-tests.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
