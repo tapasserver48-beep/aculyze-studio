@@ -15,7 +15,7 @@ const plural = (n, word) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`;
 const day = (d, o) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', ...o }).replace(',', '');
 function money(n, currency) {
   const big = Math.abs(n) >= 100000;
-  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: big ? 2 : 0, notation: big ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
+  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: big ? 2 : 0, notation: big ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
 }
 
 /** Who needs a look, worst first. People who are away are left out. */

@@ -58,7 +58,7 @@ function shortcuts({ min, max }) {
 }
 const longDay = (d) => dayText(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 function cash(n, cur) {
-  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur || 'INR', maximumFractionDigits: Math.abs(n) >= 100000 ? 2 : 0, notation: Math.abs(n) >= 100000 ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
+  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur || 'INR', minimumFractionDigits: 0, maximumFractionDigits: Math.abs(n) >= 100000 ? 2 : 0, notation: Math.abs(n) >= 100000 ? 'compact' : 'standard' }).format(n || 0); } catch { return fmt(n); }
 }
 const statusChip = (s) => (STATUS[s] ? `<span class="ex-chip sh-status ${STATUS[s][2]}">${icon(STATUS[s][1])}${STATUS[s][0]}</span>` : '');
 

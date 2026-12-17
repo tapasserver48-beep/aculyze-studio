@@ -31,7 +31,8 @@ function write(dataDir, userId, doc) {
 
 /** Summary rows (no body) for the list view, newest first. */
 function list(dataDir, userId) {
-  return read(dataDir, userId).reports
+  // Saved in order, so on the same millisecond the later one counts as newer.
+  return read(dataDir, userId).reports.slice().reverse()
     .map((r) => ({ id: r.id, title: r.title, brief: r.brief, sourceCount: (r.sources || []).length, pagesRead: r.pagesRead, grounded: r.grounded, createdAt: r.createdAt, updatedAt: r.updatedAt }))
     .sort((a, b) => b.createdAt - a.createdAt);
 }

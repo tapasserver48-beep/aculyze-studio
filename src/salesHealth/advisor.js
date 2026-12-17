@@ -23,7 +23,7 @@ const OVERDUE_AT = 5;
 /** ₹3.2L, the way the page writes money. */
 function money(n, currency = 'INR') {
   const big = Math.abs(n) >= 100000;
-  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: big ? 2 : 0, notation: big ? 'compact' : 'standard' }).format(n || 0); } catch { return String(Math.round(n || 0)); }
+  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: big ? 2 : 0, notation: big ? 'compact' : 'standard' }).format(n || 0); } catch { return String(Math.round(n || 0)); }
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** The first workday on or after `date`, at most two weeks ahead. */
