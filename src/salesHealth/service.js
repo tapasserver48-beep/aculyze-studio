@@ -206,7 +206,7 @@ function monthOf(b, user, { rows, idle }, ids) {
     today: b.today, own,
     score: health, status: score.statusOf(health), reason: health == null ? (idle ? 'idle' : list[0].evaluation.reason) : '', scored: scored.length, people: list.length,
     parts: score.PARTS.map((p) => ({ key: p.key, label: p.label, weight: p.weight, score: mean(scored.map((e) => e.parts.find((x) => x.key === p.key).score)) })),
-    sales: score.salesProgress(total), noTarget: sales.filter((s) => !s.target).length,
+    sales: score.salesProgress(total), salesCount: sum(list, (r) => r.totals.sales), noTarget: sales.filter((s) => !s.target).length,
     conversion: conversionOf(score.sumDays(list.flatMap((r) => r.days))),
     days: sales[0].plan.map(({ date }, i) => {
       plan += sum(sales, (s) => s.plan[i].share);
@@ -224,8 +224,77 @@ async function monthView(dataDir, b, user, current) {
   const ids = isLead(user) ? reportTeam(b, user) : new Set([own]);
   const month = monthOf(b, user, current || await evaluateAll(dataDir, b, 'month'), ids);
   const deals = month ? await pipelineOf(dataDir, b, ids, user) : null;
-  if (deals) month.sales.forecast = Math.round(month.sales.achieved + deals.expected);
-  return { month, pipeline: deals, ids, own };
+  if (deals) Object.assign(month.sales, { forecast: Math.round(month.sales.achieved + deals.expected), expected: Math.round(deals.expected) });
+  const revenue = month ? await revenueOf(dataDir, b, ids, month) : null;
+  if (month) month.sales.probability = revenue.probability;
+  return { month, pipeline: deals, revenue: isLead(user) ? revenue : null, ids, own };
+}
+
+/* ---------------- revenue per month and the chance to reach the target ---------------- */
+const PROBABILITY_MONTHS = 6; // full past months with sales before the chance is shown
+
+/**
+ * Won sales per month for these people, from the daily copy (up to 12 months, this one
+ * included), and the chance to reach this month's target: for each full past month, what was
+ * won after the same workday is added to this month's result. Months the Studio has only part
+ * of are left out, so they don't look like bad months.
+ */
+async function revenueOf(dataDir, b, ids, month) {
+  const { min } = bounds(b);
+  const thisMonth = score.monthStart(b.today);
+  let from = score.monthStart(min) === min ? min : score.addDays(score.monthEnd(min), 1);
+  const yearStart = score.monthStart(score.addDays(thisMonth, -320)); // 11 months back
+  if (from < yearStart) from = yearStart;
+  const per = new Map();
+  for (const d of from < thisMonth ? await store.listDays(dataDir, from, score.addDays(thisMonth, -1)) : []) {
+    if (!ids.has(d.lms_id)) continue;
+    const key = d.date.slice(0, 7);
+    const m = per.get(key) || { won: 0, sales: 0, days: [] };
+    m.won += Number(d.sales_value) || 0;
+    m.sales += Number(d.sales) || 0;
+    m.days.push(d);
+    per.set(key, m);
+  }
+  const past = [];
+  for (let m = from; m < thisMonth; m = score.addDays(score.monthEnd(m), 1)) {
+    const x = per.get(m.slice(0, 7)) || { won: 0, sales: 0, days: [] };
+    past.push({ month: m.slice(0, 7), ...x });
+  }
+  // Months before the team first sold anything in the LMS say nothing about the team.
+  const firstSale = past.findIndex((m) => m.won > 0);
+  const sample = firstSale < 0 ? [] : past.slice(firstSale);
+  const s = month.sales;
+  const out = {
+    months: [
+      ...past.map((m) => ({ month: m.month, won: Math.round(m.won), sales: m.sales })),
+      {
+        month: thisMonth.slice(0, 7), won: s.achieved, current: true,
+        sales: month.salesCount,
+        expected: s.forecast != null ? s.expected : null,
+      },
+    ],
+    probability: null,
+    withSales: sample.filter((m) => m.won > 0).length, needs: PROBABILITY_MONTHS,
+  };
+  const now = out.months[out.months.length - 1];
+  now.average = now.sales ? Math.round(now.won / now.sales) : null;
+  const last = past.length ? out.months[out.months.length - 2] : null;
+  const end = s.forecast != null ? s.forecast : null;
+  out.change = last && last.won > 0 && end != null ? Math.round(((end - last.won) / last.won) * 100) : null;
+  out.lastMonth = last ? last.month : null;
+  if (s.target > 0 && out.withSales >= PROBABILITY_MONTHS) {
+    const ctx = ctxOf(b);
+    const passed = score.eachDay(thisMonth, b.today).filter((d) => score.isWorkday(d, ctx)).length;
+    let reached = 0;
+    for (const m of sample) {
+      const work = score.eachDay(`${m.month}-01`, score.monthEnd(`${m.month}-01`)).filter((d) => score.isWorkday(d, ctx));
+      const cut = passed ? work[passed - 1] : null; // past this workday counts as "still to come"
+      const after = cut === undefined ? 0 : sum(m.days.filter((d) => !cut || d.date > cut), (d) => Number(d.sales_value) || 0);
+      if (s.achieved + after >= s.target) reached += 1;
+    }
+    out.probability = { percent: Math.round((reached / sample.length) * 100), reached, of: sample.length };
+  }
+  return out;
 }
 
 /* ---------------- AI Sales Advisor ---------------- */
@@ -310,13 +379,13 @@ async function overview(dataDir, user, periodKey, now = Date.now()) {
     can: { admin: isAdmin(user), lead: isLead(user) },
     // A manager or admin who doesn't sell has no personal score to show.
     me: mine && (onBoard(mine.person) || !isLead(user)) ? detail(b, mine, period) : null,
-    idle, month: null, pipeline: null,
+    idle, month: null, pipeline: null, revenue: null,
     noCallsSince: b.people.length && (!last || last < score.addDays(b.today, -6)) ? { last } : null,
     leaderboard: [], team: [],
   };
   if (!mine && !isLead(user)) return out; // not linked yet: no colleagues' numbers
 
-  ({ month: out.month, pipeline: out.pipeline } = await monthView(dataDir, b, user, period.key === 'month' ? { rows, idle } : null));
+  ({ month: out.month, pipeline: out.pipeline, revenue: out.revenue } = await monthView(dataDir, b, user, period.key === 'month' ? { rows, idle } : null));
 
   const ranked = score.rank(rows.filter((r) => onBoard(r.person)),
     (r) => (period.key === 'today' ? (idle ? null : r.totals.calls) : r.evaluation.score));

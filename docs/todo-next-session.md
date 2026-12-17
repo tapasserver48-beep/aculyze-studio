@@ -10,6 +10,8 @@ Updated on 17 Dec 2026. Full plan: [plan-sales-health-targets.md](plan-sales-hea
 | Daily sales email: sending through one Gmail account | `5cf5c58` |
 | Cleaner Daily email settings | `77317b2` |
 | Sales Health dashboard, stage 1: health, target, employees | `2f24e1b` |
+| Sales Health dashboard, stage 2: pipeline, closing, ageing, forecast | `b95a1dc` |
+| Sales Health dashboard, stage 3: AI Sales Advisor | `c6fa4b7` |
 
 ## First: check stage 1 in the Studio
 
@@ -34,13 +36,21 @@ Updated on 17 Dec 2026. Full plan: [plan-sales-health-targets.md](plan-sales-hea
 - [x] "Create task" puts a task on the Tasks page, once per tip
 - [x] Fixed on the way: creating a task failed in Postgres (the live database)
 - [x] Tests, and a check on computer and phone
-- [ ] Approval to commit and go live
+- [x] Approval to commit and go live (`c6fa4b7`)
 - [ ] After going live: create one task from a tip and find it on the Tasks page
+
+## Stage 4 (revenue per month, success probability)
+
+- [x] Section 07: sales won, average sale, forecast against last month, chart and table per month
+- [x] Target success probability in section 01, after 6 full months with sales
+- [x] Section numbers 01 to 08 for managers and admins once every section is there
+- [x] Tests, and a check on computer and phone
+- [ ] Approval to commit and go live
+- [ ] After going live: section 07 shows the months the LMS has sales for
 
 ## Later
 
-- [ ] Stage 4: revenue per month, and success probability (needs 6 full months with sales)
-- [ ] Show the section numbers 01 to 08 when all sections are there
+- [ ] Nothing planned yet. The 8-section dashboard is complete with stage 4.
 
 ## Decisions already made
 
@@ -53,4 +63,4 @@ Updated on 17 Dec 2026. Full plan: [plan-sales-health-targets.md](plan-sales-hea
 
 ## To start the next session
 
-Say: **"read docs/todo-next-session.md and start stage 4"**
+Say: **"read docs/todo-next-session.md"**

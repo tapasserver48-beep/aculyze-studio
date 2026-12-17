@@ -620,6 +620,33 @@ function startMock() {
     }
     assert.strictEqual((await pipeOf(newbie)).pipeline, null);
   });
+  await test('revenue per month and the chance to reach the target, per role', async () => {
+    const kept = await store.listDays(dataDir, '2025-12-01', '2026-11-30');
+    const put = async (rows) => { clock += 1000; await store.saveDays(dataDir, '2025-12-01', '2026-11-30', rows); };
+    // Person 1 reaches enough after mid-month in July, September and November; person 3 is not on the board.
+    const big = [['06-02', 100000, 1], ['07-28', 2000000, 2], ['08-03', 100000, 1], ['09-28', 2000000, 2], ['10-02', 100000, 1], ['11-27', 2000000, 2]];
+    const rows = big.map(([d, v, n]) => day(1, `2026-${d}`, { sales_value: v, sales: n }))
+      .concat(day(2, '2026-11-03', { sales_value: 50000, sales: 1 }), day(3, '2026-10-28', { sales_value: 9000000, sales: 4 }));
+    await put(rows);
+    try {
+      const a = await pipeOf(admin);
+      const r = a.revenue;
+      const last = r.months.slice(-7);
+      assert.deepStrictEqual(last.map((m) => [m.month, m.won, m.sales]), [['2026-06', 100000, 1], ['2026-07', 2000000, 2], ['2026-08', 100000, 1], ['2026-09', 2000000, 2], ['2026-10', 100000, 1], ['2026-11', 2050000, 3], ['2026-12', 1500.5, a.month.salesCount]]);
+      assert.ok(r.months.length <= 12 && r.months.every((m, i) => !i || m.month > r.months[i - 1].month));
+      assert.deepStrictEqual([last[6].current, last[6].expected, r.change, r.lastMonth, r.withSales], [true, 50000, Math.round(((a.month.sales.forecast - 2050000) / 2050000) * 100), '2026-11', 6]);
+      assert.deepStrictEqual(a.month.sales.probability, { percent: 50, reached: 3, of: 6 });
+      const boss1 = await pipeOf(boss);
+      assert.strictEqual(boss1.revenue.months.find((m) => m.month === '2026-11').won, 2000000); // only Asha
+      const own = await pipeOf(asha);
+      assert.strictEqual(own.revenue, null); // section 07 is for managers and admins
+      assert.deepStrictEqual(own.month.sales.probability, { percent: 50, reached: 3, of: 6 });
+      // Five months with sales are not enough.
+      await put(rows.filter((x) => x.date !== '2026-06-02'));
+      const five = await pipeOf(admin);
+      assert.deepStrictEqual([five.month.sales.probability, five.revenue.withSales], [null, 5]);
+    } finally { await put(kept.map((d) => ({ ...d, employee_id: d.lms_id }))); }
+  });
   await test('what is deleted in the LMS goes with a full copy; a failed copy keeps the last good one', async () => {
     mock.sales = mock.sales.filter((s) => s.id !== 1);
     clock += 1000;

@@ -4,7 +4,7 @@ Builds the dashboard from the agreed concept,
 [concept-sales-health-dashboard.html](concept-sales-health-dashboard.html). Follows
 [plan-sales-health.md](plan-sales-health.md) and [plan-sales-health-reports.md](plan-sales-health-reports.md).
 
-**Status:** concept agreed and questions answered on 16 Dec 2026. Stage 1 is live since 16 Dec 2026. Stage 2 is live since 17 Dec 2026. Stage 3 is built and checked on 17 Dec 2026, not yet live. Each stage is built, checked and
+**Status:** concept agreed and questions answered on 16 Dec 2026. Stage 1 is live since 16 Dec 2026. Stage 2 is live since 17 Dec 2026. Stage 3 is live since 17 Dec 2026. Stage 4 is built and checked on 17 Dec 2026, not yet live. Each stage is built, checked and
 put live separately, after approval.
 
 ## Stages
@@ -189,6 +189,17 @@ copy stays below that. A failed copy keeps the last good numbers and shows their
   the target. Example: 3 of 8 past months would reach ₹30L, so about 38%.
 - It needs **at least 6 full months with sales**. Before that the tile is not shown.
 - The 62% in the concept is an example, not a calculation.
+
+**As built (17 Dec 2026):**
+- Numbers come from the daily copy, the same source as section 02, for the viewer's people only.
+  Up to 11 past months and this one. A month the Studio holds only part of is left out.
+- The sample starts at the first month with a sale, so months before the team used the LMS don't
+  count. "After the same workday" uses the company's workdays and holidays.
+- The probability sits in the forecast tile of section 01, so the row keeps four tiles. Employees see
+  it for their own sales; section 07 is for managers and admins, as in the table above.
+- Section 07 has the month so far (sales won, average sale, forecast against last month), the
+  chart with "Still expected" on top of this month, and a table of the numbers per month.
+- Managers and admins see the section numbers 01 to 08 once every section is on the page.
 
 ---
 

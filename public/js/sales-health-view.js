@@ -233,9 +233,13 @@ export function initSalesHealthView({ toast, confirm }) {
         <div><span class="sh-lab">Health score</span>${m.score == null ? `<p class="sh-noscore">${NO_SCORE[m.reason] || ''}</p>` : `<p class="sh-score-num"><strong>${m.score}</strong><span>out of 100</span></p>${statusChip(m.status)}<small>${who}${m.scored < m.people ? `. ${m.people - m.scored} without a score ${m.people - m.scored === 1 ? 'is' : 'are'} not counted` : ''}</small>`}</div>
         <div><span class="sh-lab">What is in the score</span><ul class="sh-parts">${m.parts.map((p) => `<li><span>${p.label}</span><strong>${p.score == null ? 'Not counted' : p.score}</strong></li>`).join('')}</ul></div>
         <div><span class="sh-lab">Target achieved</span>${s.percent == null ? `<p class="sh-score-num"><strong>–</strong></p><small>No target set</small>` : `<p class="sh-score-num"><strong>${fmt(s.percent)}%</strong></p><small>${cash(s.achieved, d.currency)} of ${cash(s.target, d.currency)}</small>`}</div>
-        ${s.forecast == null ? '' : `<div><span class="sh-lab">Revenue forecast</span><p class="sh-score-num"><strong>${cash(s.forecast, d.currency)}</strong></p><small>${forecastNote(s, d.currency)} An estimate: won sales plus what open proposals are likely to bring.</small></div>`}
+        ${s.forecast == null && !s.probability ? '' : `<div>${s.forecast == null ? '' : `<span class="sh-lab">Revenue forecast</span><p class="sh-score-num"><strong>${cash(s.forecast, d.currency)}</strong></p><small>${forecastNote(s, d.currency)} An estimate: won sales plus what open proposals are likely to bring.</small>`}${chanceHtml(s)}</div>`}
       </div></section>`;
   }
+
+  /** The share of past months that would have reached the target from where this month is now. */
+  const chanceHtml = (s) => (!s.probability ? '' : `<div class="sh-chance"><span class="sh-lab">Target success probability</span><p class="sh-score-num"><strong>${fmt(s.probability.percent)}%</strong></p>
+    <small>An estimate. ${fmt(s.probability.reached)} of ${fmt(s.probability.of)} past months won enough after this point of the month to reach the target from here.</small></div>`);
 
   const forecastNote = (s, cur) => (!s.target ? '' : (s.forecast >= s.target ? 'Enough to reach the target.' : `${cash(s.target - s.forecast, cur)} below the target.`));
 
@@ -368,7 +372,55 @@ export function initSalesHealthView({ toast, confirm }) {
     if (state.tab === 'overview') render();
   }
 
-  const monthHtml = (d) => (d.month ? `${healthHtml(d.month, d)}${targetHtml(d.month, d)}${pipeProblem(d)}${dealsHtml(d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}${adviceHtml()}` : '');
+  /* ---------------- revenue per month ---------------- */
+  const monthName = (m, o = { month: 'short' }) => dayText(`${m}-01`, o);
+
+  /** Won sales per month as columns; this month adds what open proposals are still likely to bring. */
+  function revenueChart(r, cur) {
+    const rows = r.months;
+    const money = (n) => cash(n, cur);
+    const { top, ticks } = scale(Math.max(4, ...rows.map((x) => x.won + (x.expected || 0))));
+    const at = addTips(rows.map((x) => ({ tip: `<strong>${monthName(x.month, { month: 'long', year: 'numeric' })}${x.current ? ', so far' : ''}</strong><span>Won ${money(x.won)}</span>${x.expected ? `<span>Still expected ${money(x.expected)}</span>` : ''}<span>${count(x.sales, 'sale', 'sales')}</span>` })));
+    const expected = rows.some((x) => x.expected);
+    const words = rows.map((x) => `${monthName(x.month, { month: 'long' })} ${money(x.won)}${x.expected ? ` won and ${money(x.expected)} expected` : ''}`).join(', ');
+    return `<figure class="sh-chart sh-rev">
+      <figcaption>Revenue won per month<span class="sh-lines"><span class="is-won">Won</span>${expected ? '<span class="is-exp">Still expected</span>' : ''}</span></figcaption>
+      <div class="sh-plot" role="img" aria-label="Revenue won per month: ${words}.">
+        ${ticks.map((t) => `<span class="sh-grid" style="bottom:${(t / top) * 100}%"><i>${money(t)}</i></span>`).join('')}
+        <div class="sh-bars">${rows.map((x, i) => `<span class="sh-col" data-tip="${at + i}"><span class="sh-stack">${x.expected ? `<b class="is-exp" style="height:${(x.expected / top) * 100}%"></b>` : ''}${x.won ? `<b style="height:${(x.won / top) * 100}%"></b>` : ''}</span></span>`).join('')}</div>
+        <div class="sh-tip" hidden></div>
+      </div>
+      <div class="sh-axis" aria-hidden="true">${rows.map((x, i) => `<span${(rows.length - 1 - i) % 2 === 1 ? ' class="is-extra"' : ''}>${monthName(x.month)}</span>`).join('')}</div>
+    </figure>`;
+  }
+
+  function revenueHtml(r, d) {
+    const money = (n) => cash(n, d.currency);
+    const now = r.months[r.months.length - 1];
+    const change = r.change == null ? '' : `<span class="sh-lab">Forecast against ${monthName(r.lastMonth, { month: 'long' })}</span><p class="sh-money"><strong>${r.change > 0 ? '+' : ''}${fmt(r.change)}%</strong></p>`;
+    const past = r.months.filter((x) => !x.current);
+    const needs = r.withSales < r.needs && d.month.sales.target
+      ? `<small>The chance to reach the target appears after ${r.needs} full months with sales. ${r.withSales ? `There ${r.withSales === 1 ? 'is' : 'are'} ${r.withSales} so far.` : 'There are none so far.'}</small>` : '';
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Revenue intelligence</h3><span class="sh-sub">Won sales, from the LMS</span></div>
+      <div class="sh-target-grid"><div class="sh-box sh-rev-box"><h4>${monthName(now.month, { month: 'long' })} so far</h4>
+        <span class="sh-lab">Sales won</span><p class="sh-money"><strong>${fmt(now.sales)}</strong></p>
+        <span class="sh-lab">Average sale</span><p class="sh-money"><strong>${now.average == null ? '–' : money(now.average)}</strong></p>
+        ${change}${needs}</div>${revenueChart(r, d.currency)}</div>
+      ${past.length ? '' : '<p class="ex-note sh-foot">Earlier months appear as the Studio copies them from the LMS.</p>'}
+      <details class="sh-log"><summary>Numbers per month</summary><div class="sh-scroll" tabindex="0" role="region" aria-label="Revenue per month"><table class="sh-table">
+        <thead><tr><th scope="col">Month</th><th scope="col">Won</th><th scope="col">Sales</th><th scope="col">Average sale</th></tr></thead>
+        <tbody>${r.months.slice().reverse().map((x) => `<tr><th scope="row">${monthName(x.month, { month: 'long', year: 'numeric' })}${x.current ? '<small>So far</small>' : ''}</th><td class="${x.won ? '' : 'is-zero'}">${money(x.won)}</td><td class="${x.sales ? '' : 'is-zero'}">${fmt(x.sales)}</td><td>${x.sales ? money(Math.round(x.won / x.sales)) : '<span class="is-zero">–</span>'}</td></tr>`).join('')}</tbody>
+      </table></div></details></section>`;
+  }
+
+  /** 01 to 08 as in the concept, once every section is on the page. */
+  function numbered(html, d) {
+    if (!(d.pipeline && d.revenue && d.month.team.length)) return html;
+    let n = 0;
+    return html.replace(/<div class="cs-section-head"><h3>/g, () => `<div class="cs-section-head"><h3><span class="sh-no">0${++n}</span>`);
+  }
+
+  const monthHtml = (d) => (d.month ? numbered(`${healthHtml(d.month, d)}${targetHtml(d.month, d)}${pipeProblem(d)}${dealsHtml(d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}${d.revenue ? revenueHtml(d.revenue, d) : ''}${adviceHtml()}`, d) : '');
 
   /* ---------------- overview ---------------- */
   function boardHtml(d) {
