@@ -9,7 +9,7 @@
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets, healthSaveChances,
+  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
@@ -81,7 +81,7 @@ export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {}, openSettings() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -109,6 +109,8 @@ export function initSalesHealthView({ toast, confirm }) {
       state.report = null; state.overall = null; // never show numbers for other dates than the ones chosen
     }
     render();
+    // The tips are written on the first visit of the day, which can take a few seconds: the page does not wait for them.
+    if (state.tab === 'overview' && state.data && state.data.month && !state.advice && !state.adviceBusy && !state.adviceError) loadAdvice();
   }
 
   async function act(fn, done) {
@@ -339,7 +341,34 @@ export function initSalesHealthView({ toast, confirm }) {
   const dealsHtml = (d) => (d.pipeline ? `${pipeHtml(d.pipeline, d.month, d)}<div class="sh-two">${closeHtml(d.pipeline, d.month, d)}${ageHtml(d.pipeline, d.month, d)}</div>` : '');
   const pipeProblem = (d) => (d.freshness.pipelineError ? `<div class="sh-note" role="status">${icon('info')}<p>${esc(d.freshness.pipelineError)}</p></div>` : '');
 
-  const monthHtml = (d) => (d.month ? `${healthHtml(d.month, d)}${targetHtml(d.month, d)}${pipeProblem(d)}${dealsHtml(d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}` : '');
+  /* ---------------- AI Sales Advisor ---------------- */
+  function adviceHtml() {
+    const a = state.advice;
+    const refresh = `<button type="button" class="utility-secondary sh-tool" data-sh-advice ${state.adviceBusy ? 'disabled' : ''}>${icon('refresh')}${state.adviceBusy ? 'Writing…' : 'Refresh'}</button>`;
+    let body;
+    if (!a) body = `<p class="sh-noscore" role="status">${state.adviceError ? esc(state.adviceError) : 'Writing today\'s tips…'}</p>`;
+    else if (!a.tips.length) body = '<p class="sh-noscore">Nothing needs attention right now.</p>';
+    else {
+      body = `<ul class="sh-advice">${a.tips.map((t) => `<li>
+        <div><strong>${esc(t.title)}</strong>${t.priority === 'high' ? `<span class="ex-chip is-err sh-status">${icon('priority_high')}High priority</span>` : ''}<p>${esc(t.text)}</p></div>
+        ${t.taskId ? `<span class="ex-chip is-ok sh-status">${icon('check_circle')}Task created</span>` : (t.canTask ? `<button type="button" class="utility-secondary" data-sh-tip="${esc(t.id)}">Create task</button>` : '<small>No Studio account for a task</small>')}
+      </li>`).join('')}</ul>`;
+    }
+    const when = a ? `Written ${new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}${a.tips.some((t) => t.ai) ? ', worded by AI from the numbers above' : ''}.` : '';
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Aculyze AI Sales Advisor</h3>${refresh}</div>
+      <div class="sh-box">${body}${when ? `<small>${when}</small>` : ''}</div></section>`;
+  }
+
+  async function loadAdvice(refresh = false) {
+    if (state.adviceBusy) return;
+    state.adviceBusy = true; state.adviceError = '';
+    if (refresh) render();
+    try { state.advice = (await healthAdvice(refresh)).advice; } catch (err) { state.adviceError = err.message || 'The tips could not be written.'; }
+    state.adviceBusy = false;
+    if (state.tab === 'overview') render();
+  }
+
+  const monthHtml = (d) => (d.month ? `${healthHtml(d.month, d)}${targetHtml(d.month, d)}${pipeProblem(d)}${dealsHtml(d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}${adviceHtml()}` : '');
 
   /* ---------------- overview ---------------- */
   function boardHtml(d) {
@@ -737,6 +766,15 @@ export function initSalesHealthView({ toast, confirm }) {
       (root.querySelector(`[data-sh-save="${ds.shSave}"]`) || root.querySelector(ds.shSave === 'mailon' ? '[data-sh-save="mailoff"]' : '[data-sh-save="mailon"], [data-sh-save="mailconnect"]'))?.focus({ preventScroll: true });
     } else if (ds.shSave === 'unmail') {
       saveMail({ extra: state.mail.extra.filter((x) => x !== ds.id) }, 'Address removed.');
+    } else if ('shAdvice' in ds) {
+      await loadAdvice(true);
+      root.querySelector('[data-sh-advice]')?.focus({ preventScroll: true });
+    } else if (ds.shTip) {
+      const tip = state.advice.tips.find((t) => t.id === ds.shTip);
+      const due = new Date(`${tip.due}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      if (!(await confirm({ title: tip.title, detail: `For ${tip.assignee === 'You' ? 'you' : tip.assignee}, due ${due}.${tip.priority === 'high' ? ' High priority.' : ''} It goes to the Tasks page.`, okLabel: 'Create task' }))) return;
+      const ok = await act(async () => { state.advice = (await healthAdviceTask(tip.id)).advice; }, 'Task created. It is in Tasks.');
+      if (ok) root.querySelector('.sh-advice')?.focus?.();
     } else if (ds.shAge) {
       state.ageGroup = state.ageGroup === Number(ds.shAge) ? null : Number(ds.shAge);
       render();

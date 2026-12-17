@@ -1761,6 +1761,8 @@ export async function healthEmailExcel(user, date) { return shExcel(`/admin/dail
 export async function healthTargets() { return authRequest(sh('/targets')); }
 export async function healthSaveTargets(key, values) { return authRequest(sh(`/targets/${enc(key)}`), { method: 'PUT', body: values }); }
 export async function healthSaveChances(chances) { return authRequest(sh('/admin/chances'), { method: 'PUT', body: chances }); }
+export async function healthAdvice(refresh = false) { return authRequest(sh(refresh ? '/advisor/refresh' : '/advisor'), refresh ? { method: 'POST' } : {}); }
+export async function healthAdviceTask(tipId) { return authRequest(sh(`/advisor/tasks/${enc(tipId)}`), { method: 'POST' }); }
 export async function healthAdmin() { return authRequest(sh('/admin')); }
 export async function healthSync() { return authRequest(sh('/admin/sync'), { method: 'POST' }); }
 export async function healthLink(userId, lmsId) { return authRequest(sh(`/admin/links/${enc(userId)}`), { method: 'PUT', body: { lmsId } }); }

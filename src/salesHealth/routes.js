@@ -127,6 +127,20 @@ function createSalesHealthRouter({ dataDir }) {
 
   router.get('/overview', wrap(async (req, res) => res.json(await service.overview(dataDir, req.user, periodOf(req)))));
 
+  router.get('/advisor', wrap(async (req, res) => res.json({ advice: await service.advice(dataDir, req.user) })));
+  router.post('/advisor/refresh', wrap(async (req, res) => res.json({ advice: await service.advice(dataDir, req.user, { refresh: true }) })));
+  // One task at a time per person, so a double click cannot make two.
+  const tasking = new Set();
+  router.post('/advisor/tasks/:tipId', wrap(async (req, res) => {
+    const key = String(req.user.id);
+    if (tasking.has(key)) throw bad('A task is being created. Try again in a moment.', 409);
+    tasking.add(key);
+    try {
+      const r = await service.adviceTask(dataDir, req.user, String(req.params.tipId).slice(0, 120));
+      if (r.status) throw bad(r.error, r.status);
+      res.status(201).json({ advice: r.advice });
+    } finally { tasking.delete(key); }
+  }));
   router.get('/people/:id', wrap(async (req, res) => {
     const out = await service.person(dataDir, req.user, req.params.id, periodOf(req));
     if (!out) throw bad('Person not found.', 404);

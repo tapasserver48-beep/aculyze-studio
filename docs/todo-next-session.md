@@ -28,9 +28,17 @@ Updated on 17 Dec 2026. Full plan: [plan-sales-health-targets.md](plan-sales-hea
 - [x] Approval to commit and go live
 - [ ] After going live: Sales Health > Overview shows the new sections
 
+## Stage 3 (AI Sales Advisor)
+
+- [x] Rules pick up to 5 tips; AI only rewords them, without real names; plain sentences as fallback
+- [x] "Create task" puts a task on the Tasks page, once per tip
+- [x] Fixed on the way: creating a task failed in Postgres (the live database)
+- [x] Tests, and a check on computer and phone
+- [ ] Approval to commit and go live
+- [ ] After going live: create one task from a tip and find it on the Tasks page
+
 ## Later
 
-- [ ] Stage 3: AI Sales Advisor with "Create task"
 - [ ] Stage 4: revenue per month, and success probability (needs 6 full months with sales)
 - [ ] Show the section numbers 01 to 08 when all sections are there
 
@@ -45,4 +53,4 @@ Updated on 17 Dec 2026. Full plan: [plan-sales-health-targets.md](plan-sales-hea
 
 ## To start the next session
 
-Say: **"read docs/todo-next-session.md and start stage 3"**
+Say: **"read docs/todo-next-session.md and start stage 4"**

@@ -280,8 +280,8 @@ async function createTask(dataDir, { title, description, assignedTo, assignedBy,
     updated_at: ts,
   };
 
-  // Log activity
-  await addActivity(dataDir, { taskId: id, actorType: assignedByObj.type, actorId: assignedByObj.id, action: 'assigned', details: { assignedTo: assignedToObj.id } });
+  // The activity line refers to the task, so in Postgres the task must exist first.
+  const logAssigned = () => addActivity(dataDir, { taskId: id, actorType: assignedByObj.type, actorId: assignedByObj.id, action: 'assigned', details: { assignedTo: assignedToObj.id } });
 
   if (pg.enabled()) {
     await pg.query(
@@ -295,12 +295,14 @@ async function createTask(dataDir, { title, description, assignedTo, assignedBy,
        task.completed_at, task.pending_reason ?? null, task.parent_task_id, task.initiating_user_id,
        task.expected_deliverable, JSON.stringify(task.dependencies), task.created_at, task.updated_at]
     );
+    await logAssigned();
     return task;
   }
 
   const doc = readTasksFile(dataDir);
   doc.tasks.push(task);
   writeTasksFile(dataDir, doc);
+  await logAssigned();
   return task;
 }
 

@@ -1135,3 +1135,15 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
   .sh-box .sh-scroll.is-flat { margin-inline: calc(-1 * var(--space-4)); }
   .sh-box .sh-table th:first-child { padding-left: var(--space-4); }
 }
+
+/* AI Sales Advisor (05.6 stage 3) */
+.sh-advice { list-style: none; margin: 0; padding: 0; }
+.sh-advice li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
+.sh-advice li:first-child { padding-top: 0; }
+.sh-advice li > div { min-width: 0; }
+.sh-advice strong { margin-right: var(--space-2); overflow-wrap: anywhere; }
+.sh-advice .sh-status { vertical-align: 2px; }
+.sh-advice p { margin: var(--space-1) 0 0; font-size: var(--text-md); color: var(--text-sub); overflow-wrap: anywhere; }
+.sh-advice li > :is(button, .ex-chip, small) { flex: none; }
+.sh-advice li > small { margin: 0; max-width: 140px; text-align: right; }
+@media (max-width: 760px) { .sh-advice li { flex-direction: column; align-items: flex-start; } .sh-advice li > small { text-align: left; max-width: none; } }

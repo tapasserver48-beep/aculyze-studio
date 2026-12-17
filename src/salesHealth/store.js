@@ -275,6 +275,14 @@ async function listPipeline(dataDir) {
 const getChances = (dataDir) => ({ ...CHANCES, ...docstore.readJson(dataDir, DOC(dataDir, 'chances'), {}) });
 const saveChances = (dataDir, c) => docstore.writeJson(dataDir, DOC(dataDir, 'chances'), Object.fromEntries(Object.keys(CHANCES).map((k) => [k, c[k]])));
 
+/** The advisor's tips of today, per Studio user. Other days are dropped on every write. */
+const getAdvice = (dataDir, userId, date) => { const a = (docstore.readJson(dataDir, DOC(dataDir, 'advisor'), {}) || {})[String(userId)]; return a && a.date === date ? a : null; };
+function saveAdvice(dataDir, userId, advice) {
+  const all = docstore.readJson(dataDir, DOC(dataDir, 'advisor'), {}) || {};
+  const keep = Object.fromEntries(Object.entries(all).filter(([, a]) => a && a.date === advice.date));
+  docstore.writeJson(dataDir, DOC(dataDir, 'advisor'), { ...keep, [String(userId)]: advice });
+}
+
 /* ---------- links ---------- */
 async function listLinks(dataDir) {
   const rows = pg.enabled() ? (await pg.query('SELECT * FROM sales_health_links')).rows : read(dataDir).links;
@@ -503,7 +511,7 @@ function markSent(dataDir, date, key) {
 module.exports = {
   METRICS, TARGET_KEYS, STARTER_TARGETS, DEFAULT_SETTINGS,
   ensureSchema, savePeople, listPeople, setIncluded, setStartDate, saveDays, listDays, lastCallDate,
-  savePipeline, listPipeline, getChances, saveChances,
+  savePipeline, listPipeline, getChances, saveChances, getAdvice, saveAdvice,
   listLinks, setLink, removeLink, targetHistory, setTarget,
   listHolidays, saveHoliday, removeHoliday, listLeave, addLeave, removeLeave,
   getSettings, saveSettings, getDailyEmail, saveDailyEmail, listMail, addMail, claimMail, setMail, pruneMail, getStatus, patchStatus, sentOn, markSent,

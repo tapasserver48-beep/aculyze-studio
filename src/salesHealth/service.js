@@ -10,6 +10,7 @@ const store = require('./store');
 const sync = require('./sync');
 const score = require('./score');
 const pipeline = require('./pipeline');
+const advisor = require('./advisor');
 const { overallWorkbook } = require('./excel');
 const { reportEmail } = require('./reportEmail');
 const { listUsers } = require('../auth/store');
@@ -217,6 +218,83 @@ function monthOf(b, user, { rows, idle }, ids) {
   };
 }
 
+/** The top of the page for this viewer: this month and, once copied, leads and proposals. */
+async function monthView(dataDir, b, user, current) {
+  const own = b.lmsOf.get(String(user.id)) || null;
+  const ids = isLead(user) ? reportTeam(b, user) : new Set([own]);
+  const month = monthOf(b, user, current || await evaluateAll(dataDir, b, 'month'), ids);
+  const deals = month ? await pipelineOf(dataDir, b, ids, user) : null;
+  if (deals) month.sales.forecast = Math.round(month.sales.achieved + deals.expected);
+  return { month, pipeline: deals, ids, own };
+}
+
+/* ---------------- AI Sales Advisor ---------------- */
+let advisorLlm = () => require('../services/ai/router').createRouterFromEnv(process.env).active;
+const setAdvisorLlm = (fn) => { advisorLlm = fn; };
+const writing = new Map(); // user id → the tips being written now
+const REFRESH_MS = 60 * 1000;
+
+/** What the page receives: real names back in, and who a task would go to. */
+function adviceOut(a) {
+  return a && { date: a.date, at: a.at, tips: a.tips.map((t) => ({ id: t.id, priority: t.priority, title: t.title, text: t.text, due: t.due, ai: t.ai, assignee: t.assigneeName || null, canTask: !!t.assignee, taskId: t.taskId || null })) };
+}
+
+async function writeAdvice(dataDir, user, now) {
+  const b = await base(dataDir, now);
+  const v = await monthView(dataDir, b, user, null);
+  if (!v.month) return { date: b.today, at: now, tips: [] };
+  const people = [...v.ids].map((id) => b.byId.get(id)).filter(Boolean).map((p) => ({ id: p.lms_id, name: p.name, overdue: p.overdue }));
+  const { tips, names } = advisor.rules({ month: v.month, pipeline: v.pipeline, people, own: v.month.own, viewer: v.own || '', ctx: ctxOf(b), currency: b.status.currency || 'INR' });
+  let llm = null;
+  try { llm = advisorLlm(); } catch { /* no AI configured: plain sentences */ }
+  const old = store.getAdvice(dataDir, user.id, b.today);
+  const done = new Map(((old && old.tips) || []).filter((t) => t.taskId).map((t) => [t.id, t.taskId]));
+  const written = (await advisor.reword(tips, { llm })).map((t) => {
+    // Someone without a Studio account cannot get a task; then the viewer follows it up.
+    const to = (t.owner && b.userOf.get(t.owner)) || user;
+    return {
+      id: t.id, priority: t.priority, due: t.due, ai: t.ai,
+      title: advisor.named(t.title, names), text: advisor.named(t.text, names),
+      assignee: to ? String(to.id) : null, assigneeName: to ? (String(to.id) === String(user.id) ? 'You' : to.name || to.email) : null,
+      taskId: done.get(t.id) || null,
+    };
+  });
+  const advice = { date: b.today, at: now, tips: written };
+  store.saveAdvice(dataDir, user.id, advice);
+  return advice;
+}
+
+/** Today's tips; written on the first visit of the day, or again on refresh. */
+async function advice(dataDir, user, { refresh = false, now = Date.now() } = {}) {
+  const today = localParts(now, sync.zone(dataDir)).date;
+  const kept = store.getAdvice(dataDir, user.id, today);
+  const key = String(user.id);
+  if (kept && (!refresh || now - kept.at < REFRESH_MS)) return adviceOut(kept);
+  if (!writing.has(key)) writing.set(key, writeAdvice(dataDir, user, now).finally(() => writing.delete(key)));
+  return adviceOut(await writing.get(key));
+}
+
+/** A task from one of today's tips. The same tip never makes a second task. */
+async function adviceTask(dataDir, user, tipId, now = Date.now()) {
+  const today = localParts(now, sync.zone(dataDir)).date;
+  const key = String(user.id);
+  while (writing.has(key)) await writing.get(key).catch(() => null);
+  const kept = store.getAdvice(dataDir, user.id, today);
+  const tip = kept && kept.tips.find((t) => t.id === tipId);
+  if (!tip) return { status: 404, error: 'This tip is no longer there. Refresh the advisor.' };
+  if (!tip.assignee) return { status: 409, error: 'This person has no Studio account, so a task cannot be given to them.' };
+  if (!tip.taskId) {
+    const task = await require('../tasks/store').createTask(dataDir, {
+      title: tip.title.slice(0, 200), description: `${tip.text}\n\nFrom the Aculyze AI Sales Advisor in Sales Health.`,
+      assignedTo: { type: 'human', id: tip.assignee }, assignedBy: { type: 'human', id: String(user.id) },
+      priority: tip.priority === 'high' ? 'high' : 'medium', dueDate: Date.parse(`${tip.due}T12:00:00Z`),
+    });
+    tip.taskId = task.id;
+    store.saveAdvice(dataDir, user.id, kept);
+  }
+  return { ok: true, advice: adviceOut(kept) };
+}
+
 async function overview(dataDir, user, periodKey, now = Date.now()) {
   const b = await base(dataDir, now);
   const { period, rows, idle } = await evaluateAll(dataDir, b, periodKey);
@@ -238,13 +316,7 @@ async function overview(dataDir, user, periodKey, now = Date.now()) {
   };
   if (!mine && !isLead(user)) return out; // not linked yet: no colleagues' numbers
 
-  const current = period.key === 'month' ? { rows, idle } : await evaluateAll(dataDir, b, 'month');
-  const ids = isLead(user) ? reportTeam(b, user) : new Set([own]);
-  out.month = monthOf(b, user, current, ids);
-  if (out.month) {
-    out.pipeline = await pipelineOf(dataDir, b, ids, user);
-    if (out.pipeline) out.month.sales.forecast = Math.round(out.month.sales.achieved + out.pipeline.expected);
-  }
+  ({ month: out.month, pipeline: out.pipeline } = await monthView(dataDir, b, user, period.key === 'month' ? { rows, idle } : null));
 
   const ranked = score.rank(rows.filter((r) => onBoard(r.person)),
     (r) => (period.key === 'today' ? (idle ? null : r.totals.calls) : r.evaluation.score));
@@ -687,4 +759,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, dayOff, postToUser, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, advice, adviceTask, setAdvisorLlm, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, dayOff, postToUser, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

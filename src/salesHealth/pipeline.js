@@ -59,7 +59,7 @@ function summary({ leads, deals, ids, chances, today, nameOf }) {
   const open = mine.map((d) => ({ d, stage: dealStage(d) })).filter((x) => x.stage).map(({ d, stage }) => {
     const age = daysBetween(d.sent || d.created || today, today);
     const chance = chances[stage];
-    return { id: d.id, company: d.company, owner: nameOf(d.owner), value: d.value, stage, chance, age, group: AGES.findIndex(([, a, b]) => age >= a && age <= b), expected: ((d.value || 0) * chance) / 100 };
+    return { id: d.id, company: d.company, owner: nameOf(d.owner), ownerId: d.owner, value: d.value, stage, chance, age, group: AGES.findIndex(([, a, b]) => age >= a && age <= b), expected: ((d.value || 0) * chance) / 100 };
   }).sort((a, b) => (b.value || 0) - (a.value || 0) || b.age - a.age);
 
   let from = monthStart(today);

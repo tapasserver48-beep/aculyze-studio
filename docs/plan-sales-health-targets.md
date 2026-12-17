@@ -4,7 +4,7 @@ Builds the dashboard from the agreed concept,
 [concept-sales-health-dashboard.html](concept-sales-health-dashboard.html). Follows
 [plan-sales-health.md](plan-sales-health.md) and [plan-sales-health-reports.md](plan-sales-health-reports.md).
 
-**Status:** concept agreed and questions answered on 16 Dec 2026. Stage 1 is live since 16 Dec 2026. Stage 2 is live since 17 Dec 2026. Each stage is built, checked and
+**Status:** concept agreed and questions answered on 16 Dec 2026. Stage 1 is live since 16 Dec 2026. Stage 2 is live since 17 Dec 2026. Stage 3 is built and checked on 17 Dec 2026, not yet live. Each stage is built, checked and
 put live separately, after approval.
 
 ## Stages
@@ -171,10 +171,11 @@ copy stays below that. A failed copy keeps the last good numbers and shows their
 - **At most 5 tips,** ordered by the money involved. High priority is shown in words.
 - **Names stay in the Studio.** The AI service receives "Deal A" and "Person 1". The Studio puts
   the real names back afterwards.
-- **AI not available:** the same tips appear with standard sentences.
+- **AI not available, or slower than 12 seconds:** the same tips appear with standard sentences.
+  AI wording that changes, adds or drops a name or a number is thrown away the same way.
 - **Create task** opens a filled-in task: person, title, date. It is saved after confirming, in
-  the existing Tasks page. The button then shows "Task created". A person without a Studio
-  account has no button.
+  the existing Tasks page. The button then shows "Task created". When the person has no Studio
+  account, the task goes to the manager or admin who created it.
 - Tips are written once a day and when someone chooses "Refresh".
 
 ---

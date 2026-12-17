@@ -198,6 +198,49 @@ async function scoreTests() {
     const c = look(leads, [sale(1, { status: 'won' }), sale(2, { status: 'won', employee_id: 2 }), sale(3), sale(50, { status: 'won' })]).cohort;
     assert.deepStrictEqual(c, { from: '2026-10-01', done: 2, of: 12, percent: 16.7 });
   });
+  const adv = require('../src/salesHealth/advisor');
+  const advCtx = { today: '2026-12-22', hm: '14:00', settings: SETTINGS };
+  const progress = (o) => ({ ...score.salesProgress(month22({ days: [] })), ...o });
+  const openDeal = (id, o) => ({ id, company: `Firm ${id}`, ownerId: '2', owner: 'Ravi', value: 3 * L, stage: 'sent', chance: 40, age: 5, ...o });
+  const advise = (o = {}) => adv.rules({
+    month: { own: false, sales: progress({}), team: [{ id: '2', name: 'Ravi', ...progress({ percent: 20, duePercent: 70, achieved: 2 * L, due: 7 * L, status: 'needs_help' }) }, { id: '3', name: 'Divya', ...progress({ status: 'on_track' }) }] },
+    pipeline: { old: { days: 30 }, deals: [openDeal('1', { age: 34, value: 3.2 * L }), openDeal('2', { stage: 'hold', age: 90, value: 0.5 * L }), openDeal('3', { value: 2.4 * L, chance: 60 }), openDeal('4', { value: 1.6 * L }), openDeal('5', { value: null, age: 99 })] },
+    people: [{ id: '2', name: 'Ravi', overdue: 11 }, { id: '3', name: 'Divya', overdue: 6 }, { id: '4', name: 'Nia', overdue: 0 }],
+    own: false, viewer: '9', ctx: advCtx, currency: 'INR', ...o,
+  });
+  await test('advisor rules: at most 5, high priority first, then the money; numbers worked out, names as tokens', () => {
+    const { tips, names } = advise();
+    // 5 lakh behind the pace weighs more than a 3.2 lakh proposal
+    assert.deepStrictEqual(tips.map((t) => [t.kind, t.priority]), [['behind', 'high'], ['old', 'high'], ['old', 'high'], ['close', 'medium'], ['overdue', 'medium']]);
+    assert.strictEqual(tips[1].title, 'Call Deal A today'); // 3.2 lakh is over 10% of 30 lakh
+    assert.strictEqual(tips[1].text, '₹3.2L proposal, waiting 34 days. Person 1 is responsible.');
+    assert.strictEqual(tips[3].text, 'Together they add ₹4L and bring the month to ₹4L.');
+    assert.match(tips[0].text, /Person 1 is at 20% of the target, where 70% is expected by today\. 11 follow-ups are overdue/);
+    assert.deepStrictEqual([tips[0].owner, tips[0].due, tips[3].due], ['9', '2026-12-22', '2026-12-24']);
+    assert.deepStrictEqual(names, { 'Deal A': 'Firm 1', 'Person 1': 'Ravi', 'Deal B': 'Firm 2', 'Deal C': 'Firm 3', 'Deal D': 'Firm 4', 'Person 2': 'Divya', 'Person 3': 'Nia' });
+    assert.ok(!JSON.stringify(tips).match(/Firm|Ravi|Divya/));
+  });
+  await test('advisor for an employee speaks to them, about them only', () => {
+    const { tips } = advise({ own: true, viewer: '2', month: { own: true, sales: progress({ percent: 20, duePercent: 70, achieved: 2 * L, due: 7 * L, status: 'needs_help' }), team: [] }, people: [{ id: '2', name: 'Ravi', overdue: 2 }] });
+    assert.ok(tips.every((t) => !/Person/.test(t.title + t.text)), JSON.stringify(tips));
+    assert.ok(tips.some((t) => t.title === 'Catch up on your sales target' && /^You are at 20%/.test(t.text)));
+  });
+  await test('AI wording is used only when it keeps every name and number; else the plain sentence', async () => {
+    const { tips } = advise();
+    const llm = (reply) => ({ sendMessage: async (m) => { llm.seen = m.messages.map((x) => x.content).join(' '); return { content: JSON.stringify({ tips: reply(tips) }) }; } });
+    const good = llm((list) => list.map((t) => ({ title: `${t.title}!`, text: `Please note: ${t.text}` })));
+    const a = await adv.reword(tips, { llm: good });
+    assert.ok(a.every((t) => t.ai && t.text.startsWith('Please note')));
+    assert.ok(!/Firm|Ravi|Divya|Nia/.test(llm.seen), 'no real names to the AI');
+    const bad = llm((list) => list.map((t, i) => (i === 0 ? { title: t.title, text: t.text.replace(/\d+/, (n) => n + 1) } : i === 1 ? { title: `${t.title} with Person 9`, text: t.text } : { title: t.title, text: `${t.text} Offer 10% off.` })));
+    assert.ok((await adv.reword(tips, { llm: bad })).every((t, i) => !t.ai && t.text === tips[i].text));
+    const broken = { sendMessage: async () => { throw new Error('down'); } };
+    assert.ok((await adv.reword(tips, { llm: broken })).every((t) => !t.ai));
+    const deaf = { sendMessage: () => new Promise((ok) => { setTimeout(() => ok({ content: '{}' }), 2000); }) }; // ignores the time limit
+    const t0 = Date.now();
+    assert.ok((await adv.reword(tips, { llm: deaf, timeoutMs: 200 })).every((t) => !t.ai) && Date.now() - t0 < 1000);
+    assert.strictEqual(adv.named('Person 1 and Person 12 with Deal A', { 'Person 1': 'Ravi', 'Person 12': 'Mia', 'Deal A': 'Firm 1' }), 'Ravi and Mia with Firm 1');
+  });
   await test('tips name the gap in plain numbers', () => {
     const totals = { ...ZERO, calls: 135, calls_connected: 20, appointments: 2, proposals: 8 };
     const e = score.evaluate({ totals, targets: T, period: month, ctx });
@@ -254,6 +297,7 @@ function startMock() {
     await require('../src/db/pg').init('postgres://test@localhost/test');
     await require('../src/employees/store').ensureSchema();
     await require('../src/db/docstore').init(dataDir);
+    await require('../src/tasks/store').ensureSchema();
   } else {
     await scoreTests();
   }
@@ -599,6 +643,39 @@ function startMock() {
     const r = await call('PUT', '/admin/chances', admin, c);
     assert.deepStrictEqual(r.body.chances.map((x) => x.percent), [10, 50, 30]);
     assert.strictEqual((await pipeOf(admin)).pipeline.expected, 30000);
+    mock.pipe = null;
+  });
+
+  await test('advisor through the API: once a day, own scope only, a task once', async () => {
+    mock.pipe = 'ok';
+    mock.sales = [mockSale(11, 1, 7, { amount: 900000, sent_at: '2026-10-01' }), mockSale(12, 2, 7, { amount: 400000 })];
+    await sync.runSync(dataDir, { full: true });
+    let asked = 0;
+    service.setAdvisorLlm(() => ({ sendMessage: async () => { asked++; return { content: 'not json' }; } }));
+    const a = (await call('GET', '/advisor', admin)).body.advice;
+    assert.ok(a.tips.length >= 1 && a.tips.length <= 5, JSON.stringify(a));
+    assert.strictEqual(a.tips[0].title, 'Call Firm 11 today');
+    assert.deepStrictEqual([a.tips[0].assignee, a.tips[0].canTask], ['Asha', true]);
+    assert.ok(asked > 0 && a.tips.every((t) => t.ai === false));
+    const again = asked;
+    assert.deepStrictEqual((await call('GET', '/advisor', admin)).body.advice, a);
+    assert.strictEqual(asked, again, 'written once a day');
+    assert.ok(!JSON.stringify((await call('GET', '/advisor', asha)).body).includes('Firm 12'));
+    assert.ok(!JSON.stringify((await call('GET', '/advisor', boss)).body).includes('Firm 12'));
+    assert.strictEqual((await call('GET', '/advisor', newbie)).body.advice.tips.length, 0);
+    const t1 = await call('POST', `/advisor/tasks/${a.tips[0].id}`, admin);
+    assert.strictEqual(t1.status, 201);
+    const id = t1.body.advice.tips[0].taskId;
+    assert.ok(id);
+    assert.strictEqual((await call('POST', `/advisor/tasks/${a.tips[0].id}`, admin)).body.advice.tips[0].taskId, id);
+    const task = (await require('../src/tasks/store').listTasks(dataDir, {})).filter((t) => t.id === id);
+    assert.deepStrictEqual([task.length, task[0].assigned_to_id, task[0].assigned_by_id, task[0].priority, task[0].title], [1, asha.id, admin.id, 'high', 'Call Firm 11 today']);
+    assert.strictEqual((await call('POST', `/advisor/tasks/${a.tips[0].id}`, ravi)).status, 404); // not among Ravi's tips
+    assert.strictEqual((await call('POST', '/advisor/tasks/nothing', admin)).status, 404);
+    clock += 61000;
+    const fresh = (await call('POST', '/advisor/refresh', admin)).body.advice;
+    assert.ok(asked > again && fresh.tips[0].taskId === id, 'a refresh keeps the task');
+    service.setAdvisorLlm(() => null);
     mock.pipe = null;
   });
 
