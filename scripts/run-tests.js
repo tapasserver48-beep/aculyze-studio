@@ -51,7 +51,8 @@ function run(file) {
     console.log(`${r.ok ? 'ok  ' : 'FAIL'}  ${file}  (${(r.ms / 1000).toFixed(1)} s)`);
     if (!r.ok) failed.push(r);
   }
-  for (const r of failed) console.log(`\n----- ${r.file} -----\n${r.output.trim().split('\n').slice(-60).join('\n')}`);
+  // The whole output of a failing file: the failing lines can be anywhere in it.
+  for (const r of failed) console.log(`\n----- ${r.file} -----\n${r.output.trim().split('\n').slice(-400).join('\n')}`);
   console.log(`\n${files.length - failed.length} of ${files.length} test files passed in ${((Date.now() - started) / 1000).toFixed(0)} s.`);
   process.exit(failed.length ? 1 : 0);
 })();
