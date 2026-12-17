@@ -1,66 +1,59 @@
 # To do: next session
 
-Updated on 17 Dec 2026. Full plan: [plan-sales-health-targets.md](plan-sales-health-targets.md).
+Updated on 17 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
+following the manager's roadmap). The manager's workflows by level:
+[manager-workflows.md](manager-workflows.md).
 
 ## Done so far (all live)
 
 | What | Commit |
 |---|---|
-| Daily sales email: report, settings, preview | `e5dddb1` |
-| Daily sales email: sending through one Gmail account | `5cf5c58` |
-| Cleaner Daily email settings | `77317b2` |
-| Sales Health dashboard, stage 1: health, target, employees | `2f24e1b` |
-| Sales Health dashboard, stage 2: pipeline, closing, ageing, forecast | `b95a1dc` |
-| Sales Health dashboard, stage 3: AI Sales Advisor | `c6fa4b7` |
+| Sales Health dashboard, stages 1 to 4 (all 8 sections) | `2f24e1b`, `b95a1dc`, `c6fa4b7`, `a0fd786` |
+| Phase 06 plan, following the manager's roadmap | `e5186c2` |
+| 1a: `npm test` and a GitHub check on every push | `150bb43`, `21bd5de` |
+| Two Node 22 fixes the check found (₹3.20L, report order) | `132ed84` |
+| 1b: tests for Tasks, login, LMS and app tokens, with fixes | `8004ccf` |
+| 1c: event log and one more try for app reads | `04f5b18` |
 
-## First: check stage 1 in the Studio
+## Next: part 1d, reliability dashboard and alerts
 
-- [ ] Sales Health > Overview shows the new sections. Reload once if it looks old.
-- [ ] Targets > Company default > Sales value is 750000. If not, enter it and choose Save.
-- [ ] "This month" matches the won sales in the LMS.
-- [ ] People and settings > Daily email still shows Gmail as connected and the email as on.
-      An earlier screenshot showed "Not connected" and "Off".
-- [x] The LMS API key has `leads:read`, and `sales:read` or `reports:read`. Stage 2 needs both.
+- [ ] An admin page that reads the event log (`src/reliability/events.js`, `events.list`)
+- [ ] The six measures from the roadmap, over 7 and 30 days:
+  - answer accuracy (from the test questions, part 1e; empty until then)
+  - task success rate
+  - integration success (LMS copies, Gmail, WhatsApp)
+  - failed executions (agent runs, actions, server errors)
+  - response time (median and slowest 5%)
+  - approval rate
+- [ ] A list of recent failures with a short reason
+- [ ] An Inbox alert to admins when the same thing fails twice in a row, at most once a day per problem
+- [ ] Tests, a check on computer and phone, then approval to go live
 
-## Stage 2 (pipeline, closing, ageing, forecast)
+## After that: part 1e
 
-- [x] Read-only check of the live LMS: all fields are there, no upload needed
-- [x] Copy leads and proposals; pipeline, closure prediction, ageing, forecast, chance per stage
-- [x] Tests, and a check on computer and phone
-- [x] Approval to commit and go live
-- [ ] After going live: Sales Health > Overview shows the new sections
+- [ ] Draft each agent's core workflows as short numbered lists, for the manager to confirm
+- [ ] A format for test questions with correct answers, and a way to run them and count right answers
+- [ ] Use [manager-workflows.md](manager-workflows.md) to choose the core workflows
 
-## Stage 3 (AI Sales Advisor)
+## Checks for you
 
-- [x] Rules pick up to 5 tips; AI only rewords them, without real names; plain sentences as fallback
-- [x] "Create task" puts a task on the Tasks page, once per tip
-- [x] Fixed on the way: creating a task failed in Postgres (the live database)
-- [x] Tests, and a check on computer and phone
-- [x] Approval to commit and go live (`c6fa4b7`)
-- [ ] After going live: create one task from a tip and find it on the Tasks page
+- [ ] Render: aculyze-studio, Settings, Build & Deploy, Auto-Deploy: **After CI Checks Pass**
+- [ ] Sales Health: Targets > Company default > Sales value is 750000
+- [ ] Sales Health: create one task from an advisor tip and find it on the Tasks page
+- [ ] People and settings > Daily email shows Gmail as connected and the email as on
 
-## Stage 4 (revenue per month, success probability)
+## Open decisions (for you and the manager)
 
-- [x] Section 07: sales won, average sale, forecast against last month, chart and table per month
-- [x] Target success probability in section 01, after 6 full months with sales
-- [x] Section numbers 01 to 08 for managers and admins once every section is there
-- [x] Tests, and a check on computer and phone
-- [ ] Approval to commit and go live
-- [ ] After going live: section 07 shows the months the LMS has sales for
+- [ ] Sign-up: anyone can create an account today (also with Google). Invitation only?
+- [ ] A limit on wrong passwords, and ending sessions on sign-out (a copied cookie works 7 days)
+- [ ] The questions at the end of [plan-improve-studio.md](plan-improve-studio.md) (order of stages, pilot customer, LMS changes)
+- [ ] The questions at the end of [manager-workflows.md](manager-workflows.md) (step 6, discount limits, departments, lost-deal reasons, CEO role)
 
-## Later
+## Found, not yet fixed
 
-- [ ] Nothing planned yet. The 8-section dashboard is complete with stage 4.
-
-## Decisions already made
-
-- Sales target: ₹7.5L a month for each person, the same for everyone
-- Today's target: what is still needed per day
-- Conversion: both calls to appointments, and leads to sales
-- Company names: shown by role, removed when a deal closes, never sent to the AI service
-- Chance of closing: being prepared 20%, sent 40%, on hold 10%
-- A deal is too old after 30 days
+- AI token usage per day is kept in a file (`data/ai-usage.json`). Render wipes it on every deploy,
+  so agent token limits restart from zero after each update. Move it to the database.
 
 ## To start the next session
 
-Say: **"read docs/todo-next-session.md"**
+Say: **"read docs/todo-next-session.md and start part 1d"**
