@@ -10,12 +10,16 @@
  *   once              12 months of history, newest first, one step at a time. Each step
  *                     is remembered, so a stop halfway continues at the next sync.
  *
+ * Leads and proposals (05.6) come along: every 15 minutes what changed, with the nightly
+ * run all of them, so that what was deleted in the LMS disappears here too.
+ *
  * There is no signed-in user here, so the key comes from LMS_API_KEY on the
  * server, then from an admin's saved "Aculyze LMS" connection.
  */
 const lms = require('../lms/client');
 const store = require('./store');
 const { addDays } = require('./score');
+const { cleanLead, cleanDeal } = require('./pipeline');
 const { localParts } = require('../executive/service');
 
 const HISTORY_DAYS = 366;
@@ -83,6 +87,44 @@ async function fetchRange(cred, from, to) {
   if (!d || !Array.isArray(d.employees) || !Array.isArray(d.days)) throw fail('bad_data', 'The LMS sent an unexpected answer. Nothing was changed.');
   if (!d.employees.length) throw fail('bad_data', 'The LMS sent an empty staff list. Nothing was changed.');
   return d;
+}
+
+const PAGES = 100; // 10,000 records; more than that is not a list to read every night
+/**
+ * Newest change first, so a quick run stops at the first record it already has.
+ * since: the latest change Studio holds, or '' for everything.
+ */
+async function fetchList(cred, path, query, since) {
+  const rows = [];
+  for (let page = 1; page <= PAGES; page++) {
+    // noStore: customer names must not land in the LMS cache file.
+    const r = await lms.lmsRequest(path, { ...cred, query: { ...query, page, per_page: 100 }, timeoutMs: 30000, noStore: true });
+    const { pagination } = lms.normalizeEnvelope(r.json);
+    const part = r.json && r.json.data;
+    // Anything but a proper list must not pass for "there are none" and empty the copy.
+    if (!Array.isArray(part) || !pagination) throw fail('bad_data', 'The LMS sent an unexpected answer for leads or proposals.');
+    rows.push(...part);
+    const last = part[part.length - 1];
+    if (!last || page >= pagination.lastPage || (since && String(last.updated_at) < since)) return rows;
+  }
+  throw fail('bad_data', 'The LMS has more leads or proposals than Studio can copy.');
+}
+
+/** A problem here never spoils the activity numbers; the last good copy stays. */
+async function syncPipeline(dataDir, cred, all) {
+  try {
+    const whole = all || !store.getStatus(dataDir).pipelineAt;
+    const held = whole ? null : await store.listPipeline(dataDir);
+    const since = (list) => (held ? list.reduce((m, r) => (r.updated > m ? r.updated : m), '') : '');
+    const leads = await fetchList(cred, lms.ENDPOINTS.leads, {}, since(held ? held.leads : []));
+    const deals = await fetchList(cred, lms.ENDPOINTS.sales, { status: 'all' }, since(held ? held.deals : []));
+    await store.savePipeline(dataDir, 'leads', leads.map(cleanLead), { all: whole });
+    await store.savePipeline(dataDir, 'deals', deals.map(cleanDeal), { all: whole });
+    store.patchStatus(dataDir, { pipelineAt: Date.now(), pipelineError: null });
+  } catch (err) {
+    if (!err.category) console.warn(`[sales-health] pipeline copy failed: ${err.message}`);
+    store.patchStatus(dataDir, { pipelineError: err.category === 'permission' ? 'The LMS API key needs the permissions leads:read and sales:read for leads and proposals.' : `Leads and proposals: ${explain(err)}` });
+  }
 }
 
 /** [from, to] steps the endpoint accepts, newest first. */
@@ -154,6 +196,8 @@ async function doSync(dataDir, { full = false, now = Date.now(), candidates } = 
     store.patchStatus(dataDir, { error: explain(err), errorCategory: category, errorAt: Date.now() });
     return { ok: false, category, error: explain(err) };
   }
+
+  await syncPipeline(dataDir, cred, days > 2);
 
   // Older months. A problem here does not spoil the fresh numbers above.
   const from = store.getStatus(dataDir).historyFrom;

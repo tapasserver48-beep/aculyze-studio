@@ -168,6 +168,36 @@ async function scoreTests() {
   await test('conversion: none, under 10, normal, above 100%', () => {
     assert.deepStrictEqual([score.conversion(0, 0).percent, score.conversion(6, 8).percent, score.conversion(6, 48).percent, score.conversion(12, 10).percent], [null, null, 12.5, 120]);
   });
+  const pipe = require('../src/salesHealth/pipeline');
+  const sale = (id, o = {}) => pipe.cleanDeal({ id, lead_id: 100 + id, employee_id: 1, customer: `Firm ${id}`, amount: L, status: 'open', stage: 'sent', sent_at: '2026-12-10', created_at: '2026-12-01T09:00:00+05:30', updated_at: 'x', ...o });
+  const lead = (id, o = {}) => pipe.cleanLead({ id, assigned_employee: { id: 1 }, stage: 'validated', is_lost: false, created_at: '2026-12-05T09:00:00+05:30', requirement_details: 'secret need', ...o });
+  const look = (leads, deals, o = {}) => pipe.summary({ leads, deals, ids: new Set(['1']), chances: pipe.CHANCES, today: '2026-12-22', nameOf: (id) => `P${id}`, ...o });
+  await test('notes are never kept; a company name only while the proposal is open', () => {
+    assert.ok(!JSON.stringify(lead(1)).includes('secret'));
+    assert.deepStrictEqual(['open', 'hold', 'won', 'lost'].map((status) => sale(1, { status }).company), ['Firm 1', 'Firm 1', '', '']);
+  });
+  await test("the concept's forecast: value x chance per stage", () => {
+    const p = look([], [sale(1, { amount: 600000 }), sale(2, { amount: 1430000, stage: 'being_prepared', sent_at: null })], { chances: { sent: 60, being_prepared: 30, hold: 0 } });
+    assert.deepStrictEqual([p.expected, p.openDeals, p.openValue], [789000, 2, 2030000]);
+  });
+  await test('stages: a lead with a proposal, a lost lead, a closed or refused proposal are not counted twice or at all', () => {
+    const p = look([lead(101), lead(1), lead(2, { stage: 'demo_scheduled_or_done' }), lead(3, { is_lost: true }), lead(4, { assigned_employee: { id: 2 } }), lead(5, { stage: 'something_new' })],
+      [sale(1), sale(2, { status: 'hold' }), sale(3, { status: 'won' }), sale(4, { status: 'lost' }), sale(5, { stage: 'customer_rejected' }), sale(6, { employee_id: 2 }), sale(7, { amount: null })]);
+    assert.deepStrictEqual(p.stages.map((s) => s.count), [1, 1, 1, 0, 2, 1]);
+    assert.deepStrictEqual([p.noValue, p.expected, p.closed], [1, 0.4 * L + 0.1 * L, null]);
+  });
+  await test('ageing from the sent day: 7, 8, 30, 31, 60 and 61 days', () => {
+    const at = (n) => score.addDays('2026-12-22', -n);
+    const p = look([], [0, 7, 8, 30, 31, 60, 61].map((n, i) => sale(i + 1, { sent_at: at(n) })));
+    assert.deepStrictEqual(p.ages.map((a) => a.count), [2, 2, 2, 1]);
+    assert.deepStrictEqual([p.old.count, p.old.value], [3, 3 * L]);
+    assert.strictEqual(look([], [sale(1, { sent_at: null })]).deals[0].age, 21); // not sent: from the day it was created
+  });
+  await test('exact conversion follows the leads of three months; older ones do not count', () => {
+    const leads = [...Array(12)].map((_, i) => lead(101 + i, { created_at: '2026-10-01T10:00:00+05:30' })).concat(lead(150, { created_at: '2026-09-30T10:00:00+05:30' }));
+    const c = look(leads, [sale(1, { status: 'won' }), sale(2, { status: 'won', employee_id: 2 }), sale(3), sale(50, { status: 'won' })]).cohort;
+    assert.deepStrictEqual(c, { from: '2026-10-01', done: 2, of: 12, percent: 16.7 });
+  });
   await test('tips name the gap in plain numbers', () => {
     const totals = { ...ZERO, calls: 135, calls_connected: 20, appointments: 2, proposals: 8 };
     const e = score.evaluate({ totals, targets: T, period: month, ctx });
@@ -181,7 +211,7 @@ async function scoreTests() {
 }
 
 /* ---------- mock LMS ---------- */
-const mock = { mode: 'ok', hits: [], days: [], employees: [], followUps: [], goodKey: 'good-key' };
+const mock = { pipe: null, pipeHits: [], leads: [], sales: [], mode: 'ok', hits: [], days: [], employees: [], followUps: [], goodKey: 'good-key' };
 function startMock() {
   const app = express();
   app.get('/api/v1/activity/daily', (req, res) => {
@@ -202,6 +232,17 @@ function startMock() {
       },
     });
   });
+  for (const kind of ['leads', 'sales']) {
+    app.get(`/api/v1/${kind}`, (req, res) => {
+      mock.pipeHits.push({ kind, ...req.query });
+      if (!mock.pipe) return res.status(404).json({ success: false });
+      if (mock.pipe === '403') return res.status(403).json({ success: false, error: { message: 'Forbidden' } });
+      if (mock.pipe === 'odd') return res.json({ success: true, data: { message: 'maintenance' } });
+      const all = mock[kind].slice().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      const page = Number(req.query.page); const size = mock.pageSize || 100;
+      res.json({ success: true, data: all.slice((page - 1) * size, page * size), pagination: { current_page: page, per_page: size, total: all.length, last_page: Math.max(1, Math.ceil(all.length / size)) } });
+    });
+  }
   return new Promise((resolve) => { const s = http.createServer(app).listen(0, () => resolve(s)); });
 }
 
@@ -491,6 +532,74 @@ function startMock() {
     assert.deepStrictEqual(all.team.find((t) => t.id === '1').conversion.calls, { done: 2, of: 14, percent: 14.3 });
     assert.deepStrictEqual(await get(admin, '?period=7d'), all);
     assert.strictEqual(await get(newbie), null);
+  });
+
+  console.log('leads and proposals');
+  const stamp = (n) => `2026-12-${String(n).padStart(2, '0')}T10:00:00+05:30`;
+  const mockLead = (id, who, n) => ({ id, company: `Lead firm ${id}`, requirement_details: 'private note', stage: 'validated', is_lost: false, assigned_employee: { id: who, name: 'x' }, created_at: stamp(1), updated_at: stamp(n) });
+  const mockSale = (id, who, n, o = {}) => ({ id, lead_id: 900 + id, customer: `Firm ${id}`, employee_id: who, amount: 100000, status: 'open', stage: 'sent', sent_at: '2026-12-10', created_at: stamp(1), updated_at: stamp(n), ...o });
+  const pipeOf = async (u) => (await call('GET', '/overview', u)).body;
+  await test('not copied yet, or no permission: no sections, admins see why, activity still works', async () => {
+    assert.strictEqual((await pipeOf(admin)).pipeline, null);
+    mock.pipe = '403';
+    assert.strictEqual((await sync.runSync(dataDir)).ok, true);
+    const a = await pipeOf(admin);
+    assert.strictEqual(a.pipeline, null);
+    assert.match(a.freshness.pipelineError, /leads:read and sales:read/);
+    assert.strictEqual('forecast' in a.month.sales, false);
+    assert.strictEqual('pipelineError' in (await pipeOf(boss)).freshness, false);
+  });
+  await test('first copy reads every page; later ones only what changed; notes and lead names are not stored', async () => {
+    Object.assign(mock, { pipe: 'ok', pageSize: 2, leads: [1, 2, 3, 4, 5].map((n) => mockLead(n, n % 2 + 1, n)), sales: [mockSale(1, 1, 1), mockSale(2, 2, 2), mockSale(3, 2, 3, { status: 'hold' }), mockSale(4, 1, 4, { status: 'won' }), mockSale(5, 3, 5)] });
+    mock.pipeHits = [];
+    await sync.runSync(dataDir);
+    assert.deepStrictEqual(mock.pipeHits.map((h) => [h.kind, h.page]), [['leads', '1'], ['leads', '2'], ['leads', '3'], ['sales', '1'], ['sales', '2'], ['sales', '3']]);
+    const kept = await store.listPipeline(dataDir);
+    assert.deepStrictEqual([kept.leads.length, kept.deals.length], [5, 5]);
+    assert.ok(!/private note|Lead firm|Firm 4/.test(JSON.stringify(kept)));
+    mock.sales.find((s) => s.id === 2).status = 'won';
+    mock.sales.find((s) => s.id === 2).updated_at = stamp(6);
+    mock.pipeHits = [];
+    await sync.runSync(dataDir);
+    assert.ok(mock.pipeHits.length <= 4, JSON.stringify(mock.pipeHits));
+    const after = (await store.listPipeline(dataDir)).deals.find((d) => d.id === '2');
+    assert.deepStrictEqual([after.status, after.company], ['won', '']);
+  });
+  await test('each role gets only its own deals; the forecast adds won and expected', async () => {
+    const a = await pipeOf(admin);
+    assert.deepStrictEqual(a.pipeline.deals.map((d) => d.company).sort(), ['Firm 1', 'Firm 3']);
+    assert.deepStrictEqual([a.pipeline.others, a.pipeline.expected, a.month.sales.forecast], [1, 50000, Math.round(1500.5 + 50000)]); // Firm 5 belongs to someone not on the board
+    for (const u of [boss, asha]) {
+      const p = (await pipeOf(u)).pipeline;
+      assert.deepStrictEqual([p.deals.map((d) => d.company), p.others], [['Firm 1'], 0]);
+      assert.ok(!/Firm [2345]|Ravi/.test(JSON.stringify(p)));
+    }
+    assert.strictEqual((await pipeOf(newbie)).pipeline, null);
+  });
+  await test('what is deleted in the LMS goes with a full copy; a failed copy keeps the last good one', async () => {
+    mock.sales = mock.sales.filter((s) => s.id !== 1);
+    clock += 1000;
+    await sync.runSync(dataDir, { full: true });
+    assert.deepStrictEqual((await store.listPipeline(dataDir)).deals.map((d) => d.id).sort(), ['2', '3', '4', '5']);
+    mock.pipe = 'odd';
+    await sync.runSync(dataDir, { full: true });
+    assert.strictEqual((await store.listPipeline(dataDir)).deals.length, 4);
+    mock.pipe = null;
+    await sync.runSync(dataDir, { full: true });
+    const a = await pipeOf(admin);
+    assert.deepStrictEqual([a.pipeline.deals.length, a.pipeline.stale], [1, true]);
+    mock.pipe = 'ok';
+    await sync.runSync(dataDir);
+    assert.strictEqual((await pipeOf(admin)).pipeline.stale, false);
+  });
+  await test('chances: admins only, 0 to 100, used right away', async () => {
+    const c = { being_prepared: 10, sent: 50, hold: 30 };
+    assert.strictEqual((await call('PUT', '/admin/chances', boss, c)).status, 403);
+    for (const x of [{ ...c, hold: 101 }, { ...c, sent: null }, { sent: 5 }, {}]) assert.strictEqual((await call('PUT', '/admin/chances', admin, x)).status, 400);
+    const r = await call('PUT', '/admin/chances', admin, c);
+    assert.deepStrictEqual(r.body.chances.map((x) => x.percent), [10, 50, 30]);
+    assert.strictEqual((await pipeOf(admin)).pipeline.expected, 30000);
+    mock.pipe = null;
   });
 
   console.log('targets and settings');

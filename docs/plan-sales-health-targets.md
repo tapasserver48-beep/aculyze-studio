@@ -4,7 +4,7 @@ Builds the dashboard from the agreed concept,
 [concept-sales-health-dashboard.html](concept-sales-health-dashboard.html). Follows
 [plan-sales-health.md](plan-sales-health.md) and [plan-sales-health-reports.md](plan-sales-health-reports.md).
 
-**Status:** concept agreed and questions answered on 16 Dec 2026. Stage 1 is live since 16 Dec 2026. Each stage is built, checked and
+**Status:** concept agreed and questions answered on 16 Dec 2026. Stage 1 is live since 16 Dec 2026. Stage 2 is live since 17 Dec 2026. Each stage is built, checked and
 put live separately, after approval.
 
 ## Stages
@@ -107,13 +107,15 @@ which already has the field. Until an admin saves it, ₹7.5L a person is used. 
 ## Stage 2: pipeline, closing and ageing (03, 04, 05)
 
 ### First step: check the live LMS
+**Done on 17 Dec 2026:** the live LMS sends every field and the key has access. No upload is needed.
+
 One read-only check of `/leads` and `/sales?status=open`. The LMS key needs `leads:read`, and
 `sales:read` or `reports:read`. If the live LMS does not send these fields, a small upload is
 needed, and I will say so before building further.
 
 ### What is copied
-- **Open proposals:** every 15 minutes, with the normal sync.
-- **Leads and closed proposals:** once a night, for 12 months.
+- **Every 15 minutes:** the leads and proposals that changed since the last copy.
+- **Every night:** all of them, so records deleted in the LMS also disappear here.
 - **Saved:** record number, owner, stage, temperature, value, dates and, for open deals, the
   company name.
 - **Not saved:** requirement notes, phone numbers, emails and contact names. Notes come with the
@@ -134,8 +136,9 @@ deals of those they may open.
 | Proposal sent | Open proposal, with value |
 | On hold | Proposal where the customer asked for more time, with value |
 
-**Exact conversion:** of the leads created in a month, how many have a won proposal today.
-Recent months still grow, and the page says so.
+**Exact conversion:** of the leads created in this month and the two before, how many have a won
+proposal today. Newer leads can still be won, and the page says so. The monthly "Leads to sales"
+in section 06 stays as a quick figure.
 
 ### 04 Closure prediction
 - `Expected this month = sum of (deal value x chance of its stage)`

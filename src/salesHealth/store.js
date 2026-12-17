@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const path = require('path');
 const pg = require('../db/pg');
 const docstore = require('../db/docstore');
+const { CHANCES } = require('./pipeline');
 
 const METRICS = [
   'calls', 'calls_connected', 'follow_ups_completed', 'follow_ups_on_time',
@@ -67,6 +68,14 @@ async function ensureSchema() {
     date TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
     tries INTEGER NOT NULL DEFAULT 0, next_at BIGINT NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', inbox BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (date, key))`);
+  // 05.6: leads and proposals, without notes or contact details. A company name only while a proposal is open.
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_leads (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT '', lost BOOLEAN NOT NULL DEFAULT FALSE,
+    created TEXT NOT NULL DEFAULT '', updated TEXT NOT NULL DEFAULT '', synced_at BIGINT NOT NULL DEFAULT 0)`);
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_health_deals (
+    id TEXT PRIMARY KEY, lead_id TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+    value DOUBLE PRECISION, company TEXT NOT NULL DEFAULT '', sent TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT '',
+    updated TEXT NOT NULL DEFAULT '', synced_at BIGINT NOT NULL DEFAULT 0)`);
   // Targets saved before 05.4 applied to every day, so they start at the beginning.
   const { rows } = await pg.query('SELECT * FROM sales_health_targets');
   const cols = ['target_key', 'from_date', ...TARGET_KEYS, 'updated_by', 'updated_at'];
@@ -229,6 +238,42 @@ async function lastCallDate(dataDir) {
   }
   return read(dataDir).daily.reduce((m, d) => (d.calls > 0 && (!m || d.date > m) ? d.date : m), null);
 }
+
+/* ---------- leads and proposals ---------- */
+const PIPE = {
+  leads: { table: 'sales_health_leads', cols: ['id', 'owner', 'stage', 'lost', 'created', 'updated'] },
+  deals: { table: 'sales_health_deals', cols: ['id', 'lead_id', 'owner', 'stage', 'status', 'value', 'company', 'sent', 'created', 'updated'] },
+};
+const readPipe = (dataDir) => ({ leads: [], deals: [], ...docstore.readJson(dataDir, DOC(dataDir, 'pipeline'), {}) });
+
+/** kind: 'leads' | 'deals'. all: the LMS sent everything, so what is not in `rows` no longer exists there. */
+async function savePipeline(dataDir, kind, rows, { all = false, at = Date.now() } = {}) {
+  const { table, cols } = PIPE[kind];
+  const list = [...new Map(rows.filter((r) => r.id).map((r) => [r.id, r])).values()];
+  if (pg.enabled()) {
+    const names = [...cols, 'synced_at'];
+    for (let i = 0; i < list.length; i += 100) {
+      const part = list.slice(i, i + 100);
+      await pg.query(`INSERT INTO ${table} (${names.join(', ')}) VALUES ${part.map((_, n) => `(${marks(names.length, n * names.length + 1)})`).join(', ')}
+        ON CONFLICT (id) DO UPDATE SET ${names.slice(1).map((c) => `${c} = EXCLUDED.${c}`).join(', ')}`, part.flatMap((r) => [...cols.map((c) => r[c]), at]));
+    }
+    if (all) await pg.query(`DELETE FROM ${table} WHERE synced_at <> $1`, [at]);
+    return;
+  }
+  const doc = readPipe(dataDir);
+  const fresh = new Set(list.map((r) => r.id));
+  doc[kind] = (all ? [] : doc[kind].filter((r) => !fresh.has(r.id))).concat(list);
+  docstore.writeJson(dataDir, DOC(dataDir, 'pipeline'), doc);
+}
+async function listPipeline(dataDir) {
+  if (!pg.enabled()) return readPipe(dataDir);
+  const [leads, deals] = await Promise.all(Object.values(PIPE).map(async ({ table, cols }) => (await pg.query(`SELECT ${cols.join(', ')} FROM ${table}`)).rows));
+  return { leads, deals: deals.map((d) => ({ ...d, value: d.value == null ? null : Number(d.value) })) };
+}
+
+/** The chance in percent that an open proposal becomes a sale, per stage. */
+const getChances = (dataDir) => ({ ...CHANCES, ...docstore.readJson(dataDir, DOC(dataDir, 'chances'), {}) });
+const saveChances = (dataDir, c) => docstore.writeJson(dataDir, DOC(dataDir, 'chances'), Object.fromEntries(Object.keys(CHANCES).map((k) => [k, c[k]])));
 
 /* ---------- links ---------- */
 async function listLinks(dataDir) {
@@ -458,6 +503,7 @@ function markSent(dataDir, date, key) {
 module.exports = {
   METRICS, TARGET_KEYS, STARTER_TARGETS, DEFAULT_SETTINGS,
   ensureSchema, savePeople, listPeople, setIncluded, setStartDate, saveDays, listDays, lastCallDate,
+  savePipeline, listPipeline, getChances, saveChances,
   listLinks, setLink, removeLink, targetHistory, setTarget,
   listHolidays, saveHoliday, removeHoliday, listLeave, addLeave, removeLeave,
   getSettings, saveSettings, getDailyEmail, saveDailyEmail, listMail, addMail, claimMail, setMail, pruneMail, getStatus, patchStatus, sentOn, markSent,

@@ -203,6 +203,14 @@ function createSalesHealthRouter({ dataDir }) {
     res.json(await service.adminPeople(dataDir));
   }));
 
+  router.put('/admin/chances', wrap(async (req, res) => {
+    const keys = Object.keys(store.getChances(dataDir));
+    const given = req.body || {};
+    for (const k of keys) if (typeof given[k] !== 'number' || !(given[k] >= 0 && given[k] <= 100)) throw bad('Enter a chance from 0 to 100 for every stage.');
+    store.saveChances(dataDir, Object.fromEntries(keys.map((k) => [k, Math.round(given[k])])));
+    res.json(await service.targets(dataDir, req.user));
+  }));
+
   const dailyEmail = async () => {
     const r = await service.reportReceivers(dataDir);
     const { on, time, extra } = store.getDailyEmail(dataDir);

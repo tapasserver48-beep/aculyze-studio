@@ -9,6 +9,7 @@
 const store = require('./store');
 const sync = require('./sync');
 const score = require('./score');
+const pipeline = require('./pipeline');
 const { overallWorkbook } = require('./excel');
 const { reportEmail } = require('./reportEmail');
 const { listUsers } = require('../auth/store');
@@ -163,12 +164,24 @@ function detail(b, r, period) {
 function freshness(b, user) {
   const s = b.status;
   const out = { lastSuccessAt: s.lastSuccessAt || null, problem: !!s.error };
-  if (isAdmin(user)) { out.error = s.error || ''; out.category = s.errorCategory || ''; }
+  if (isAdmin(user)) { out.error = s.error || ''; out.category = s.errorCategory || ''; out.pipelineError = s.pipelineError || ''; }
   return out;
 }
 
 /** Percentages of the two steps the LMS has: call to appointment, and lead to won sale. */
 const conversionOf = (t) => ({ calls: score.conversion(t.appointments, t.calls_connected), leads: score.conversion(t.sales, t.leads) });
+
+/** Leads and open proposals of these people. Null until the first copy has arrived. */
+async function pipelineOf(dataDir, b, ids, user) {
+  if (!b.status.pipelineAt) return null;
+  const data = await store.listPipeline(dataDir);
+  return {
+    // Open proposals nobody on the leaderboard owns would otherwise just be missing.
+    others: isAdmin(user) ? data.deals.filter((d) => !ids.has(d.owner) && pipeline.dealStage(d)).length : 0,
+    updatedAt: b.status.pipelineAt, stale: !!b.status.pipelineError,
+    ...pipeline.summary({ ...data, ids, chances: store.getChances(dataDir), today: b.today, nameOf: (id) => (b.byId.get(id) || {}).name || '' }),
+  };
+}
 
 /**
  * The current month for the top of the page: health score, sales against target and, for
@@ -219,14 +232,19 @@ async function overview(dataDir, user, periodKey, now = Date.now()) {
     can: { admin: isAdmin(user), lead: isLead(user) },
     // A manager or admin who doesn't sell has no personal score to show.
     me: mine && (onBoard(mine.person) || !isLead(user)) ? detail(b, mine, period) : null,
-    idle, month: null,
+    idle, month: null, pipeline: null,
     noCallsSince: b.people.length && (!last || last < score.addDays(b.today, -6)) ? { last } : null,
     leaderboard: [], team: [],
   };
   if (!mine && !isLead(user)) return out; // not linked yet: no colleagues' numbers
 
   const current = period.key === 'month' ? { rows, idle } : await evaluateAll(dataDir, b, 'month');
-  out.month = monthOf(b, user, current, isLead(user) ? reportTeam(b, user) : new Set([own]));
+  const ids = isLead(user) ? reportTeam(b, user) : new Set([own]);
+  out.month = monthOf(b, user, current, ids);
+  if (out.month) {
+    out.pipeline = await pipelineOf(dataDir, b, ids, user);
+    if (out.pipeline) out.month.sales.forecast = Math.round(out.month.sales.achieved + out.pipeline.expected);
+  }
 
   const ranked = score.rank(rows.filter((r) => onBoard(r.person)),
     (r) => (period.key === 'today' ? (idle ? null : r.totals.calls) : r.evaluation.score));
@@ -482,6 +500,7 @@ async function targets(dataDir, user) {
   const def = current(b.targetHistory.default);
   return {
     default: { ...Object.fromEntries(store.TARGET_KEYS.map((k) => [k, def && def[k] != null ? def[k] : store.STARTER_TARGETS[k]])), starter: !def },
+    chances: pipeline.DEAL_STAGES.map(([key, label]) => ({ key, label, percent: store.getChances(dataDir)[key] })),
     currency: b.status.currency || 'INR',
     people: b.people.filter((p) => onBoard(p) && scope.has(p.lms_id) && (isAdmin(user) || p.lms_id !== own)).map((p) => {
       const t = current(b.targetHistory.byPerson.get(p.lms_id));

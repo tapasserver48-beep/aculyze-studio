@@ -1099,3 +1099,39 @@ html[data-theme] body[data-view="zara"] .copilot {
   .sh-cards tbody th { order: -2; align-self: center; }
   .sh-cards .sh-cell-status { order: -1; align-self: center; text-align: right; }
 }
+
+/* Leads and open proposals (05.6 stage 2) */
+.sh-hero:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sh-month polyline.is-ahead { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 6 6; }
+.sh-lines .is-ahead::before { border-top: 3px dashed var(--accent); }
+.sh-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-4); align-items: start; }
+.sh-two .sh-box { margin: 0; }
+.sh-box .sh-noscore { margin: 0; }
+.sh-box .sh-scroll.is-flat { margin: var(--space-3) calc(-1 * var(--space-5)) 0; border-width: 1px 0; background: none; }
+.sh-box .sh-table th:first-child { padding-left: var(--space-5); }
+.sh-box .sh-table :is(th, td):last-child { padding-right: var(--space-5); }
+.sh-box .sh-table small { margin-top: 0; }
+.sh-hbars { list-style: none; display: grid; margin: 0; padding: 0; }
+.sh-money + .sh-hbars { margin-top: var(--space-3); }
+.sh-hbar { display: grid; grid-template-columns: 170px minmax(0, 1fr) 110px; align-items: center; gap: var(--space-3); width: 100%; min-height: 34px; padding: 4px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-md); text-align: left; }
+.sh-two .sh-hbar { grid-template-columns: 96px minmax(0, 1fr) 96px; }
+button.sh-hbar { cursor: pointer; width: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius-sm); }
+button.sh-hbar:disabled { cursor: default; color: var(--text-muted); }
+button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { background: var(--surface-2); }
+.sh-hbar-track b { display: block; height: 16px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.sh-hbar-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sh-hbar-num small { display: inline; margin: 0; }
+.sh-deals { list-style: none; margin: var(--space-3) 0 0; padding: 0; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); }
+.sh-deals li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
+.sh-deals li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.sh-deals li > span:last-child { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.sh-deals small { margin: 0; }
+@media (max-width: 1100px) { .sh-hero:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sh-hero > :nth-child(3) { border-left: 0; } .sh-hero > :nth-child(n+3) { border-top: 1px solid var(--border); } }
+@media (max-width: 980px) { .sh-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .sh-hero:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
+  .sh-hbar { grid-template-columns: 104px minmax(0, 1fr) 84px; gap: var(--space-2); }
+  .sh-two .sh-hbar { grid-template-columns: 88px minmax(0, 1fr) 88px; min-height: 40px; }
+  .sh-box .sh-scroll.is-flat { margin-inline: calc(-1 * var(--space-4)); }
+  .sh-box .sh-table th:first-child { padding-left: var(--space-4); }
+}

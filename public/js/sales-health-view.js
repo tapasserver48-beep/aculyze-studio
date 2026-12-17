@@ -9,7 +9,7 @@
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets,
+  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets, healthSaveChances,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
@@ -81,7 +81,7 @@ export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {}, openSettings() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -231,21 +231,25 @@ export function initSalesHealthView({ toast, confirm }) {
         <div><span class="sh-lab">Health score</span>${m.score == null ? `<p class="sh-noscore">${NO_SCORE[m.reason] || ''}</p>` : `<p class="sh-score-num"><strong>${m.score}</strong><span>out of 100</span></p>${statusChip(m.status)}<small>${who}${m.scored < m.people ? `. ${m.people - m.scored} without a score ${m.people - m.scored === 1 ? 'is' : 'are'} not counted` : ''}</small>`}</div>
         <div><span class="sh-lab">What is in the score</span><ul class="sh-parts">${m.parts.map((p) => `<li><span>${p.label}</span><strong>${p.score == null ? 'Not counted' : p.score}</strong></li>`).join('')}</ul></div>
         <div><span class="sh-lab">Target achieved</span>${s.percent == null ? `<p class="sh-score-num"><strong>–</strong></p><small>No target set</small>` : `<p class="sh-score-num"><strong>${fmt(s.percent)}%</strong></p><small>${cash(s.achieved, d.currency)} of ${cash(s.target, d.currency)}</small>`}</div>
+        ${s.forecast == null ? '' : `<div><span class="sh-lab">Revenue forecast</span><p class="sh-score-num"><strong>${cash(s.forecast, d.currency)}</strong></p><small>${forecastNote(s, d.currency)} An estimate: won sales plus what open proposals are likely to bring.</small></div>`}
       </div></section>`;
   }
+
+  const forecastNote = (s, cur) => (!s.target ? '' : (s.forecast >= s.target ? 'Enough to reach the target.' : `${cash(s.target - s.forecast, cur)} below the target.`));
 
   /** Won sales added up day by day, against the pace that reaches the target on the last workday. */
   function monthChart(m, cur) {
     const n = m.days.length;
     const last = m.days.filter((x) => x.done != null).length - 1;
-    const { top, ticks } = scale(Math.max(4, m.sales.target, m.sales.achieved));
+    const { top, ticks } = scale(Math.max(4, m.sales.target, m.sales.achieved, m.sales.forecast || 0));
+    const ahead = m.sales.forecast != null && last < n - 1; // nothing to forecast on the last day
     const at = addTips(m.days.map((x) => ({ tip: `<strong>${dayText(x.date, { weekday: 'short', day: 'numeric', month: 'short' })}</strong>${x.done == null ? '' : `<span>Achieved ${cash(x.done, cur)}</span>`}${m.sales.target ? `<span>Target pace ${cash(x.plan, cur)}</span>` : ''}` })));
     const line = (key, upTo) => m.days.slice(0, upTo + 1).map((x, i) => `${i + 0.5},${(100 - (x[key] / top) * 100).toFixed(2)}`).join(' ');
     return `<figure class="sh-chart sh-month">
-      <figcaption>Month so far<span class="sh-lines"><span class="is-done">Achieved</span>${m.sales.target ? '<span>Target pace</span>' : ''}</span></figcaption>
-      <div class="sh-plot" role="img" aria-label="Month so far: ${cash(m.sales.achieved, cur)} achieved${m.sales.target ? `, the target pace for today is ${cash(m.sales.due, cur)}` : ''}.">
+      <figcaption>Month so far<span class="sh-lines"><span class="is-done">Achieved</span>${ahead ? '<span class="is-ahead">Forecast</span>' : ''}${m.sales.target ? '<span>Target pace</span>' : ''}</span></figcaption>
+      <div class="sh-plot" role="img" aria-label="Month so far: ${cash(m.sales.achieved, cur)} achieved${m.sales.target ? `, the target pace for today is ${cash(m.sales.due, cur)}` : ''}${ahead ? `, the forecast is ${cash(m.sales.forecast, cur)}` : ''}.">
         ${ticks.map((t) => `<span class="sh-grid" style="bottom:${(t / top) * 100}%"><i>${cash(t, cur)}</i></span>`).join('')}
-        <svg viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${m.sales.target ? `<polyline class="is-plan" points="${line('plan', n - 1)}"/>` : ''}<polyline class="is-done" points="${line('done', last)}"/></svg>
+        <svg viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${m.sales.target ? `<polyline class="is-plan" points="${line('plan', n - 1)}"/>` : ''}${ahead ? `<polyline class="is-ahead" points="${last + 0.5},${(100 - (m.days[last].done / top) * 100).toFixed(2)} ${n - 0.5},${(100 - (m.sales.forecast / top) * 100).toFixed(2)}"/>` : ''}<polyline class="is-done" points="${line('done', last)}"/></svg>
         <span class="sh-dot" style="left:${((last + 0.5) / n) * 100}%;bottom:${(m.days[last].done / top) * 100}%"></span>
         <div class="sh-bars">${m.days.map((x, i) => `<span class="sh-col" data-tip="${at + i}"></span>`).join('')}</div>
         <div class="sh-tip" hidden></div>
@@ -290,7 +294,52 @@ export function initSalesHealthView({ toast, confirm }) {
       </table></div>
       <p class="ex-note sh-foot">Sales status compares won sales with where the month should be today. It can differ from the health score, which also counts calls and follow-ups. Under 10 calls or leads there is no percentage.</p></section>`;
   }
-  const monthHtml = (d) => (d.month ? `${healthHtml(d.month, d)}${targetHtml(d.month, d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}` : '');
+  /* ---------------- leads and open proposals ---------------- */
+  const count = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+  const hbar = (label, n, max, value, attrs = '') => {
+    const inside = `<span>${label}</span><span class="sh-hbar-track"><b style="width:${max ? (n / max) * 100 : 0}%"></b></span><span class="sh-hbar-num"><strong>${fmt(n)}</strong>${value ? ` <small>${value}</small>` : ''}</span>`;
+    return attrs ? `<button type="button" class="sh-hbar" ${attrs}>${inside}</button>` : `<li class="sh-hbar">${inside}</li>`;
+  };
+  const STAGE_NAME = { being_prepared: 'Being prepared', sent: 'Sent', hold: 'On hold' };
+  const dealName = (x) => esc(x.company || `Proposal ${x.id}`);
+
+  function pipeHtml(p, m, d) {
+    const max = Math.max(1, ...p.stages.map((s) => s.count));
+    const c = p.cohort;
+    const when = dayText(c.from, { month: 'long', year: 'numeric' });
+    const won = !c.of ? `No leads since ${when}.` : `${fmt(c.done)} of ${count(c.of, 'lead', 'leads')} since ${when} won${c.percent == null ? '' : `, ${fmt(c.percent)}%`}. Newer leads can still be won.`;
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Lead and pipeline intelligence</h3><span class="sh-sub">${count(p.openLeads, 'open lead', 'open leads')}, ${count(p.openDeals, 'open proposal', 'open proposals')}</span></div>
+      <div class="sh-box"><ul class="sh-hbars">${p.stages.map((s) => hbar(s.label, s.count, max, s.value ? cash(s.value, d.currency) : '')).join('')}</ul>
+      <small>${won}${p.others ? ` ${count(p.others, 'more open proposal belongs', 'more open proposals belong')} to people who are not on the leaderboard.` : ''}${p.stale ? ' The latest copy from the LMS did not go through; these are the last good numbers.' : ''}</small></div></section>`;
+  }
+
+  function closeHtml(p, m, d) {
+    const money = (n) => (n == null ? '<span class="is-zero">No value</span>' : cash(n, d.currency));
+    const top = p.deals.slice(0, 5);
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Closure prediction</h3></div>
+      <div class="sh-box">${!p.openDeals ? '<p class="sh-noscore">No open proposals, so nothing is expected to close this month.</p>' : `
+        <p class="sh-money"><strong>${cash(p.expected, d.currency)}</strong> likely to close this month</p>
+        <div class="sh-scroll is-flat" tabindex="0" role="region" aria-label="Largest open proposals"><table class="sh-table">
+          <thead><tr><th scope="col">Open proposal</th><th scope="col">Value</th><th scope="col" class="is-text">Stage</th><th scope="col">Chance</th></tr></thead>
+          <tbody>${top.map((x) => `<tr><th scope="row">${dealName(x)}${m.own || !x.owner ? '' : `<small>${esc(x.owner)}</small>`}</th><td>${money(x.value)}</td><td class="is-text">${STAGE_NAME[x.stage]}</td><td>${fmt(x.chance)}%</td></tr>`).join('')}</tbody></table></div>
+        <small>${p.openDeals > top.length ? `The ${top.length} largest of ${fmt(p.openDeals)}. ` : ''}Each value counts by the chance of its stage.${p.noValue ? ` ${count(p.noValue, 'proposal has', 'proposals have')} no value in the LMS and add nothing.` : ''}${p.closed ? ` In the LMS, ${fmt(p.closed.won)} of ${fmt(p.closed.of)} closed proposals were won (${Math.round((p.closed.won / p.closed.of) * 100)}%).` : ''}${d.can.admin ? ' Change the chances in <button type="button" class="sh-link" data-sh-tab="targets">Targets</button>.' : ''}</small>`}</div></section>`;
+  }
+
+  function ageHtml(p, m, d) {
+    const max = Math.max(1, ...p.ages.map((a) => a.count));
+    const at = state.ageGroup != null && p.ages[state.ageGroup] && p.ages[state.ageGroup].count ? state.ageGroup : null;
+    const list = at == null ? [] : p.deals.filter((x) => x.group === at).sort((a, b) => b.age - a.age);
+    return `<section class="sh-block"><div class="cs-section-head"><h3>Opportunity ageing</h3></div>
+      <div class="sh-box">${!p.openDeals ? '<p class="sh-noscore">No open proposals are waiting.</p>' : `
+        <p class="sh-money"><strong>${fmt(p.old.count)}</strong> open ${p.old.count === 1 ? 'proposal is' : 'proposals are'} older than ${p.old.days} days${p.old.value ? `, worth ${cash(p.old.value, d.currency)}` : ''}</p>
+        <div class="sh-hbars">${p.ages.map((a, i) => hbar(a.label, a.count, max, a.value ? cash(a.value, d.currency) : '', `data-sh-age="${i}" aria-expanded="${i === at}" ${a.count ? '' : 'disabled'}`)).join('')}</div>
+        ${list.length ? `<ul class="sh-deals">${list.slice(0, 50).map((x) => `<li><span><strong>${dealName(x)}</strong><small>${m.own || !x.owner ? '' : `${esc(x.owner)}, `}${STAGE_NAME[x.stage].toLowerCase()}</small></span><span>${x.value == null ? 'No value' : cash(x.value, d.currency)}<small>${count(x.age, 'day', 'days')}</small></span></li>`).join('')}</ul>${list.length > 50 ? `<small>The 50 oldest of ${fmt(list.length)}.</small>` : ''}` : ''}
+        <small>${list.length ? '' : 'Choose a bar to see the proposals. '}Counted from the day the proposal was sent, or created if it is not sent yet.</small>`}</div></section>`;
+  }
+  const dealsHtml = (d) => (d.pipeline ? `${pipeHtml(d.pipeline, d.month, d)}<div class="sh-two">${closeHtml(d.pipeline, d.month, d)}${ageHtml(d.pipeline, d.month, d)}</div>` : '');
+  const pipeProblem = (d) => (d.freshness.pipelineError ? `<div class="sh-note" role="status">${icon('info')}<p>${esc(d.freshness.pipelineError)}</p></div>` : '');
+
+  const monthHtml = (d) => (d.month ? `${healthHtml(d.month, d)}${targetHtml(d.month, d)}${pipeProblem(d)}${dealsHtml(d)}${d.month.team.length ? peopleHtml(d.month, d) : ''}` : '');
 
   /* ---------------- overview ---------------- */
   function boardHtml(d) {
@@ -444,7 +493,11 @@ export function initSalesHealthView({ toast, confirm }) {
     : `<tr class="is-default"><th scope="row">Company default</th>${TARGETS.map(([k]) => `<td>${fmt(t.default[k])}</td>`).join('')}<td></td></tr>`}
           ${t.people.map((p) => `<tr data-sh-target="${esc(p.id)}"><th scope="row">${esc(p.name)}</th>${inputs(p, p.name)}<td><button type="button" class="utility-secondary" data-sh-save="target" aria-label="Save targets for ${esc(p.name)}">Save</button></td></tr>`).join('')}
         </tbody></table></div>
-      ${t.people.length ? '' : `<p class="ex-note">${admin ? 'Nobody is on the leaderboard yet.' : 'Nobody reports to you yet.'}</p>`}</section>`;
+      ${t.people.length ? '' : `<p class="ex-note">${admin ? 'Nobody is on the leaderboard yet.' : 'Nobody reports to you yet.'}</p>`}</section>
+      <section class="sh-block"><div class="cs-section-head"><h3>Chance of closing</h3></div>
+        <p class="ex-note">How likely an open proposal becomes a sale, per stage in the LMS. The revenue forecast uses these.</p>
+        <form class="sh-row-form" id="shChances" novalidate>${t.chances.map((c) => `<label class="ex-field">${c.label} (%)<input type="number" inputmode="numeric" min="0" max="100" step="1" name="${c.key}" value="${c.percent}" ${admin ? '' : 'disabled'}></label>`).join('')}
+        ${admin ? '<button type="submit" class="utility-primary" data-sh-save="chances">Save chances</button>' : ''}</form></section>`;
   }
 
   /* ---------------- days off ---------------- */
@@ -684,6 +737,10 @@ export function initSalesHealthView({ toast, confirm }) {
       (root.querySelector(`[data-sh-save="${ds.shSave}"]`) || root.querySelector(ds.shSave === 'mailon' ? '[data-sh-save="mailoff"]' : '[data-sh-save="mailon"], [data-sh-save="mailconnect"]'))?.focus({ preventScroll: true });
     } else if (ds.shSave === 'unmail') {
       saveMail({ extra: state.mail.extra.filter((x) => x !== ds.id) }, 'Address removed.');
+    } else if (ds.shAge) {
+      state.ageGroup = state.ageGroup === Number(ds.shAge) ? null : Number(ds.shAge);
+      render();
+      root.querySelector(`[data-sh-age="${ds.shAge}"]`)?.focus({ preventScroll: true });
     } else if (ds.shSort) {
       state.sort = { key: ds.shSort, dir: state.sort.key === ds.shSort ? -state.sort.dir : (ds.shSort === 'name' ? 1 : -1) };
       render();
@@ -748,6 +805,12 @@ export function initSalesHealthView({ toast, confirm }) {
     if (e.target.id === 'shLeave') {
       if (!f.get('personId') || !f.get('from')) { toast('Choose a person and the first day.'); return; }
       act(async () => { state.cal = await healthAddLeave({ personId: f.get('personId'), from: f.get('from'), to: f.get('to') || null, half: f.get('half') === 'on' }); }, 'Leave added.');
+      return;
+    }
+    if (e.target.id === 'shChances') {
+      const body = Object.fromEntries([...f].map(([k, v]) => [k, String(v).trim() === '' ? null : Number(v)]));
+      if (Object.values(body).some((v) => v == null || !(v >= 0 && v <= 100))) { toast('Enter a chance from 0 to 100 for every stage.'); return; }
+      act(async () => { state.targets = await healthSaveChances(body); }, 'Chances saved.');
       return;
     }
     if (e.target.id === 'shHoliday') {
