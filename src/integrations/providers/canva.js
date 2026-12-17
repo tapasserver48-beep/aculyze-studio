@@ -74,6 +74,7 @@ class CanvaProvider {
       headers: { Authorization: this.authHeader() },
       form: { grant_type: 'refresh_token', refresh_token: refreshToken },
     });
+    if (r.status >= 500 || r.status === 429) throw new IntegrationError('Canva is not answering right now', { code: 'temporary', status: r.status });
     if (!r.ok) throw new IntegrationError('session expired', { code: 'reauth', status: r.status });
     return this.readTokens(r.json, refreshToken);
   }

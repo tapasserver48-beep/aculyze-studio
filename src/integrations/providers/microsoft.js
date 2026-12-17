@@ -85,6 +85,7 @@ class MicrosoftProvider {
           .filter((s, i, a) => a.indexOf(s) === i).join(' '),
       },
     });
+    if (r.status >= 500 || r.status === 429) throw new IntegrationError('Microsoft is not answering right now', { code: 'temporary', status: r.status });
     if (!r.ok) throw new IntegrationError('session expired', { code: 'reauth', status: r.status });
     return this.readTokens(r.json, refreshToken);
   }

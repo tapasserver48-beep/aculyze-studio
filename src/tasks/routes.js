@@ -192,7 +192,7 @@ function createTasksRouter({ dataDir }) {
   // AI employee can view their own tasks (via header, not session)
   // NOTE: This endpoint is kept for backward compatibility but requires
   // trusted server-side validation. Browser clients should use /api/agents/:id/tasks
-  router.get('/ai/:id', async (req, res) => {
+  router.get('/ai/:id', requireUser, async (req, res) => {
     try {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -221,9 +221,14 @@ function createTasksRouter({ dataDir }) {
   // Create task
   router.post('/', requireUser, async (req, res) => {
     try {
-      const { title, description, assignedTo, assignedBy, priority, dueDate } = req.body;
+      const { title, description, assignedTo, priority, dueDate } = req.body || {};
       if (!title || !assignedTo) {
         return res.status(422).json({ error: 'title and assignedTo are required' });
+      }
+      // The database refuses other values; say so clearly instead of a server error.
+      if (priority && !VALID_PRIORITIES.includes(priority)) return res.status(422).json({ error: 'Invalid priority' });
+      if (typeof assignedTo === 'object' && (!['human', 'ai'].includes(assignedTo.type) || !assignedTo.id)) {
+        return res.status(422).json({ error: 'Invalid assignedTo' });
       }
 
       const task = await createTask(dataDir, {
@@ -354,7 +359,7 @@ function createTasksRouter({ dataDir }) {
   });
 
   // Get task activity
-  router.get('/:id/activity', async (req, res) => {
+  router.get('/:id/activity', requireUser, async (req, res) => {
     try {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });

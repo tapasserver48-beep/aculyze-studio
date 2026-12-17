@@ -346,6 +346,11 @@ class IntegrationManager {
       saveUser(this.dataDir, uid, user);
     } catch (err) {
       console.warn(`[integrations] token refresh failed for ${appId}: ${String(err.message || err).slice(0, 160)}`);
+      // A network blip or a provider outage must not disconnect the account:
+      // only a refused token needs the person to connect again.
+      if (err && err.code !== 'reauth') {
+        throw new IntegrationError(`${getApp(appId).name} is not answering right now. Try again in a minute.`, { code: 'temporary', appId });
+      }
       const user = loadUser(this.dataDir, uid);
       if (user.connections[appId]) {
         user.connections[appId].status = 'reauth';

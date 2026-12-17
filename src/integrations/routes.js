@@ -27,7 +27,8 @@ function statusFor(err) {
     case 'not_found': return 404;
     case 'bad_args': return 400;
     case 'forbidden': return 403;
-    case 'not_configured': return 503;
+    case 'not_configured':
+    case 'temporary': return 503;
     case 'unsupported': return 501;
     case 'rate_limited': return 429;
     case 'not_connected':

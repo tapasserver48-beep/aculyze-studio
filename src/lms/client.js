@@ -223,8 +223,10 @@ const CACHE_TTL_MS = Number(process.env.LMS_CACHE_TTL_MS || 60_000);
 const CACHE_MAX = 200;
 const cache = new Map(); // url+keyHash → { at, payload }
 
+// Every live key starts with "ak_live_", so the whole key is fingerprinted: two keys must
+// never share cached answers. The key itself is not kept.
 function cacheKey(url, key) {
-  return `${url}::${String(key).slice(0, 8)}${String(key).length}`;
+  return `${url}::${require('crypto').createHash('sha256').update(String(key)).digest('hex')}`;
 }
 
 function cacheGet(k) {

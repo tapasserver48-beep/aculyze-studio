@@ -148,7 +148,7 @@ async function ensureSchema() {
 
   // Migrate from JSON if tables are empty
   const { rows: taskCount } = await pg.query('SELECT COUNT(*) AS cnt FROM tasks');
-  if (taskCount[0].cnt === 0) {
+  if (Number(taskCount[0].cnt) === 0) { // Postgres returns COUNT(*) as text
     const dataDir = process.env.ACULYZE_DATA_DIR;
     const jsonData = readTasksFile(dataDir);
     for (const t of jsonData.tasks || []) {
@@ -355,6 +355,15 @@ async function deleteTask(dataDir, id) {
   if (idx === -1) return false;
   doc.tasks.splice(idx, 1);
   writeTasksFile(dataDir, doc);
+  // Postgres removes these with the task (ON DELETE CASCADE); the files must do the same.
+  for (const [name, key] of [['activity.json', 'activities'], ['comments.json', 'comments']]) {
+    const file = path.join(dataDir, 'tasks', name);
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      data[key] = (data[key] || []).filter((x) => x.task_id !== id);
+      fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+    } catch { /* no file yet */ }
+  }
   return true;
 }
 

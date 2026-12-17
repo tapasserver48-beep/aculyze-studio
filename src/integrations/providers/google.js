@@ -145,6 +145,10 @@ class GoogleProvider {
       method: 'POST',
       form: { refresh_token: refreshToken, client_id: this.clientId, client_secret: this.clientSecret, grant_type: 'refresh_token' },
     });
+    // Google down or busy: try again later. Anything else means the token was refused.
+    if (r.status >= 500 || r.status === 429) {
+      throw new IntegrationError('Google is not answering right now', { code: 'temporary', status: r.status });
+    }
     if (!r.ok) {
       throw new IntegrationError('session expired', { code: 'reauth', status: r.status });
     }
