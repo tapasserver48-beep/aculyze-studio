@@ -18,6 +18,7 @@ import { renderMarkdown, enhanceCodeBlocks } from './markdown.js';
 import { initHomeView } from './home-view.js';
 import { initTasksView } from './tasks-view.js';
 import { initChiefView } from './chief-view.js';
+import { initAiWorkView } from './ai-work-view.js';
 import { initExecutiveView } from './executive-view.js';
 import { initAutomationsView } from './automations-view.js';
 import { initCustomerView } from './customer-view.js';
@@ -3396,7 +3397,9 @@ function renderInboxMessages(userId) {
         ? `<span class="msg-report-links"><button type="button" class="msg-task-link" data-open-checkin="${cid}" data-day="${day}">Open report</button><button type="button" class="msg-task-link" data-xlsx-checkin="${cid}" data-day="${day}">Download Excel</button></span>`
         : ''));
     const aiThread = String(userId || '').startsWith('emp-ai-');
-    const canMakeTask = aiThread && role === 'user' && !deleted && !!msg.content && msg.content.trim().length >= 3;
+    // Giving work to AI employees is for managers, admins and founders (Tasks redesign stage 1).
+    const canMakeTask = aiThread && role === 'user' && !deleted && !!msg.content && msg.content.trim().length >= 3
+      && ['founder', 'admin', 'manager'].includes(authState.user && authState.user.role);
     const inner = deleted
       ? `<div class="msg-content msg-deleted"><svg class="tomb-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg><span>Message deleted</span></div>`
       : `<div class="msg-content">${mediaHtml}${textHtml ? `<div class="msg-text">${textHtml}</div>` : ''}</div>`;
@@ -3600,8 +3603,7 @@ els.inboxMessages?.addEventListener('click', async (e) => {
   }
   const link = e.target.closest('[data-open-task]');
   if (link) {
-    setView('tasks');
-    if (tasksView) tasksView.openTaskById(link.dataset.openTask);
+    openAnyTask(link.dataset.openTask);
     return;
   }
   const make = e.target.closest('[data-make-task]');
@@ -8175,18 +8177,35 @@ var tasksView = initTasksView({ toast, confirm: showAppConfirm, getUser: () => a
 var homeView = initHomeView({
   getUser: () => authState.user,
   openView: setView,
-  openTask: (id) => { setView('tasks'); if (tasksView) tasksView.openTaskById(id); },
+  openTask: (id) => openAnyTask(id),
   openPeer: openPeerConversation,
   openInbox: (mode) => { setView('inbox'); setInboxMode(mode); },
 });
 homeView.refresh();
 var chiefView = initChiefView({
   toast,
-  showTasksFor: (id) => { setView('tasks'); tasksView.showAssignee(id); },
+  // An AI employee's work is listed on this page; a person's is on Tasks.
+  showTasksFor: (id) => {
+    if (String(id).startsWith('emp-ai-') && aiWorkView) { aiWorkView.show(id); return; }
+    setView('tasks'); tasksView.showAssignee(id);
+  },
 });
+var aiWorkView = initAiWorkView({ tasksView, toast });
+
+/**
+ * Open any task from elsewhere (Home, Inbox, Automations). AI employees' tasks open on the
+ * Chief of Staff page for those who have it; people's tasks open on Tasks.
+ */
+async function openAnyTask(id) {
+  if (!tasksView) return;
+  const t = await tasksView.findTask(id);
+  const chief = !!(authState.user && authState.user.pages && authState.user.pages.chief);
+  setView(t && t.assigned_to_type === 'ai' && chief ? 'chief' : 'tasks');
+  tasksView.openTaskById(id);
+}
 
 function refreshTasks() { return tasksView ? tasksView.refresh() : undefined; }
-function chiefOnOpen() { if (chiefView) chiefView.onOpen(); }
+function chiefOnOpen() { if (chiefView) chiefView.onOpen(); if (aiWorkView) aiWorkView.refresh(); }
 var executiveView = initExecutiveView({ toast, confirm: showAppConfirm });
 var customerView = initCustomerView({
   toast,
@@ -8210,7 +8229,7 @@ var automationsView = initAutomationsView({
   toast,
   confirm: showAppConfirm,
   getUser: () => authState.user,
-  openTask: (id) => { setView('tasks'); if (tasksView) tasksView.openTaskById(id); },
+  openTask: (id) => openAnyTask(id),
 });
 
 // If the app started on one of these pages, load it now that the views exist.

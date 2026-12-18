@@ -10,7 +10,7 @@ import {
   tasksList, tasksCreate, tasksUpdate, tasksDelete, tasksMonthlyReport,
   tasksAddComment, tasksActivity, tasksPeople, tasksComments,
   agentExecute, agentApprovals, agentDecide, agentRun, agentRunForTask,
-  agentAccept, agentRevise, agentAsk,
+  agentAccept, agentRevise,
 } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import {
@@ -106,7 +106,10 @@ export function initTasksView({ toast, confirm, getUser }) {
     tasks: [],
     people: new Map(),
     loaded: false,
-    filters: { q: '', assignee: '', status: '', priority: '', kind: '', load: '' },
+    filters: { q: '', assignee: '', status: '', priority: '', load: '' },
+    listeners: [],
+    drawerHost: null,
+    drawerWatch: null,
     layout: readLayout(),
     drawerTaskId: null,
     drawerOpener: null,
@@ -122,6 +125,9 @@ export function initTasksView({ toast, confirm, getUser }) {
   /** Identity colour key for an AI employee (theme-aurora.css --agent-*). */
   const agentKey = (id) => (person(id)?.kind === 'ai' ? agentKeyOf(person(id).name) : '');
   const agentAttr = (id) => (agentKey(id) ? ` data-agent="${agentKey(id)}"` : '');
+
+  /** Tasks shows people's work only; AI employees' work is on the Chief of Staff page. */
+  const peopleTasks = () => state.tasks.filter((t) => t.assigned_to_type !== 'ai');
 
   function readLayout() {
     try { return localStorage.getItem(LAYOUT_KEY) === 'board' ? 'board' : 'table'; } catch { return 'table'; }
@@ -140,11 +146,10 @@ export function initTasksView({ toast, confirm, getUser }) {
     const f = state.filters;
     const q = f.q.trim().toLowerCase();
     const now = Date.now();
-    return state.tasks.filter((t) => {
+    return peopleTasks().filter((t) => {
       if (f.assignee && t.assigned_to_id !== f.assignee) return false;
       if (f.status && t.status !== f.status) return false;
       if (f.priority && t.priority !== f.priority) return false;
-      if (f.kind && t.assigned_to_type !== f.kind) return false;
       if (f.load && loadState(t, now) !== f.load) return false;
       if (q) {
         const hay = `${t.title || ''} ${t.description || ''} ${t.task_code || t.id} ${personName(t.assigned_to_id)}`.toLowerCase();
@@ -181,8 +186,7 @@ export function initTasksView({ toast, confirm, getUser }) {
   function fillPeopleSelects() {
     const sorted = [...state.people.values()].sort((a, b) => a.name.localeCompare(b.name));
     const opts = (first) => `<option value="">${first}</option>`
-      + `<optgroup label="People">${sorted.filter((p) => p.kind === 'human').map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`
-      + `<optgroup label="AI employees">${sorted.filter((p) => p.kind === 'ai').map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`;
+      + sorted.filter((p) => p.kind === 'human').map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
     const a = $('tmAssignee');
     if (a) { a.innerHTML = opts('Everyone'); a.value = state.filters.assignee; }
     const r = $('tmReportPerson');
@@ -191,15 +195,17 @@ export function initTasksView({ toast, confirm, getUser }) {
 
   /* ---------------- render ---------------- */
   function render() {
+    state.listeners.forEach((fn) => { try { fn(); } catch { /* a listener's own problem */ } });
     const now = Date.now();
-    const counts = countLoad(state.tasks, now);
+    const mine = peopleTasks();
+    const counts = countLoad(mine, now);
     const open = LOAD_STATES.reduce((n, s) => n + counts[s.key], 0);
 
     // Summary sentence: the first thing to read.
     const bits = [];
     if (counts.late) bits.push(`${counts.late} late`);
     if (counts.blocked) bits.push(`${counts.blocked} blocked`);
-    $('tmSummary').textContent = !state.tasks.length
+    $('tmSummary').textContent = !mine.length
       ? 'No tasks yet. Create one to get started.'
       : open === 0
         ? 'Everything is done. Nothing open right now.'
@@ -217,17 +223,17 @@ export function initTasksView({ toast, confirm, getUser }) {
     const list = sortTasks(filtered());
     const count = activeFilterCount();
     $('tmClear').hidden = count === 0;
-    const hidden = ['assignee', 'status', 'priority', 'kind'].filter((k) => state.filters[k]).length; // behind the Filters button on a phone
+    const hidden = ['assignee', 'status', 'priority'].filter((k) => state.filters[k]).length; // behind the Filters button on a phone
     $('tmFilterCount').hidden = !hidden;
     $('tmFilterCount').textContent = hidden;
     $('tmResultCount').textContent = count
-      ? `Showing ${list.length} of ${state.tasks.length}`
-      : `${state.tasks.length} task${state.tasks.length === 1 ? '' : 's'}`;
+      ? `Showing ${list.length} of ${mine.length}`
+      : `${mine.length} task${mine.length === 1 ? '' : 's'}`;
 
     const empty = $('tmEmpty');
     if (!list.length) {
       empty.hidden = false;
-      empty.innerHTML = state.tasks.length
+      empty.innerHTML = mine.length
         ? 'No tasks match these filters. <button type="button" class="link-btn" data-tm-clear>Clear filters</button>'
         : 'No tasks yet. Use <strong>New task</strong> to assign the first one.';
     } else {
@@ -236,7 +242,7 @@ export function initTasksView({ toast, confirm, getUser }) {
 
     const board = state.layout === 'board';
     $('tmTableWrap').hidden = board || !list.length;
-    $('tmBoard').hidden = !board || !state.tasks.length;
+    $('tmBoard').hidden = !board || !mine.length;
     root.querySelectorAll('[data-tm-layout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tmLayout === state.layout)));
 
     if (board) renderBoard(filtered()); else renderTable(list);
@@ -357,13 +363,20 @@ export function initTasksView({ toast, confirm, getUser }) {
   // The page sits inside containers that break position:fixed, so the panel
   // lives directly under <body> to cover the whole window.
   document.body.append(scrim, drawer);
-  // ...which means it must close itself when the user navigates away.
-  new MutationObserver(() => {
-    if (!root.classList.contains('active') && !drawer.hidden) closeDrawer();
-  }).observe(root, { attributes: true, attributeFilter: ['class'] });
+  // ...which means it must close itself when the user leaves the page it was opened on
+  // (Tasks, or the Chief of Staff page for AI employees' work).
+  function watchHost() {
+    state.drawerWatch?.disconnect();
+    state.drawerHost = document.querySelector('.agent-view.active') || root;
+    state.drawerWatch = new MutationObserver(() => {
+      if (!state.drawerHost.classList.contains('active') && !drawer.hidden) closeDrawer();
+    });
+    state.drawerWatch.observe(state.drawerHost, { attributes: true, attributeFilter: ['class'] });
+  }
 
   function openDrawer(opener) {
     state.drawerOpener = opener || document.activeElement;
+    watchHost();
     drawer.hidden = false;
     scrim.hidden = false;
     document.body.classList.add('work-drawer-open');
@@ -378,6 +391,7 @@ export function initTasksView({ toast, confirm, getUser }) {
     document.body.classList.remove('work-drawer-open');
     state.drawerTaskId = null;
     stopAiWatch();
+    state.drawerWatch?.disconnect();
     document.removeEventListener('keydown', drawerKeys);
     state.drawerOpener?.focus?.();
   }
@@ -394,12 +408,13 @@ export function initTasksView({ toast, confirm, getUser }) {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
-  function peopleOptions(selected) {
+  /** People only; an AI employee's task can still be handed to another AI employee or a person. */
+  function peopleOptions(selected, withAi = false) {
     const sorted = [...state.people.values()].sort((a, b) => a.name.localeCompare(b.name));
     const opt = (p) => `<option value="${esc(p.kind)}:${esc(p.id)}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)}</option>`;
+    const humans = sorted.filter((p) => p.kind === 'human').map(opt).join('');
     return `<option value="" disabled ${selected ? '' : 'selected'}>Choose someone</option>`
-      + `<optgroup label="People">${sorted.filter((p) => p.kind === 'human').map(opt).join('')}</optgroup>`
-      + `<optgroup label="AI employees">${sorted.filter((p) => p.kind === 'ai').map(opt).join('')}</optgroup>`;
+      + (withAi ? `<optgroup label="People">${humans}</optgroup><optgroup label="AI employees">${sorted.filter((p) => p.kind === 'ai').map(opt).join('')}</optgroup>` : humans);
   }
 
   function formHtml(t, { isNew }) {
@@ -420,7 +435,7 @@ export function initTasksView({ toast, confirm, getUser }) {
         <div class="tm-field-row">
           <label class="tm-field">
             <span>Assignee</span>
-            <select name="assignee" required ${dis}>${peopleOptions(t.assigned_to_id)}</select>
+            <select name="assignee" required ${dis}>${peopleOptions(t.assigned_to_id, t.assigned_to_type === 'ai')}</select>
           </label>
           <label class="tm-field">
             <span>Due date</span>
@@ -459,7 +474,7 @@ export function initTasksView({ toast, confirm, getUser }) {
   function openNew(opener) {
     state.drawerTaskId = null;
     $('tmDrawerTitle').textContent = 'New task';
-    $('tmDrawerMeta').textContent = 'Assign work to a person or an AI employee.';
+    $('tmDrawerMeta').textContent = 'Give work to a person. Work for AI employees is on the Chief of Staff page.';
     $('tmDrawerBody').innerHTML = formHtml({}, { isNew: true });
     openDrawer(opener);
     wireForm(null);
@@ -934,17 +949,21 @@ export function initTasksView({ toast, confirm, getUser }) {
       const { report } = await tasksMonthlyReport({ year, month, employeeId });
       const s = report?.stats;
       const label = new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-      if (!s || !s.total) {
+      // People only, like the rest of the page: AI employees' work is on the Chief of Staff page.
+      const rows = Object.entries((s && s.by_employee) || {}).filter(([key]) => !key.startsWith('ai:')).map(([key, v]) => ({ id: key.split(':').slice(1).join(':'), ...v }))
+        .sort((a, b) => b.total - a.total);
+      const sum = (k) => rows.reduce((n, r) => n + (r[k] || 0), 0);
+      const total = sum('total');
+      if (!total) {
         $('tmReportSummary').textContent = `No tasks were created in ${label}${employeeId ? ` for ${personName(employeeId)}` : ''}.`;
         body.innerHTML = '';
         $('tmReportTable').hidden = true;
         return;
       }
+      const done = sum('completed');
       $('tmReportSummary').textContent =
-        `${label}: ${s.total} task${s.total === 1 ? '' : 's'} created, ${s.completed} done (${s.completedRate}%), ${s.overdue} late.`;
+        `${label}: ${total} task${total === 1 ? '' : 's'} created, ${done} done (${Math.round((done / total) * 100)}%), ${sum('overdue')} late.`;
       $('tmReportTable').hidden = false;
-      const rows = Object.entries(s.by_employee || {}).map(([key, v]) => ({ id: key.split(':').slice(1).join(':'), ...v }))
-        .sort((a, b) => b.total - a.total);
       body.innerHTML = rows.map((r) => {
         const pct = r.total ? Math.round((r.completed / r.total) * 100) : 0;
         return `<tr>
@@ -973,7 +992,6 @@ export function initTasksView({ toast, confirm, getUser }) {
   $('tmAssignee').addEventListener('change', (e) => setFilter('assignee', e.target.value));
   $('tmStatus').addEventListener('change', (e) => setFilter('status', e.target.value));
   $('tmPriority').addEventListener('change', (e) => setFilter('priority', e.target.value));
-  $('tmKind').addEventListener('change', (e) => setFilter('kind', e.target.value));
 
   $('tmFilterBtn').addEventListener('click', () => {
     const open = $('tmFilterMore').classList.toggle('is-open');
@@ -981,8 +999,8 @@ export function initTasksView({ toast, confirm, getUser }) {
   });
 
   function clearFilters() {
-    state.filters = { q: '', assignee: '', status: '', priority: '', kind: '', load: '' };
-    ['tmSearch', 'tmAssignee', 'tmStatus', 'tmPriority', 'tmKind'].forEach((id) => { $(id).value = ''; });
+    state.filters = { q: '', assignee: '', status: '', priority: '', load: '' };
+    ['tmSearch', 'tmAssignee', 'tmStatus', 'tmPriority'].forEach((id) => { $(id).value = ''; });
     render();
   }
 
@@ -1021,32 +1039,16 @@ export function initTasksView({ toast, confirm, getUser }) {
     if (menu?.open && !menu.contains(e.target)) menu.removeAttribute('open');
   });
 
-  /* ---------------- quick ask (Phase 04.1b) ---------------- */
-  $('tmAskForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const input = $('tmAskText');
-    const text = input.value.trim();
-    if (text.length < 3) { input.focus(); return; }
-    const btn = $('tmAskBtn');
-    btn.disabled = true;
-    try {
-      const data = await agentAsk({ text });
-      input.value = '';
-      toast('Task created. The Chief of Staff is working on it.', 'success');
-      await refresh();
-      await openTask(data.task.id, btn);
-    } catch (ex) {
-      toast(ex.message || 'Could not create the task', 'error');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  /** A task by id, loading the list first when it is not there yet. */
+  async function findTask(id) {
+    if (!state.tasks.some((t) => t.id === id)) await refresh();
+    return state.tasks.find((t) => t.id === id) || null;
+  }
 
   /** Open a task by id from elsewhere (e.g. an Inbox task link). */
-  async function openTaskById(id) {
-    if (!state.tasks.some((t) => t.id === id)) await refresh();
-    if (!state.tasks.some((t) => t.id === id)) { toast('That task is not available to you.', 'error'); return; }
-    openTask(id);
+  async function openTaskById(id, opener) {
+    if (!(await findTask(id))) { toast('That task is not available to you.', 'error'); return; }
+    openTask(id, opener);
   }
 
   /** Show one person's tasks (used by Chief of Staff "View tasks"). */
@@ -1057,5 +1059,13 @@ export function initTasksView({ toast, confirm, getUser }) {
     render();
   }
 
-  return { refresh, openTask, openTaskById, showAssignee };
+  return {
+    refresh, openTask, openTaskById, findTask, showAssignee,
+    /** For the Chief of Staff page: AI employees' tasks and who is who. */
+    aiTasks: () => state.tasks.filter((t) => t.assigned_to_type === 'ai'),
+    aiPeople: () => [...state.people.values()].filter((p) => p.kind === 'ai').sort((x, y) => x.name.localeCompare(y.name)),
+    person,
+    isLoaded: () => state.loaded,
+    onChange: (fn) => { state.listeners.push(fn); },
+  };
 }

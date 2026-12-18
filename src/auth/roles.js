@@ -158,7 +158,18 @@ function publicUserWithRole(user) {
   };
 }
 
+/**
+ * Giving work to AI employees (asking, assigning, running) is for managers, admins and
+ * founders only, like the Chief of Staff page where that work now lives (Tasks redesign stage 1).
+ */
+const AI_WORK_ROLES = ['admin', 'founder', 'manager'];
+const canGiveAiWork = (user) => !!user && AI_WORK_ROLES.includes(user.role);
+const AI_WORK_REFUSED = 'Only managers, admins and founders can give work to AI employees.';
+
 module.exports = {
+  AI_WORK_ROLES,
+  canGiveAiWork,
+  AI_WORK_REFUSED,
   ROLES,
   ROLE_LIST,
   PAGE_LIST,

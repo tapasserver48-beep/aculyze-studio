@@ -336,24 +336,31 @@ async function main() {
       const askTask = await tasksStore.getTask(dir, r.data.task.id);
       check('ask task records who asked', askTask.initiating_user_id === founder.id && askTask.status === 'under_review');
 
-      console.log('\n=== 15. Employees can use AI on tasks they asked for ===');
+      console.log('\n=== 15. Only managers and up give work to AI employees (Tasks redesign stage 1) ===');
       await login(staff.email);
-      approveScript.push({ toolCalls: [call('task__submit_result', { summary: 'Staff result', result: 'For staff.' })] });
       r = await client('POST', '/api/agents/ask', { text: 'Summarize my week' });
-      check('employee can ask the Chief of Staff', r.status === 202, JSON.stringify(r.data));
-      const staffTaskId = r.data.task.id;
-      await waitRun(r.data.executionId);
-      r = await client('GET', '/api/tasks');
-      check('employee sees the AI task they asked for', r.status === 200 && r.data.tasks.some((x) => x.id === staffTaskId));
-      check('employee does not see other people\'s AI tasks', !r.data.tasks.some((x) => x.id === task4.id));
-      r = await client('GET', `/api/tasks/${staffTaskId}/comments`);
-      check('employee can read comments on their AI task', r.status === 200 && r.data.comments.some((c) => /Staff result/.test(c.content)));
+      check('employee cannot ask an AI employee for work', r.status === 403 && /Only managers, admins and founders/.test(r.data.error), JSON.stringify(r.data));
+      r = await client('POST', '/api/tasks', { title: 'Do my week', assignedTo: { type: 'ai', id: chief.id } });
+      check('employee cannot assign a task to an AI employee', r.status === 403, String(r.status));
+      r = await client('POST', '/api/tasks', { title: 'Call Shah Retail', assignedTo: { type: 'human', id: staff.id } });
+      check('employee can still give a task to themselves', r.status === 201, String(r.status));
       r = await client('POST', `/api/agents/${chief.id}/execute`, { taskId: task4.id, wait: true });
-      check('employee cannot run AI on someone else\'s task', r.status === 403, String(r.status));
-      r = await client('POST', `/api/agents/tasks/${staffTaskId}/accept`);
-      check('employee can accept their own result', r.status === 200 && r.data.task.status === 'completed');
+      check('employee cannot run AI on a task', r.status === 403, String(r.status));
+      // An AI task the employee asked for before this change: they can still see and close it.
+      const old = await tasksStore.createTask(dir, { title: 'Summarize my week', assignedTo: { type: 'ai', id: chief.id }, assignedBy: { type: 'human', id: staff.id }, initiatingUserId: staff.id });
+      await tasksStore.updateTask(dir, old.id, { status: 'under_review' });
+      await tasksStore.addComment(dir, { taskId: old.id, authorType: 'ai', authorId: chief.id, content: 'Staff result' });
+      r = await client('GET', '/api/tasks');
+      check('employee still sees the AI task they asked for earlier', r.status === 200 && r.data.tasks.some((x) => x.id === old.id));
+      check('employee does not see other people\'s AI tasks', !r.data.tasks.some((x) => x.id === task4.id));
+      r = await client('GET', `/api/tasks/${old.id}/comments`);
+      check('employee can read comments on their earlier AI task', r.status === 200 && r.data.comments.some((c) => /Staff result/.test(c.content)));
+      r = await client('POST', `/api/agents/tasks/${old.id}/revise`, { feedback: 'shorter please' });
+      check('employee cannot send it back to the AI', r.status === 403, String(r.status));
+      r = await client('POST', `/api/agents/tasks/${old.id}/accept`);
+      check('employee can accept that earlier result', r.status === 200 && r.data.task.status === 'completed');
 
-      console.log('\n=== 16. Inbox: chat reply + make it a task ===');
+      console.log('\n=== 16. Inbox: chat reply for everyone; make it a task for managers and up ===');
       chatScript.push((msgs) => {
         assert.ok(/cannot open apps/i.test(msgs[0].content), 'chat rules in system prompt');
         return { content: 'Happy to help! Click "Make this a task" and I will check your email.' };
@@ -368,12 +375,15 @@ async function main() {
       }
       check('AI employee replies in the thread', !!reply);
       check('chat reply used no tools', chatProvider.seen.every((s) => s.tools.length === 0));
+      r = await client('POST', '/api/agents/ask', { text: 'Can you check my email?', source: 'inbox', employeeId: chief.id });
+      check('employee: make-this-a-task refused', r.status === 403);
 
+      await login(founder.email);
       approveScript.push({ toolCalls: [call('task__submit_result', { summary: 'Inbox task done', result: 'From inbox.' })] });
       r = await client('POST', '/api/agents/ask', { text: 'Can you check my email?', source: 'inbox', employeeId: chief.id });
-      check('make-this-a-task → 202', r.status === 202);
+      check('founder: make-this-a-task → 202', r.status === 202);
       await waitRun(r.data.executionId);
-      const { messages: thread } = await inbox.listMessages(dir, `usr-${staff.id}`, chief.id, 0);
+      const { messages: thread } = await inbox.listMessages(dir, `usr-${founder.id}`, chief.id, 0);
       check('thread gets an "On it" message with a task link', thread.some((m) => /On it/.test(m.body) && m.body.includes(`[task:${r.data.task.id}]`)));
       check('thread gets the finished result with a task link', thread.some((m) => /Finished/.test(m.body) && m.body.includes(`[task:${r.data.task.id}]`)));
     } finally {

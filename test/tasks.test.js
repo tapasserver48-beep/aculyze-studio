@@ -111,6 +111,14 @@ async function test(name, fn) {
     mine = r.body.task;
     assert.strictEqual(mine.assigned_by_id, ravi.id);
   });
+  await test('only managers and up give a task to an AI employee', async () => {
+    const ai = { type: 'ai', id: 'emp-ai-chief' };
+    const r = await call('POST', '/', asha, { title: 'Summarize my week', assignedTo: ai });
+    assert.deepStrictEqual([r.status, /Only managers, admins and founders/.test(r.body.error)], [403, true]);
+    const ok = await call('POST', '/', boss, { title: 'Summarize the team week', assignedTo: ai });
+    assert.strictEqual(ok.status, 201);
+    assert.strictEqual((await call('DELETE', `/${ok.body.task.id}`, admin)).status, 200); // keep the counts below as they were
+  });
   await test('bad input is refused with 422, never a server error', async () => {
     for (const body of [{ title: 'x' }, { assignedTo: asha.id }, { title: 'x', assignedTo: asha.id, priority: 'super' }, { title: 'x', assignedTo: { type: 'robot', id: 'r1' } }, { title: 'x', assignedTo: { type: 'human' } }]) {
       assert.strictEqual((await call('POST', '/', asha, body)).status, 422, JSON.stringify(body));

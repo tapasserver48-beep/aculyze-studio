@@ -230,6 +230,10 @@ function createTasksRouter({ dataDir }) {
       if (typeof assignedTo === 'object' && (!['human', 'ai'].includes(assignedTo.type) || !assignedTo.id)) {
         return res.status(422).json({ error: 'Invalid assignedTo' });
       }
+      const roles = require('../auth/roles');
+      if (assignedTo && assignedTo.type === 'ai' && !roles.canGiveAiWork(req.user)) {
+        return res.status(403).json({ error: roles.AI_WORK_REFUSED });
+      }
 
       const task = await createTask(dataDir, {
         title,

@@ -28,6 +28,7 @@
 
 const express = require('express');
 const { requireUser } = require('../auth/authorize');
+const { canGiveAiWork, AI_WORK_REFUSED } = require('../auth/roles');
 const { employee } = require('./store');
 const { executeTask, decideAndResume } = require('../execution/agentRuntime');
 const approvals = require('../execution/approvals');
@@ -81,6 +82,7 @@ function createAgentsRouter(options = {}) {
 
   /** Validate employee + task + the human's right to run it. Returns the task. */
   async function checkRunnable(user, employeeId, taskId) {
+    if (!canGiveAiWork(user)) throw httpError(403, AI_WORK_REFUSED);
     if (!employeeId || !String(employeeId).startsWith('emp-ai-')) throw httpError(400, 'Invalid employee ID');
     const empResult = await employee.validate(dataDir, employeeId);
     if (!empResult.valid) throw httpError(403, empResult.reason);
@@ -237,6 +239,7 @@ function createAgentsRouter(options = {}) {
 
   router.post('/ask', async (req, res) => {
     try {
+      if (!canGiveAiWork(req.user)) throw httpError(403, AI_WORK_REFUSED);
       const text = String((req.body && req.body.text) || '').trim();
       if (text.length < 3) throw httpError(422, 'Describe what you need.');
       if (text.length > 4000) throw httpError(422, 'That request is too long (max 4000 characters).');

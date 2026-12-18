@@ -1251,3 +1251,30 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
   .rel-q-grid { grid-template-columns: minmax(0, 1fr); }
   .rel-q-top > button { width: 100%; justify-content: center; }
 }
+
+/* Chief of Staff › Work for AI employees (Tasks redesign stage 1) */
+.aw { margin-bottom: var(--space-6); }
+.aw-ask select { flex: 0 1 190px; min-width: 0; min-height: 34px; padding: 0 var(--space-2); border: 0; border-right: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-md); font-weight: 600; }
+.aw-ask select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.aw-filter { margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--text-sub); }
+.aw-group + .aw-group { margin-top: var(--space-4); }
+.aw-group h4 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--text-sub); }
+.aw-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.aw-rows li + li { border-top: 1px solid var(--border); }
+.aw-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: var(--space-2) var(--space-4); border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.aw-row:hover { background: var(--surface-2); }
+.aw-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.aw-row .tm-avatar { flex: none; }
+.aw-row-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.aw-row-title { font-weight: 600; overflow-wrap: anywhere; }
+.aw-row-meta { font-size: var(--text-xs); color: var(--text-sub); }
+.aw-row .ex-chip { flex: none; }
+@media (max-width: 760px) {
+  .aw-ask { flex-wrap: wrap; }
+  .aw-ask select { flex: 1 1 calc(100% - 48px); border-right: 0; }
+  .aw-ask input { flex: 1 1 100%; order: 3; }
+  .aw-ask button { order: 4; width: 100%; }
+  .aw-row { align-items: flex-start; flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+  .aw-row-text { flex-basis: calc(100% - 52px); }
+  .aw-row .ex-chip { margin-left: 52px; }
+}
