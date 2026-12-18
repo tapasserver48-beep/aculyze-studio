@@ -28,7 +28,9 @@ const KEEP_DAYS = 14;
 const EVERYONE = { id: 'extra', role: 'admin' }; // extra addresses get the company report
 const isTest = (r) => r.key.startsWith('test:');
 const isOpen = (r) => r.status === 'waiting' || r.status === 'sending';
-const rowsOf = async (dataDir, date) => (await store.listMail(dataDir, date)).filter((r) => r.date === date && !isTest(r));
+// The morning plan emails share this log with their own keys (morningMail.js); they are not this email's rows.
+const { isMorning } = require('./morningMail');
+const rowsOf = async (dataDir, date) => (await store.listMail(dataDir, date)).filter((r) => r.date === date && !isTest(r) && !isMorning(r.key));
 
 /* ---------------- when ---------------- */
 
@@ -191,7 +193,7 @@ async function run(dataDir, now = Date.now(), { syncNow = sync.runSync } = {}) {
 /** Sending was turned off: what still waits is not sent any more. */
 async function cancel(dataDir, now = Date.now()) {
   const { date } = localParts(now, sync.zone(dataDir));
-  for (const r of await store.listMail(dataDir, addDays(date, -1))) if (r.status === 'waiting') await store.setMail(dataDir, r.date, r.key, { status: 'off', error: 'Sending was turned off.' });
+  for (const r of await store.listMail(dataDir, addDays(date, -1))) if (r.status === 'waiting' && !isMorning(r.key)) await store.setMail(dataDir, r.date, r.key, { status: 'off', error: 'Sending was turned off.' });
 }
 
 /** Sends today's report to the admin who asked for it, and to nobody else. */
@@ -214,7 +216,7 @@ async function log(dataDir, now = Date.now()) {
   const { date: today } = localParts(now, sync.zone(dataDir));
   const days = new Map();
   for (const r of await store.listMail(dataDir, addDays(today, 1 - KEEP_DAYS))) {
-    if (r.key === '#notice') continue;
+    if (r.key === '#notice' || isMorning(r.key)) continue;
     if (!days.has(r.date)) days.set(r.date, []);
     days.get(r.date).push({ kind: r.key === '#day' ? 'day' : r.key.split(':')[0], name: r.name, email: r.email, status: r.status, error: r.error, inbox: r.inbox, at: r.updated_at });
   }

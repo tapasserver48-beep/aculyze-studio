@@ -372,6 +372,70 @@ function startGoogle() {
   });
 
   console.log('turning off');
+  console.log('morning plan email (morning plan stage 3)');
+  const morningMail = require('../src/salesHealth/morningMail');
+  const morning = async (date, hm) => { clock = ist(date, hm); store.patchStatus(dataDir, { lastSuccessAt: clock }); const k = await service.runAlerts(dataDir, clock); return { alerts: k, mails: await morningMail.run(dataDir, clock) }; };
+  await test('morning plans also go by email, once each; the evening email does not count them', async () => {
+    await clean();
+    await store.setLink(dataDir, asha.id, '1', admin.id);
+    const first = await morning('2026-12-17', '09:31');
+    assert.ok(first.alerts.includes(`morning:${asha.id}`), first.alerts.join());
+    assert.deepStrictEqual(first.mails, [`am:${asha.id}`]);
+    const m = G.sent.find((x) => x.to === 'asha@x.test');
+    assert.strictEqual(m.subject, 'Your plan for Thu 17 Dec');
+    assert.match(m.plain, /Good morning, Asha\. Your plan for Thu 17 Dec/);
+    assert.ok(!m.plain.includes('**'), 'no markdown stars in the text part');
+    assert.match(m.html, /<strong>Follow-ups:<\/strong> 1 overdue \(do these first\), 2 open in total/);
+    assert.match(m.html, /<li[^>]*>📞 <strong>Calls:<\/strong> target \d+ today<\/li>/);
+    assert.ok(m.html.includes('Open the Studio'));
+    assert.deepStrictEqual((await morning('2026-12-17', '09:40')).mails, [], 'once a day');
+    assert.strictEqual(G.sent.filter((x) => x.to === 'asha@x.test').length, 1);
+
+    const team = await morning('2026-12-17', '09:46');
+    assert.deepStrictEqual(team.mails.sort(), [`amt:${admin.id}`, `amt:${boss.id}`].sort());
+    const toBoss = G.sent.find((x) => x.to === 'maya@x.test');
+    assert.strictEqual(toBoss.subject, 'Team plan for Thu 17 Dec');
+    assert.match(toBoss.plain, /your team, 1 person/);
+    assert.match(G.sent.find((x) => x.to === 'ada@x.test').plain, /whole company, 2 people/);
+
+    const sentBefore = G.sent.length;
+    await at('2026-12-17', '19:31');
+    const evening = (await store.listMail(dataDir, '2026-12-17')).filter((r) => !morningMail.isMorning(r.key) && !r.key.startsWith('#'));
+    assert.ok(evening.some((r) => r.key === `user:${boss.id}` && r.status === 'sent'), 'the evening email still goes out, though morning rows exist that day');
+    assert.ok(G.sent.slice(sentBefore).every((x) => /^Sales report/.test(x.subject)), 'no morning email sent again in the evening');
+    assert.ok((await daily.log(dataDir, clock)).every((d) => d.rows.every((r) => !/^am/.test(r.kind))), 'not in the evening log');
+  });
+  await test('morning email: a Gmail limit is tried 3 times, 5 minutes apart, then admins are told once', async () => {
+    await clean();
+    G.modes['asha@x.test'] = 'limit';
+    const before = await posts(admin);
+    await morning('2026-12-18', '09:31');
+    const key = `am:${asha.id}`;
+    const row = async () => (await store.listMail(dataDir, '2026-12-18')).find((r) => r.key === key);
+    assert.deepStrictEqual([(await row()).status, (await row()).tries], ['waiting', 1]);
+    assert.deepStrictEqual((await morning('2026-12-18', '09:33')).mails, [], 'not before 5 minutes');
+    await morning('2026-12-18', '09:37');
+    await morning('2026-12-18', '09:43');
+    assert.deepStrictEqual([(await row()).status, (await row()).tries], ['failed', 3]);
+    await morning('2026-12-18', '09:50');
+    const told = (await newer(admin, before)).filter((x) => x.includes('morning plan email'));
+    assert.strictEqual(told.length, 1, JSON.stringify(told));
+    assert.match(told[0], /The plans are in each person's Inbox/);
+    assert.ok(told[0].includes('asha@x.test'));
+  });
+  await test('morning email: stopped while sending is never sent again', async () => {
+    await clean();
+    await morning('2026-12-21', '09:31');
+    const key = `am:${asha.id}`;
+    // A row someone else took and never finished (a restart in the middle of sending).
+    await store.addMail(dataDir, { date: '2026-12-21', key: `am:${boss.id}`, name: 'Maya', email: 'maya@x.test', status: 'sending', tries: 1 });
+    await store.setMail(dataDir, '2026-12-21', `am:${boss.id}`, { updated_at: ist('2026-12-21', '09:00') });
+    const calls = G.calls;
+    await morning('2026-12-21', '09:40');
+    assert.strictEqual((await store.listMail(dataDir, '2026-12-21')).find((r) => r.key === `am:${boss.id}`).status, 'unclear');
+    assert.strictEqual(G.calls, calls, 'nothing re-sent');
+    assert.strictEqual((await store.listMail(dataDir, '2026-12-21')).find((r) => r.key === key).status, 'sent');
+  });
   await test('off stops what waits; disconnecting turns it off and forgets the key', async () => {
     await clean(); G.modes['maya@x.test'] = 'limit';
     await at('2026-12-16', '19:30');
@@ -395,6 +459,19 @@ function startGoogle() {
     const raw = gmail.buildMessage({ from: 'a@b.test', to: 'c@d.test', subject: `Größe ${'é'.repeat(60)}\r\nBcc: x@y.test`, text: 't', html: 'h', attachment: { name: 'a.xlsx', file: Buffer.from('x') } });
     const head = raw.slice(0, raw.indexOf('\r\n\r\n'));
     assert.ok(/^[\x00-\x7f]*$/.test(head) && !/^Bcc:/m.test(head) && head.split('\r\n').every((l) => l.length <= 998));
+  });
+  await test('morning plans without a Gmail account: still in the Inbox, admins told once a day', async () => {
+    await clean();
+    await gmail.disconnect(dataDir);
+    assert.strictEqual(gmail.connection(dataDir).connected, false);
+    const before = await posts(admin);
+    const r = await morning('2026-12-22', '09:31');
+    assert.ok(r.alerts.includes(`morning:${asha.id}`));
+    assert.deepStrictEqual(r.mails, []);
+    assert.ok((await posts(asha)).some((x) => x.includes('Good morning, Asha')), 'the plan is in the Inbox');
+    await morning('2026-12-22', '09:46');
+    const told = (await newer(admin, before)).filter((x) => x.includes('went to the Inbox, but not by email'));
+    assert.strictEqual(told.length, 1, 'once that day, not again for the team plans');
   });
   await test('rows older than 14 days are removed', async () => {
     await clean();

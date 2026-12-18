@@ -885,9 +885,19 @@ async function runAlerts(dataDir, now = Date.now()) {
   if (!todo.length) return out;
   const agent = await executiveAgent(dataDir);
   if (!agent) return out;
+  let noGmail = false;
   for (const m of todo) {
-    if (await post(agent, dataDir, m.user.id, m.body)) { store.markSent(dataDir, b.today, m.key); out.push(m.key); }
+    if (!(await post(agent, dataDir, m.user.id, m.body))) continue;
+    store.markSent(dataDir, b.today, m.key);
+    out.push(m.key);
+    // Morning plans also go by email (stage 3); morningMail.run() sends them.
+    if (/^(morning|team-morning):/.test(m.key)) {
+      const q = await require('./morningMail').queue(dataDir, { date: b.today, alertKey: m.key, user: m.user, body: m.body, now })
+        .catch((err) => { console.warn(`[morning-email] not queued: ${err.message}`); return 'skipped'; });
+      if (q === 'no-gmail') noGmail = true;
+    }
   }
+  if (noGmail) await require('./morningMail').noGmail(dataDir, b.today).catch((err) => console.warn(`[morning-email] ${err.message}`));
   return out;
 }
 
@@ -903,6 +913,11 @@ async function tick(dataDir, now = Date.now()) {
     await runAlerts(dataDir, now);
   } catch (err) {
     console.warn(`[sales-health] tick failed: ${err.message}`);
+  }
+  try { // morning plan emails (stage 3)
+    await require('./morningMail').run(dataDir, now);
+  } catch (err) {
+    console.warn(`[morning-email] ${err.message}`);
   }
   try { // a problem above must not stop the evening email
     await require('./dailyEmail').run(dataDir, now);

@@ -25,8 +25,8 @@ Employees get their morning plan at 09:30 (Inbox and email), managers a team pla
 and My day gets a "Today's sales" card.
 
 - [x] Stage 1: employee morning plan in the Inbox, plus its settings row (live, `508ad38`)
-- [ ] Stage 2: manager team plan (built 18 Dec, waiting to go live)
-- [ ] Stage 3: morning email
+- [x] Stage 2: manager team plan (live, `7e676a0`)
+- [ ] Stage 3: morning email (built 18 Dec, waiting to go live)
 - [ ] Stage 4: "Today's sales" card on My day
 - [ ] Open point for you or the manager: two messages at 09:30 for people with overdue follow-ups
 

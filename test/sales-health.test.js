@@ -996,7 +996,7 @@ function startMock() {
     assert.match(plan, /Follow-ups:\*\* 3 overdue \(do these first\), 1 due today, 5 open in total/);
     assert.ok(!/Month:/.test(plan), 'no money target in this test: no month line');
     assert.ok(plan.includes(`Tasks:** 1 task due today, ${lateBefore + 1} late`), plan);
-    const ravisPlan = (await alertsFor(ravi)).pop();
+    const ravisPlan = (await alertsFor(ravi)).filter((m) => m.includes('Good morning')).pop();
     assert.match(ravisPlan, /Follow-ups:\*\* nothing due today/);
     assert.match(ravisPlan, /Tasks:\*\* nothing due today/);
     assert.deepStrictEqual(await service.runAlerts(dataDir, t + 60000), [], 'once a day');

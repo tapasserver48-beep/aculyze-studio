@@ -158,7 +158,7 @@ function headerText(s) {
   return parts.concat(part).map((p) => `=?UTF-8?B?${Buffer.from(p).toString('base64')}?=`).join('\r\n ');
 }
 
-/** The whole email: plain text, the page, and the Excel file. */
+/** The whole email: plain text, the page, and the Excel file when there is one. */
 function buildMessage({ from, to, subject, text, html, attachment }) {
   const mixed = `mix-${crypto.randomBytes(12).toString('hex')}`;
   const alt = `alt-${crypto.randomBytes(12).toString('hex')}`;
@@ -170,7 +170,8 @@ function buildMessage({ from, to, subject, text, html, attachment }) {
     `--${alt}`, ...part('text/plain; charset=UTF-8', text),
     `--${alt}`, ...part('text/html; charset=UTF-8', html),
     `--${alt}--`,
-    `--${mixed}`, ...part(`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="${attachment.name}"`, attachment.file, [`Content-Disposition: attachment; filename="${attachment.name}"`]),
+    // The Excel file is optional: the morning plan email has none.
+    ...(attachment ? [`--${mixed}`, ...part(`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="${attachment.name}"`, attachment.file, [`Content-Disposition: attachment; filename="${attachment.name}"`])] : []),
     `--${mixed}--`, '',
   ].join('\r\n');
 }
