@@ -14,22 +14,9 @@ following the manager's roadmap). The manager's workflows by level:
 | Two Node 22 fixes the check found (₹3.20L, report order) | `132ed84` |
 | 1b: tests for Tasks, login, LMS and app tokens, with fixes | `8004ccf` |
 | 1c: event log and one more try for app reads | `04f5b18` |
+| 1d: Reliability tab on Agent Controls (six measures, connections, latest failures) and Inbox alerts to admins when the same thing fails twice in a row | `477b1d2` |
 
-## Next: part 1d, reliability dashboard and alerts
-
-- [ ] An admin page that reads the event log (`src/reliability/events.js`, `events.list`)
-- [ ] The six measures from the roadmap, over 7 and 30 days:
-  - answer accuracy (from the test questions, part 1e; empty until then)
-  - task success rate
-  - integration success (LMS copies, Gmail, WhatsApp)
-  - failed executions (agent runs, actions, server errors)
-  - response time (median and slowest 5%)
-  - approval rate
-- [ ] A list of recent failures with a short reason
-- [ ] An Inbox alert to admins when the same thing fails twice in a row, at most once a day per problem
-- [ ] Tests, a check on computer and phone, then approval to go live
-
-## After that: part 1e
+## Next: part 1e
 
 - [ ] Draft each agent's core workflows as short numbered lists, for the manager to confirm
 - [ ] A format for test questions with correct answers, and a way to run them and count right answers
@@ -56,4 +43,4 @@ following the manager's roadmap). The manager's workflows by level:
 
 ## To start the next session
 
-Say: **"read docs/todo-next-session.md and start part 1d"**
+Say: **"read docs/todo-next-session.md and start part 1e"**
