@@ -318,6 +318,11 @@ const UPDATABLE_COLUMNS = new Set([
 ]);
 
 async function updateTask(dataDir, id, updates) {
+  // When a task is marked done it gets the time it was finished (monthly report, "Done this
+  // week"); when it is opened again, that time is cleared. A caller may set its own.
+  if (updates && updates.status && !Object.prototype.hasOwnProperty.call(updates, 'completed_at')) {
+    updates = { ...updates, completed_at: updates.status === 'completed' ? now() : null };
+  }
   const task = await updateTaskRow(dataDir, id, updates);
   // Task success rate: how tasks end (completed, cancelled, sent for review …).
   if (task && updates && updates.status) {

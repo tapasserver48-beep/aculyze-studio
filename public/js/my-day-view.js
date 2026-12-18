@@ -1,0 +1,177 @@
+/**
+ * Tasks › My day (Tasks redesign stage 2): your own open tasks by when they are due:
+ * Late, Today, This week, Later, No due date; then what you finished in the last 7 days.
+ * One tap to start or finish a task; the task panel still has every other status.
+ */
+import { PRIORITY_LABEL, STATUS_LABEL, PENDING_REASON_LABEL, escapeHtml as esc, isOpen, shortDate } from './work-ui.js';
+
+const DAY = 86400000;
+const GROUPS = [
+  { key: 'late', label: 'Late' },
+  { key: 'today', label: 'Today' },
+  { key: 'week', label: 'This week' },
+  { key: 'later', label: 'Later' },
+  { key: 'none', label: 'No due date' },
+];
+const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
+const startOf = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const endOfDay = (ts) => startOf(ts) + DAY - 1000;
+
+/** Which group a task is in, by its due date compared with today. */
+export function dayGroup(task, now = Date.now()) {
+  if (!task.due_date) return 'none';
+  const due = Number(task.due_date);
+  if (due < now) return 'late'; // as everywhere else: past its due time
+  const days = Math.round((startOf(due) - startOf(now)) / DAY);
+  if (days <= 0) return 'today';
+  if (days < 7) return 'week';
+  return 'later';
+}
+
+/** The due date the quick add puts on a task. */
+export function quickDue(choice, now = Date.now()) {
+  if (choice === 'today') return endOfDay(now);
+  if (choice === 'tomorrow') return endOfDay(now + DAY);
+  if (choice === 'week') { // the coming Friday, or today if it is Friday or the weekend has started
+    const d = new Date(now).getDay();
+    const toFriday = d <= 5 ? 5 - d : 0;
+    return endOfDay(now + toFriday * DAY);
+  }
+  return null;
+}
+
+export function initMyDayView({ getTasks, getUser, personName, openTask, update, create, refresh, toast }) {
+  const $ = (id) => document.getElementById(id);
+  const list = $('mdList');
+  const form = $('mdAddForm');
+  if (!list || !form) return { render: () => {} };
+  const busy = new Set();
+
+  const mine = () => {
+    const me = (getUser() || {}).id;
+    return getTasks().filter((t) => t.assigned_to_type === 'human' && t.assigned_to_id === me);
+  };
+
+  function when(t, now) {
+    const due = Number(t.due_date);
+    if (!t.due_date) return '';
+    const days = Math.round((startOf(due) - startOf(now)) / DAY);
+    if (days < 0) return `${-days} day${days === -1 ? '' : 's'} late`;
+    if (days === 0) return due < now ? 'Due earlier today' : 'Today';
+    if (days === 1) return 'Tomorrow';
+    if (days < 7) return new Date(due).toLocaleDateString(undefined, { weekday: 'long' });
+    return shortDate(due);
+  }
+
+  function rowHtml(t, now) {
+    const me = (getUser() || {}).id;
+    const meta = [];
+    if (t.priority === 'urgent' || t.priority === 'high') meta.push(`<span class="md-pri md-pri-${t.priority}">${PRIORITY_LABEL[t.priority]}</span>`);
+    const w = when(t, now);
+    if (w) meta.push(`<span class="${dayGroup(t, now) === 'late' ? 'md-late' : ''}">${esc(w)}</span>`);
+    if (t.status !== 'todo') {
+      const label = t.status === 'pending' && t.pending_reason ? PENDING_REASON_LABEL[t.pending_reason] : STATUS_LABEL[t.status];
+      meta.push(`<span class="md-status md-status-${t.status}">${esc(label || t.status)}</span>`);
+    }
+    if (t.assigned_by_id && t.assigned_by_id !== me) meta.push(`<span>From ${esc(personName(t.assigned_by_id))}</span>`);
+    const b = busy.has(t.id) ? 'disabled' : '';
+    const start = t.status === 'todo' ? `<button type="button" class="utility-secondary md-btn" data-md-start="${esc(t.id)}" ${b}>Start</button>` : '';
+    return `<li class="md-row${dayGroup(t, now) === 'late' ? ' is-late' : ''}">
+      <button type="button" class="md-title" data-md-open="${esc(t.id)}">${esc(t.title || 'Untitled')}</button>
+      ${meta.length ? `<p class="md-meta">${meta.join('<span aria-hidden="true"> · </span>')}</p>` : ''}
+      <div class="md-actions">${start}<button type="button" class="utility-secondary md-btn md-done" data-md-done="${esc(t.id)}" ${b} aria-label="Mark “${esc(t.title || 'Untitled')}” done"><span class="material-symbols-outlined" aria-hidden="true">check</span>Done</button></div>
+    </li>`;
+  }
+
+  function render() {
+    const now = Date.now();
+    const all = mine();
+    const open = all.filter(isOpen);
+    const sorted = [...open].sort((a, b) => (Number(a.due_date) || Infinity) - (Number(b.due_date) || Infinity)
+      || (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2)
+      || Number(a.created_at || 0) - Number(b.created_at || 0));
+    const groups = GROUPS.map((g) => ({ ...g, items: sorted.filter((t) => dayGroup(t, now) === g.key) })).filter((g) => g.items.length);
+    const done = all.filter((t) => t.status === 'completed' && Number(t.completed_at || 0) > now - 7 * DAY)
+      .sort((a, b) => Number(b.completed_at) - Number(a.completed_at));
+
+    const late = groups.find((g) => g.key === 'late');
+    const today = groups.find((g) => g.key === 'today');
+    const summary = open.length
+      ? `Your list: ${open.length} open${late ? `, ${late.items.length} late` : ''}${today ? `, ${today.items.length} for today` : ''}.`
+      : 'Your list is clear.';
+    const body = groups.length
+      ? groups.map((g) => `<section class="md-group md-group-${g.key}" aria-labelledby="mdHead-${g.key}">
+          <h3 id="mdHead-${g.key}">${g.label} <span class="cs-tab-count">${g.items.length}</span></h3>
+          <ul class="md-rows">${g.items.map((t) => rowHtml(t, now)).join('')}</ul></section>`).join('')
+      : '<p class="work-empty">Nothing open on your list. Add a task for yourself above.</p>';
+    const doneHtml = done.length
+      ? `<details class="md-done-list"><summary>Done in the last 7 days <span class="cs-tab-count">${done.length}</span></summary>
+          <ul class="md-rows">${done.slice(0, 30).map((t) => `<li class="md-row is-done">
+            <button type="button" class="md-title" data-md-open="${esc(t.id)}">${esc(t.title || 'Untitled')}</button>
+            <p class="md-meta"><span>Done ${esc(shortDate(t.completed_at))}</span></p>
+            <div class="md-actions"><button type="button" class="utility-secondary md-btn" data-md-undo="${esc(t.id)}" ${busy.has(t.id) ? 'disabled' : ''}>Undo</button></div>
+          </li>`).join('')}</ul></details>`
+      : '';
+    const wasOpen = list.querySelector('.md-done-list')?.open;
+    list.innerHTML = body + doneHtml;
+    if (wasOpen && list.querySelector('.md-done-list')) list.querySelector('.md-done-list').open = true;
+    return summary;
+  }
+
+  async function setStatus(id, status, message, focusSel) {
+    busy.add(id);
+    render();
+    try {
+      await update(id, { status });
+      await refresh();
+      toast(message, 'success');
+    } catch (err) {
+      toast(err.message || 'That task could not be changed', 'error');
+    } finally {
+      busy.delete(id);
+      render();
+      const el = focusSel && list.querySelector(focusSel(id));
+      (el || $('mdAddText')).focus();
+    }
+  }
+
+  list.addEventListener('click', (e) => {
+    const open = e.target.closest('[data-md-open]');
+    if (open) { openTask(open.dataset.mdOpen, open); return; }
+    const start = e.target.closest('[data-md-start]');
+    if (start) { setStatus(start.dataset.mdStart, 'in_progress', 'Started', (id) => `[data-md-done="${id}"]`); return; }
+    const done = e.target.closest('[data-md-done]');
+    if (done) {
+      // Focus moves to the next task's Done button, so finishing several in a row is quick.
+      const all = [...list.querySelectorAll('[data-md-done]')];
+      const next = all[all.indexOf(done) + 1]?.dataset.mdDone;
+      setStatus(done.dataset.mdDone, 'completed', 'Done. Well done!', () => (next ? `[data-md-done="${next}"]` : null));
+      return;
+    }
+    const undo = e.target.closest('[data-md-undo]');
+    if (undo) setStatus(undo.dataset.mdUndo, 'todo', 'Back on your list', (id) => `[data-md-done="${id}"]`);
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $('mdAddText');
+    const title = input.value.trim();
+    if (!title) { input.focus(); return; }
+    const me = (getUser() || {}).id;
+    const btn = $('mdAddBtn');
+    btn.disabled = true;
+    try {
+      await create({ title, assignedTo: { type: 'human', id: me }, priority: 'medium', dueDate: quickDue($('mdAddDue').value) });
+      input.value = '';
+      await refresh();
+      toast('Added to your list', 'success');
+    } catch (err) {
+      toast(err.message || 'The task could not be added', 'error');
+    } finally {
+      btn.disabled = false;
+      input.focus();
+    }
+  });
+
+  return { render };
+}

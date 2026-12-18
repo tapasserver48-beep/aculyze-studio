@@ -13,6 +13,7 @@ import {
   agentAccept, agentRevise,
 } from './api.js';
 import { renderMarkdown } from './markdown.js';
+import { initMyDayView } from './my-day-view.js';
 import {
   STATUS_LABEL, PRIORITY_LABEL, PENDING_REASON_LABEL, LOAD_STATES,
   isOpen, isLate, loadState, countLoad, workloadBarHtml, dueText,
@@ -24,6 +25,7 @@ const MANAGER_ROLES = ['admin', 'founder', 'manager'];
 const DELETE_ROLES = ['admin', 'founder'];
 const BOARD_COLUMNS = ['todo', 'in_progress', 'pending', 'under_review', 'completed'];
 const LAYOUT_KEY = 'aculyze.tasks.layout';
+const TAB_KEY = 'aculyze.tasks.tab';
 
 const ACTIVITY_LABEL = {
   create: 'created the task',
@@ -111,10 +113,13 @@ export function initTasksView({ toast, confirm, getUser }) {
     drawerHost: null,
     drawerWatch: null,
     layout: readLayout(),
+    tab: readTab(),
     drawerTaskId: null,
     drawerOpener: null,
     aiTimer: null,
   };
+
+  let myDay = null; // Tasks › My day, set up below
 
   /* ---------------- helpers ---------------- */
   const user = () => getUser() || {};
@@ -133,6 +138,25 @@ export function initTasksView({ toast, confirm, getUser }) {
     try { return localStorage.getItem(LAYOUT_KEY) === 'board' ? 'board' : 'table'; } catch { return 'table'; }
   }
   function saveLayout(v) { try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* private mode */ } }
+  function readTab() {
+    try { return localStorage.getItem(TAB_KEY) === 'all' ? 'all' : 'day'; } catch { return 'day'; }
+  }
+
+  /** Two tabs: My day (your own work, the default) and All tasks (the table and board). */
+  function setTab(tab, focus = false) {
+    state.tab = tab;
+    try { localStorage.setItem(TAB_KEY, tab); } catch { /* private mode */ }
+    root.querySelectorAll('[data-tm-tab]').forEach((b) => {
+      const on = b.dataset.tmTab === tab;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    });
+    $('tmPanelDay').hidden = tab !== 'day';
+    $('tmPanelAll').hidden = tab !== 'all';
+    root.querySelectorAll('[data-tm-all-only]').forEach((el) => { el.hidden = tab !== 'all'; });
+    if (state.loaded) render();
+  }
 
   function sortTasks(list) {
     const now = Date.now();
@@ -246,6 +270,9 @@ export function initTasksView({ toast, confirm, getUser }) {
     root.querySelectorAll('[data-tm-layout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tmLayout === state.layout)));
 
     if (board) renderBoard(filtered()); else renderTable(list);
+    // On My day the heading describes your own list; on All tasks, everyone's.
+    const day = myDay ? myDay.render() : '';
+    if (state.tab === 'day' && day && state.loaded) $('tmSummary').textContent = day;
   }
 
   function assigneeHtml(t) {
@@ -998,6 +1025,25 @@ export function initTasksView({ toast, confirm, getUser }) {
     $('tmFilterBtn').setAttribute('aria-expanded', String(open));
   });
 
+  myDay = initMyDayView({
+    getTasks: () => state.tasks,
+    getUser: user,
+    personName,
+    openTask: (id, opener) => openTask(id, opener),
+    update: tasksUpdate,
+    create: tasksCreate,
+    refresh,
+    toast,
+  });
+  setTab(state.tab);
+  const tabs = root.querySelector('[data-tm-tab]').parentElement;
+  tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tm-tab]'); if (b) setTab(b.dataset.tmTab); });
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    setTab(state.tab === 'day' ? 'all' : 'day', true);
+  });
+
   function clearFilters() {
     state.filters = { q: '', assignee: '', status: '', priority: '', load: '' };
     ['tmSearch', 'tmAssignee', 'tmStatus', 'tmPriority'].forEach((id) => { $(id).value = ''; });
@@ -1053,6 +1099,7 @@ export function initTasksView({ toast, confirm, getUser }) {
 
   /** Show one person's tasks (used by Chief of Staff "View tasks"). */
   function showAssignee(id) {
+    setTab('all');
     clearFilters();
     state.filters.assignee = id;
     $('tmAssignee').value = id;

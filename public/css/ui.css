@@ -1278,3 +1278,44 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
   .aw-row-text { flex-basis: calc(100% - 52px); }
   .aw-row .ex-chip { margin-left: 52px; }
 }
+
+/* Tasks › My day (Tasks redesign stage 2) */
+#tasksPage > .cs-tabs { margin-bottom: var(--space-4); }
+.md-add { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-5); padding: 6px 6px 6px var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
+.md-add:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.md-add input { flex: 1 1 auto; min-width: 0; min-height: 36px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-md); }
+.md-add select { flex: none; min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-sm); }
+.md-add select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.md-add button { flex: none; }
+.md-group + .md-group { margin-top: var(--space-5); }
+.md-group h3 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-md); }
+.md-group-late h3 { color: var(--danger); }
+.md-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.md-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.md-row + .md-row { border-top: 1px solid var(--border); }
+.md-row.is-late { box-shadow: inset 3px 0 0 var(--danger); }
+.md-title { grid-column: 1; justify-self: start; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.md-title:hover { text-decoration: underline; }
+.md-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.md-row.is-done .md-title { color: var(--text-sub); text-decoration: line-through; }
+.md-meta { grid-column: 1; margin: 2px 0 0; font-size: var(--text-sm); color: var(--text-sub); }
+.md-late { color: var(--danger); font-weight: 600; }
+.md-pri { font-weight: 600; color: var(--text); }
+.md-pri-urgent { color: var(--danger); }
+.md-status { color: var(--accent); font-weight: 600; }
+.md-status-pending { color: var(--warn); }
+.md-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: var(--space-2); }
+.md-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.md-btn .material-symbols-outlined { font-size: 18px; }
+.md-done:hover:not(:disabled) { border-color: var(--st-done); color: var(--st-done); }
+.md-done-list { margin-top: var(--space-6); }
+.md-done-list summary { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; font-weight: 600; color: var(--text-sub); cursor: pointer; }
+.md-done-list .md-rows { margin-top: var(--space-2); }
+@media (max-width: 760px) {
+  .md-add { flex-wrap: wrap; padding: var(--space-2); }
+  .md-add input { flex-basis: 100%; padding: 0 var(--space-2); }
+  .md-add select { flex: 1 1 auto; }
+  .md-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-2); }
+  .md-actions { grid-column: 1; grid-row: auto; }
+  .md-actions .md-btn { flex: 1 1 0; justify-content: center; min-height: 40px; }
+}

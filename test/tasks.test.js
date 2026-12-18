@@ -146,6 +146,15 @@ async function test(name, fn) {
     assert.strictEqual((await call('GET', `/employee/${asha.id}`, ravi)).status, 403);
     assert.strictEqual((await call('GET', '/task-missing', boss)).status, 404);
   });
+  await test('marking a task done records when; opening it again clears that (My day, monthly report)', async () => {
+    const t = (await call('POST', '/', asha, { title: 'Send the brochure', assignedTo: { type: 'human', id: asha.id } })).body.task;
+    const before = Date.now();
+    const done = (await call('PATCH', `/${t.id}`, asha, { status: 'completed' })).body.task;
+    assert.ok(Number(done.completed_at) >= before, `completed_at ${done.completed_at}`);
+    const again = (await call('PATCH', `/${t.id}`, asha, { status: 'todo' })).body.task;
+    assert.strictEqual(again.completed_at, null);
+    assert.strictEqual((await call('DELETE', `/${t.id}`, admin)).status, 200); // keep the counts below as they were
+  });
   await test('the owner moves their work forward but cannot re-plan or reassign it', async () => {
     const r = await call('PATCH', `/${first.id}`, asha, { status: 'completed', progress: 250, title: 'Renamed', assigned_to_id: ravi.id });
     assert.strictEqual(r.status, 200);
