@@ -749,6 +749,27 @@ const fmtNum = (n) => Number(n).toLocaleString('en-IN');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const OPEN_TASK = ['todo', 'in_progress', 'pending', 'under_review'];
+
+/** "Maya Iyer's team" for an LMS person: their Studio manager first, else their LMS manager. */
+function managerName(b, person) {
+  const u = b.userOf.get(person.lms_id);
+  const boss = u && u.managerId ? b.userById.get(String(u.managerId)) : null;
+  if (boss) return boss.name || boss.email;
+  const lmsBoss = person.manager_lms_id ? b.byId.get(String(person.manager_lms_id)) : null;
+  return lmsBoss ? lmsBoss.name : '';
+}
+/** Whole-company team plan: one group per manager, people without a manager last. */
+function groupByManager(team) {
+  const groups = new Map();
+  for (const p of team) {
+    const key = p.managerOf || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  return [...groups.entries()]
+    .sort(([a], [z]) => (a === '') - (z === '') || a.localeCompare(z))
+    .map(([name, people]) => ({ name: name ? `${name}'s team` : 'No manager', people }));
+}
 /**
  * A person's own open tasks due today and late (due before today), by the company's calendar.
  * Null when tasks can't be read: the plan then goes out without its tasks line.
@@ -791,22 +812,49 @@ async function runAlerts(dataDir, now = Date.now()) {
   const add = (type, user, body) => messages.push({ key: `${type}:${user.id}`, user, body });
 
   // The morning plan (docs/plan-morning-plan.md): every working day, even when nothing is late.
-  if (due.includes('morning')) {
+  // Each person's numbers for today are worked out once, for their own plan and their manager's.
+  const day = new Map();
+  if (due.includes('morning') || due.includes('teamMorning')) {
     const monthRows = new Map((await evaluateAll(dataDir, b, 'month')).rows.map((r) => [r.person.lms_id, r]));
+    for (const r of board) {
+      const m = monthRows.get(r.person.lms_id);
+      const month = m ? score.salesProgress(score.salesMonth({ ctx: m.ctx, days: m.days, targetOn: (d) => m.on(d).sales_value_month })) : null;
+      const calls = r.evaluation.goals.find((g) => g.key === 'calls');
+      day.set(r.person.lms_id, {
+        name: r.person.name,
+        callTarget: calls && calls.target ? Math.round(calls.target * score.presence(b.today, r.ctx.person)) : null,
+        overdue: r.person.overdue, dueToday: r.person.due_today, pending: r.person.pending,
+        month: month && month.target > 0 ? month : null,
+        // Below 80% of what was expected by today, as on the Sales Health page.
+        behind: !!(month && month.target > 0 && month.status && month.status !== 'on_track'),
+        away: away(r.person.lms_id),
+      });
+    }
+  }
+  if (due.includes('morning')) {
     const currency = b.status.currency || 'INR';
     const tz = sync.zone(dataDir);
     for (const r of board) {
       const user = b.userOf.get(r.person.lms_id);
       if (!user || (user.pages && user.pages.health === false) || away(r.person.lms_id)) continue;
-      const m = monthRows.get(r.person.lms_id);
-      const month = m ? score.salesProgress(score.salesMonth({ ctx: m.ctx, days: m.days, targetOn: (d) => m.on(d).sales_value_month })) : null;
-      const calls = r.evaluation.goals.find((g) => g.key === 'calls');
-      const callTarget = calls && calls.target ? Math.round(calls.target * score.presence(b.today, r.ctx.person)) : null;
+      const d = day.get(r.person.lms_id);
       add('morning', user, morning.employeePlan({
-        name: user.name || r.person.name, dateLabel: prettyDate(b.today), callTarget, currency, month,
-        followUps: { overdue: r.person.overdue, dueToday: r.person.due_today, pending: r.person.pending },
+        name: user.name || r.person.name, dateLabel: prettyDate(b.today), callTarget: d.callTarget, currency, month: d.month,
+        followUps: { overdue: d.overdue, dueToday: d.dueToday, pending: d.pending },
         tasks: await taskCounts(dataDir, user.id, b.today, tz),
       }));
+    }
+  }
+  if (due.includes('teamMorning')) {
+    for (const lead of b.users.filter(isLead)) {
+      if ((lead.pages && lead.pages.health === false) || away(b.lmsOf.get(String(lead.id)))) continue;
+      const whole = isAdmin(lead);
+      const ids = whole ? new Set(board.map((r) => r.person.lms_id)) : teamOf(b, lead);
+      const team = board.filter((r) => ids.has(r.person.lms_id)).map((r) => ({ ...day.get(r.person.lms_id), managerOf: managerName(b, r.person) }))
+        .sort((x, y) => x.name.localeCompare(y.name));
+      if (!team.length) continue;
+      const groups = whole ? groupByManager(team) : [{ name: null, people: team }];
+      add('team-morning', lead, morning.teamPlan({ dateLabel: prettyDate(b.today), scope: whole ? 'whole company' : 'your team', groups }));
     }
   }
 

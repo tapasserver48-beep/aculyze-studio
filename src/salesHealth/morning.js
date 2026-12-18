@@ -52,4 +52,66 @@ function employeePlan({ name, dateLabel, callTarget, followUps, month, tasks, cu
   return `☀️ **${hello} Your plan for ${dateLabel}:**\n\n${lines.map((l) => `- ${l}`).join('\n')}\n\nOpen Sales Health or Tasks › My day for the details.`;
 }
 
-module.exports = { employeePlan };
+const MAX_LINES = 30;
+const MAX_BEHIND = 10;
+
+/** One person's line in the team plan. */
+function personLine(p) {
+  const bits = [];
+  if (p.callTarget) bits.push(plural(p.callTarget, 'call'));
+  const fu = [];
+  if (p.overdue) fu.push(`${fmt(p.overdue)} overdue`);
+  if (p.dueToday) fu.push(`${fmt(p.dueToday)} due today`);
+  bits.push(fu.length ? fu.join(', ') : 'no follow-ups due');
+  if (p.month && p.month.percent != null) bits.push(`month ${p.month.percent}%`);
+  return `${p.name}: ${bits.join(' · ')}`;
+}
+
+/**
+ * The manager's morning team plan (stage 2).
+ * @param {object} p
+ * @param {string} p.dateLabel
+ * @param {string} p.scope   "your team" or "whole company"
+ * @param {Array<{name:string|null, people:Array}>} p.groups  name null = one team, no heading.
+ *   Each person: { name, callTarget, overdue, dueToday, month: {percent, duePercent}|null, behind, away }
+ */
+function teamPlan({ dateLabel, scope, groups }) {
+  const all = groups.flatMap((g) => g.people);
+  const working = all.filter((p) => !p.away);
+  const sum = (f) => working.reduce((a, p) => a + (Number(f(p)) || 0), 0);
+  const calls = sum((p) => p.callTarget);
+  const out = [`📋 **Team plan for ${dateLabel}** (${scope}, ${plural(all.length, 'person', 'people')})`, ''];
+
+  const totals = [];
+  if (calls) totals.push(`📞 ${plural(calls, 'call')} planned`);
+  totals.push(`⏰ ${plural(sum((p) => p.overdue), 'follow-up')} overdue, ${fmt(sum((p) => p.dueToday))} due today`);
+  out.push(`- ${totals.join(' · ')}`);
+  // Furthest behind first: their share of what was expected by today.
+  const gap = (p) => (p.month.duePercent ? p.month.percent / p.month.duePercent : p.month.percent);
+  const behind = working.filter((p) => p.behind && p.month).sort((x, y) => gap(x) - gap(y));
+  if (behind.length) {
+    const names = behind.slice(0, MAX_BEHIND).map((p) => `${p.name} (${p.month.percent}%${p.month.duePercent != null ? `, ${p.month.duePercent}% expected` : ''})`);
+    out.push(`- ⚠️ **Behind on the month:** ${names.join(', ')}${behind.length > MAX_BEHIND ? `, and ${behind.length - MAX_BEHIND} more` : ''}`);
+  }
+
+  let shown = 0;
+  let hidden = 0;
+  for (const g of groups) {
+    const people = g.people.filter((p) => !p.away);
+    if (!people.length) continue;
+    const room = MAX_LINES - shown;
+    if (room <= 0) { hidden += people.length; continue; }
+    out.push('');
+    if (g.name) out.push(`**${g.name}**`);
+    for (const p of people.slice(0, room)) out.push(`- ${personLine(p)}`);
+    shown += Math.min(room, people.length);
+    hidden += Math.max(0, people.length - room);
+  }
+  if (hidden) out.push(`- and ${plural(hidden, 'more person', 'more people')}`);
+  const away = all.filter((p) => p.away).map((p) => p.name);
+  if (away.length) out.push('', `On leave today: ${away.join(', ')}`);
+  out.push('', 'Open Sales Health for the details.');
+  return out.join('\n');
+}
+
+module.exports = { employeePlan, teamPlan };

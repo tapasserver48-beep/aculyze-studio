@@ -1002,6 +1002,38 @@ function startMock() {
     assert.deepStrictEqual(await service.runAlerts(dataDir, t + 60000), [], 'once a day');
     for (const x of made) await tasks.deleteTask(dataDir, x.id);
   });
+  await test('09:45: morning team plan, a manager gets their team, an admin the whole company by manager', async () => {
+    const t = ist('2026-12-17', '09:46');
+    store.patchStatus(dataDir, { lastSuccessAt: t - 60000 });
+    assert.deepStrictEqual((await service.runAlerts(dataDir, t)).sort(), [`team-morning:${admin.id}`, `team-morning:${boss.id}`].sort());
+    const mine = (await alertsFor(boss)).filter((m) => m.includes('Team plan')).pop();
+    assert.match(mine, /Team plan for .*\(your team, 1 person\)/);
+    assert.match(mine, /Asha LMS: 50 calls · 3 overdue, 1 due today/);
+    assert.ok(!mine.includes('Ravi LMS'), 'only her team');
+    const all = (await alertsFor(admin)).filter((m) => m.includes('Team plan')).pop();
+    assert.match(all, /\(whole company, 2 people\)/);
+    assert.match(all, /70 calls planned · ⏰ 3 follow-ups overdue, 1 due today/);
+    const mayaTeam = all.search(/\*\*Maya[^*]*'s team\*\*/);
+    assert.ok(mayaTeam >= 0 && mayaTeam < all.indexOf('Asha LMS') && all.indexOf('Asha LMS') < all.indexOf('**No manager**')
+      && all.indexOf('**No manager**') < all.indexOf('Ravi LMS'), all);
+    assert.deepStrictEqual(await service.runAlerts(dataDir, t + 60000), [], 'once a day');
+  });
+  await test('team plan text: behind on the month, leave, long teams', async () => {
+    const { teamPlan } = require('../src/salesHealth/morning');
+    const p = (name, x = {}) => ({ name, callTarget: 40, overdue: 0, dueToday: 0, month: { percent: 50, duePercent: 52 }, behind: false, away: false, ...x });
+    const text = teamPlan({ dateLabel: 'Fri 18 Dec', scope: 'your team', groups: [{ name: null, people: [p('Asha', { overdue: 2, dueToday: 6 }), p('Nia', { month: { percent: 31, duePercent: 52 }, behind: true }), p('Ravi', { away: true })] }] });
+    const order = teamPlan({ dateLabel: 'x', scope: 'your team', groups: [{ name: null, people: [p('Ben', { month: { percent: 35, duePercent: 52 }, behind: true }), p('Cleo', { month: { percent: 10, duePercent: 52 }, behind: true })] }] });
+    assert.match(order, /Behind on the month:\*\* Cleo .*, Ben /, 'furthest behind first');
+    assert.match(text, /\(your team, 3 people\)/);
+    assert.match(text, /80 calls planned · ⏰ 2 follow-ups overdue, 6 due today/, 'people on leave are not counted');
+    assert.match(text, /Behind on the month:\*\* Nia \(31%, 52% expected\)/);
+    assert.match(text, /Asha: 40 calls · 2 overdue, 6 due today · month 50%/);
+    assert.match(text, /Nia: 40 calls · no follow-ups due · month 31%/);
+    assert.match(text, /On leave today: Ravi/);
+    assert.ok(!/- Ravi:/.test(text));
+    const many = teamPlan({ dateLabel: 'x', scope: 'whole company', groups: [{ name: "Maya's team", people: Array.from({ length: 35 }, (_, i) => p(`P${i}`)) }] });
+    assert.match(many, /- and 5 more people/);
+  });
   await test('morning plan text: month line, target reached, nothing to do', async () => {
     const { employeePlan } = require('../src/salesHealth/morning');
     const month = { target: 750000, achieved: 320000, percent: 43, duePercent: 52, gap: 430000, dayTarget: 28000 };
@@ -1029,7 +1061,7 @@ function startMock() {
     const sunday = ist('2026-12-20', '09:31');
     store.patchStatus(dataDir, { lastSuccessAt: sunday });
     assert.deepStrictEqual(await service.runAlerts(dataDir, sunday), []);
-    const late = ist('2026-12-21', '11:31');
+    const late = ist('2026-12-21', '11:50'); // past every morning window (09:30 and 09:45, 2 hours each)
     store.patchStatus(dataDir, { lastSuccessAt: late });
     assert.deepStrictEqual(await service.runAlerts(dataDir, late), []);
     const quiet = ist('2026-12-28', '15:01');

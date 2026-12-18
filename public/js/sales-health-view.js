@@ -37,6 +37,7 @@ const TARGETS = [
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const ALERTS = [
   ['morning', 'Morning plan', "To the person: today's calls, follow-ups, month target and tasks"],
+  ['teamMorning', 'Morning team plan', "To the manager: each person's plan for today and who is behind"],
   ['overdue', 'Overdue follow-ups', 'To the person, when a follow-up is overdue'],
   ['behind', 'Behind target', 'To the person, when calls are below 60% of the pace'],
   ['summary', 'Team summary', "To the manager, with the team's numbers for the day"],

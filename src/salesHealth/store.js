@@ -26,6 +26,7 @@ const DEFAULT_SETTINGS = {
   dayEnd: '18:30',
   alerts: {
     morning: { on: true, time: '09:30' },
+    teamMorning: { on: true, time: '09:45' },
     overdue: { on: true, time: '09:30' },
     behind: { on: true, time: '15:00' },
     summary: { on: true, time: '18:30' },
