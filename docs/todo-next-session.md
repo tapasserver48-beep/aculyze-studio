@@ -24,7 +24,7 @@ Plan: [plan-morning-plan.md](plan-morning-plan.md) (owner interviewed 18 Dec, co
 Employees get their morning plan at 09:30 (Inbox and email), managers a team plan at 09:45,
 and My day gets a "Today's sales" card.
 
-- [ ] Stage 1: employee morning plan in the Inbox, plus the two settings rows
+- [ ] Stage 1: employee morning plan in the Inbox, plus its settings row (built 18 Dec, waiting to go live)
 - [ ] Stage 2: manager team plan
 - [ ] Stage 3: morning email
 - [ ] Stage 4: "Today's sales" card on My day

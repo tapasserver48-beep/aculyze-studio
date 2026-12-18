@@ -961,7 +961,8 @@ function startMock() {
     const t = ist('2026-12-18', '09:31');
     store.patchStatus(dataDir, { lastSuccessAt: t });
     await store.addLeave(dataDir, { lmsId: '1', from: '2026-12-18', to: '2026-12-18' });
-    assert.deepStrictEqual(await service.runAlerts(dataDir, t), []);
+    // Asha is on leave: nothing for her. Ravi still gets his morning plan.
+    assert.deepStrictEqual(await service.runAlerts(dataDir, t), [`morning:${ravi.id}`]);
     for (const l of await store.listLeave(dataDir)) await store.removeLeave(dataDir, l.id);
     store.patchStatus(dataDir, { lastSuccessAt: clock });
   });
@@ -974,8 +975,45 @@ function startMock() {
   await test('09:30: overdue follow-ups, next day again', async () => {
     const t = ist('2026-12-17', '09:31');
     store.patchStatus(dataDir, { lastSuccessAt: t - 60000 });
-    assert.deepStrictEqual(await service.runAlerts(dataDir, t), [`overdue:${asha.id}`]);
-    assert.match((await alertsFor(asha)).pop(), /3 follow-ups are overdue/);
+    const tasks = require('../src/tasks/store');
+    const by = { type: 'human', id: boss.id };
+    const open = ['todo', 'in_progress', 'pending', 'under_review'];
+    const lateBefore = (await tasks.listTasks(dataDir, { assignedTo: asha.id, limit: 1000 }))
+      .filter((x) => x.assigned_to_id === asha.id && open.includes(x.status) && x.due_date && x.due_date < ist('2026-12-17', '00:00')).length;
+    const made = [
+      await tasks.createTask(dataDir, { title: 'Due today', assignedTo: { type: 'human', id: asha.id }, assignedBy: by, dueDate: ist('2026-12-17', '17:00') }),
+      await tasks.createTask(dataDir, { title: 'Late one', assignedTo: { type: 'human', id: asha.id }, assignedBy: by, dueDate: ist('2026-12-15', '17:00') }),
+      await tasks.createTask(dataDir, { title: 'Done late one', assignedTo: { type: 'human', id: asha.id }, assignedBy: by, dueDate: ist('2026-12-14', '17:00') }),
+    ];
+    await tasks.updateTask(dataDir, made[2].id, { status: 'completed' });
+    // The morning plan goes to everyone, also when nothing is late (Ravi); the overdue alert stays.
+    assert.deepStrictEqual((await service.runAlerts(dataDir, t)).sort(), [`morning:${asha.id}`, `morning:${ravi.id}`, `overdue:${asha.id}`].sort());
+    const msgs = await alertsFor(asha);
+    assert.ok(msgs.some((m) => /3 follow-ups are overdue/.test(m)), 'the overdue alert still goes out');
+    const plan = msgs.filter((m) => m.includes('Good morning')).pop();
+    assert.match(plan, /Good morning, Asha\. Your plan for /);
+    assert.match(plan, /Calls:\*\* target 50 today/);
+    assert.match(plan, /Follow-ups:\*\* 3 overdue \(do these first\), 1 due today, 5 open in total/);
+    assert.ok(!/Month:/.test(plan), 'no money target in this test: no month line');
+    assert.ok(plan.includes(`Tasks:** 1 task due today, ${lateBefore + 1} late`), plan);
+    const ravisPlan = (await alertsFor(ravi)).pop();
+    assert.match(ravisPlan, /Follow-ups:\*\* nothing due today/);
+    assert.match(ravisPlan, /Tasks:\*\* nothing due today/);
+    assert.deepStrictEqual(await service.runAlerts(dataDir, t + 60000), [], 'once a day');
+    for (const x of made) await tasks.deleteTask(dataDir, x.id);
+  });
+  await test('morning plan text: month line, target reached, nothing to do', async () => {
+    const { employeePlan } = require('../src/salesHealth/morning');
+    const month = { target: 750000, achieved: 320000, percent: 43, duePercent: 52, gap: 430000, dayTarget: 28000 };
+    const full = employeePlan({ name: 'Asha Menon', dateLabel: 'Thu 18 Dec', callTarget: 40, followUps: { overdue: 2, dueToday: 6, pending: 18 }, month, tasks: { dueToday: 2, late: 1 } });
+    assert.match(full, /Good morning, Asha\. Your plan for Thu 18 Dec/);
+    assert.match(full, /Calls:\*\* target 40 today/);
+    assert.match(full, /Month:\*\* ₹3\.2L of ₹7\.5L done \(43%, 52% expected by today\)\. ₹4\.3L left, about ₹28,000 a day\./);
+    assert.match(full, /Tasks:\*\* 2 tasks due today, 1 late/);
+    const reached = employeePlan({ name: '', dateLabel: 'x', callTarget: null, followUps: {}, month: { ...month, achieved: 800000, percent: 107, gap: -50000, dayTarget: 0 }, tasks: null });
+    assert.match(reached, /^☀️ \*\*Good morning\. /);
+    assert.match(reached, /Target reached\. Well done!/);
+    assert.ok(!/Calls:|Tasks:/.test(reached), 'no call target and unreadable tasks: lines left out');
   });
   await test('18:30: the manager gets their team only', async () => {
     const t = ist('2026-12-17', '18:40');
@@ -997,7 +1035,7 @@ function startMock() {
     const quiet = ist('2026-12-28', '15:01');
     store.patchStatus(dataDir, { lastSuccessAt: quiet });
     assert.deepStrictEqual(await service.runAlerts(dataDir, quiet), []);
-    const s = store.getSettings(dataDir); s.alerts.overdue.on = false; store.saveSettings(dataDir, s);
+    const s = store.getSettings(dataDir); s.alerts.overdue.on = false; s.alerts.morning.on = false; store.saveSettings(dataDir, s);
     const off = ist('2026-12-21', '09:31');
     store.patchStatus(dataDir, { lastSuccessAt: off });
     assert.deepStrictEqual(await service.runAlerts(dataDir, off), []);

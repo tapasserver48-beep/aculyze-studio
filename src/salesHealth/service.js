@@ -16,6 +16,7 @@ const { reportEmail } = require('./reportEmail');
 const { listUsers } = require('../auth/store');
 const { sendMessage } = require('../inbox/store');
 const { localParts, prettyDate, executiveAgent } = require('../executive/service');
+const morning = require('./morning');
 
 const isAdmin = (u) => u.role === 'admin' || u.role === 'founder';
 const isLead = (u) => isAdmin(u) || u.role === 'manager';
@@ -747,6 +748,28 @@ const inWindow = (hm, at) => { const d = score.minutes(hm) - score.minutes(at); 
 const fmtNum = (n) => Number(n).toLocaleString('en-IN');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const OPEN_TASK = ['todo', 'in_progress', 'pending', 'under_review'];
+/**
+ * A person's own open tasks due today and late (due before today), by the company's calendar.
+ * Null when tasks can't be read: the plan then goes out without its tasks line.
+ */
+async function taskCounts(dataDir, userId, today, tz) {
+  try {
+    const { listTasks } = require('../tasks/store');
+    const id = String(userId);
+    const mine = (await listTasks(dataDir, { assignedTo: id, limit: 1000 }))
+      .filter((t) => t.assigned_to_type === 'human' && String(t.assigned_to_id) === id && OPEN_TASK.includes(t.status) && t.due_date);
+    const dayOf = (ms) => localParts(Number(ms), tz).date;
+    return {
+      dueToday: mine.filter((t) => dayOf(t.due_date) === today).length,
+      late: mine.filter((t) => dayOf(t.due_date) < today).length,
+    };
+  } catch (err) {
+    console.warn(`[sales-health] morning plan: tasks not read: ${err.message}`);
+    return null;
+  }
+}
+
 /** Runs every minute; each alert goes to each person at most once a day. */
 async function runAlerts(dataDir, now = Date.now()) {
   const settings = store.getSettings(dataDir);
@@ -766,6 +789,26 @@ async function runAlerts(dataDir, now = Date.now()) {
   const out = [];
   const messages = [];
   const add = (type, user, body) => messages.push({ key: `${type}:${user.id}`, user, body });
+
+  // The morning plan (docs/plan-morning-plan.md): every working day, even when nothing is late.
+  if (due.includes('morning')) {
+    const monthRows = new Map((await evaluateAll(dataDir, b, 'month')).rows.map((r) => [r.person.lms_id, r]));
+    const currency = b.status.currency || 'INR';
+    const tz = sync.zone(dataDir);
+    for (const r of board) {
+      const user = b.userOf.get(r.person.lms_id);
+      if (!user || (user.pages && user.pages.health === false) || away(r.person.lms_id)) continue;
+      const m = monthRows.get(r.person.lms_id);
+      const month = m ? score.salesProgress(score.salesMonth({ ctx: m.ctx, days: m.days, targetOn: (d) => m.on(d).sales_value_month })) : null;
+      const calls = r.evaluation.goals.find((g) => g.key === 'calls');
+      const callTarget = calls && calls.target ? Math.round(calls.target * score.presence(b.today, r.ctx.person)) : null;
+      add('morning', user, morning.employeePlan({
+        name: user.name || r.person.name, dateLabel: prettyDate(b.today), callTarget, currency, month,
+        followUps: { overdue: r.person.overdue, dueToday: r.person.due_today, pending: r.person.pending },
+        tasks: await taskCounts(dataDir, user.id, b.today, tz),
+      }));
+    }
+  }
 
   for (const r of board) {
     const user = b.userOf.get(r.person.lms_id);

@@ -132,7 +132,7 @@ One message from the Executive Agent, every working day, even when nothing is la
 
 | Stage | What | Done when |
 |---|---|---|
-| 1 | Employee morning plan in the Inbox, plus the two settings rows | Tests pass, owner approves, live |
+| 1 | Employee morning plan in the Inbox, plus its "Morning plan" settings row (the team row comes with stage 2) | Tests pass, owner approves, live |
 | 2 | Manager team plan in the Inbox | Same |
 | 3 | Morning email for employees and managers | Same, plus a real test email with the owner |
 | 4 | "Today's sales" card on My day | Same, plus browser check on phone and computer |
