@@ -16,6 +16,7 @@ following the manager's roadmap). The manager's workflows by level:
 | 1c: event log and one more try for app reads | `04f5b18` |
 | 1d: Reliability tab on Agent Controls (six measures, connections, latest failures) and Inbox alerts to admins when the same thing fails twice in a row | `477b1d2` |
 | 1e: core workflows draft for the manager, and test questions that make Answer accuracy | `5f9fde6`, `bd8dbc8` |
+| Tasks redesign ([plan](plan-tasks-redesign.md)): AI work to Chief of Staff, My day, My team and Company, who sees and gives which tasks | `fd65df8`, `bc2a94a`, `77f4332`, `6069cdf` |
 
 ## Next: waiting for the manager
 
@@ -27,6 +28,8 @@ Stage 1 (reliability) is built. What it needs from the manager before stage 2:
 - [ ] Confirm the order of stages in [plan-improve-studio.md](plan-improve-studio.md); stage 2 is the clean-up
 
 ## Checks for you
+
+- [ ] Admin page: set each person's Manager, or managers see an empty team on Tasks and Chief of Staff
 
 - [ ] Render: aculyze-studio, Settings, Build & Deploy, Auto-Deploy: **After CI Checks Pass**
 - [ ] Sales Health: Targets > Company default > Sales value is 750000
@@ -41,6 +44,8 @@ Stage 1 (reliability) is built. What it needs from the manager before stage 2:
 - [ ] The questions at the end of [manager-workflows.md](manager-workflows.md) (step 6, discount limits, departments, lost-deal reasons, CEO role)
 
 ## Found, not yet fixed
+
+- Automations still let employees run AI employees (Tasks and Ask no longer do).
 
 - AI token usage per day is kept in a file (`data/ai-usage.json`). Render wipes it on every deploy,
   so agent token limits restart from zero after each update. Move it to the database.
