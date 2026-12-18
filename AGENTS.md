@@ -223,3 +223,39 @@ Every feature follows the same path. Don't jump straight to code.
 
 A spec is the source of truth. If the code must go against the spec, stop and ask. Then update
 the spec first.
+
+---
+
+## 9. How to set a person's manager (Admin page)
+
+Teams on Tasks (My team, Company) and on the Chief of Staff page come from each user's manager.
+In the app this is the **"Reports to"** column. Only an admin or founder can change it.
+
+1. Sign in as an admin or founder.
+2. Open **Admin**. It is at the bottom of the left sidebar, near Settings.
+3. The table shows **Name, Email, Role, Reports to, Added** for every user.
+4. For each employee, choose their manager in **Reports to**. It saves straight away and shows
+   a message such as "Asha now reports to Maya".
+5. Do the same for each manager: their **Reports to** is the founder or their own boss.
+6. Leave the founder on **Nobody**.
+
+| Name | Role | Reports to |
+|---|---|---|
+| Owen | Founder | Nobody |
+| Maya | **Manager** | Owen |
+| Asha | Employee | Maya |
+| Nia | Employee | Maya |
+
+Rules to keep in mind:
+- **The boss needs the Manager role.** The person others report to must be **Manager**, Admin
+  or Founder in the **Role** column. An Employee who has people reporting to them still gets no
+  My team tab and can't give them tasks.
+- **One level only.** A manager reaches only their direct reports, not the people under them.
+- **Reload after changes.** A manager with the app already open should reload the page to see
+  their new team.
+- **No one left out.** Anyone left on Nobody (except the founder) shows as "No manager" on the
+  Company tab. Only admins and founders see their tasks.
+
+For agents and scripts: the same field is `managerId`, set with `PATCH /api/auth/users/:id`
+`{ "managerId": "<user id>" }` (or `null`) as an admin or founder. Server rules that use it live
+in `src/tasks/access.js`.
