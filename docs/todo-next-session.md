@@ -18,7 +18,19 @@ following the manager's roadmap). The manager's workflows by level:
 | 1e: core workflows draft for the manager, and test questions that make Answer accuracy | `5f9fde6`, `bd8dbc8` |
 | Tasks redesign ([plan](plan-tasks-redesign.md)): AI work to Chief of Staff, My day, My team and Company, who sees and gives which tasks | `fd65df8`, `bc2a94a`, `77f4332`, `6069cdf` |
 
-## Next: waiting for the manager
+## Next: the morning plan (ready to start)
+
+Plan: [plan-morning-plan.md](plan-morning-plan.md) (owner interviewed 18 Dec, commit `53c4f2c`).
+Employees get their morning plan at 09:30 (Inbox and email), managers a team plan at 09:45,
+and My day gets a "Today's sales" card.
+
+- [ ] Stage 1: employee morning plan in the Inbox, plus the two settings rows
+- [ ] Stage 2: manager team plan
+- [ ] Stage 3: morning email
+- [ ] Stage 4: "Today's sales" card on My day
+- [ ] Open point for you or the manager: two messages at 09:30 for people with overdue follow-ups
+
+## Also next: waiting for the manager
 
 Stage 1 (reliability) is built. What it needs from the manager before stage 2:
 
@@ -56,5 +68,7 @@ is saved in Postgres through the document store, now proven by a restart test. I
 starts at midnight in APP_TIMEZONE (India), not midnight UTC.
 
 ## To start the next session
+
+For the morning plan, say: **"read docs/plan-morning-plan.md and start stage 1"**.
 
 Once the manager has answered, say: **"read docs/todo-next-session.md and start stage 2"**.

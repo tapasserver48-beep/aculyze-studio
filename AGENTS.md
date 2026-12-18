@@ -169,8 +169,13 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   [docs/plan-improve-studio.md](docs/plan-improve-studio.md): many companies, common sales data
   model, deal health score, ROI dashboard, pilot onboarding, outside CRMs, positioning.
 
-**Can be done without the manager:** nothing open right now. Giving work to AI employees (Tasks,
-Ask, Automations) is for managers, admins and founders only; the server enforces it.
+**Planned, waiting for the owner's "start":** the morning plan
+([docs/plan-morning-plan.md](docs/plan-morning-plan.md)). Employees get their calls target,
+follow-ups, month target and tasks at 09:30 (Inbox and email), managers get a team plan at 09:45,
+and Tasks › My day gets a "Today's sales" card. 4 stages; the owner's answers are in the plan.
+
+Giving work to AI employees (Tasks, Ask, Automations) is for managers, admins and founders only;
+the server enforces it.
 
 **Open decisions for the owner:** open sign-up (anyone can make an account), no limit on wrong
 passwords, sign-out doesn't end the 7-day session cookie.
@@ -186,6 +191,7 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `manager-workflows.md` | The manager's workflows for employee, manager and CEO |
 | `core-workflows.md` | Draft: what each AI employee must do reliably |
 | `plan-tasks-redesign.md` | Tasks redesign (done): a good example of a plan |
+| `plan-morning-plan.md` | Morning plan for employees and managers (proposal, 4 stages) |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |
 
