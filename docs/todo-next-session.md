@@ -1,6 +1,6 @@
 # To do: next session
 
-Updated on 17 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
+Updated on 18 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
 following the manager's roadmap). The manager's workflows by level:
 [manager-workflows.md](manager-workflows.md).
 
@@ -15,12 +15,16 @@ following the manager's roadmap). The manager's workflows by level:
 | 1b: tests for Tasks, login, LMS and app tokens, with fixes | `8004ccf` |
 | 1c: event log and one more try for app reads | `04f5b18` |
 | 1d: Reliability tab on Agent Controls (six measures, connections, latest failures) and Inbox alerts to admins when the same thing fails twice in a row | `477b1d2` |
+| 1e: core workflows draft for the manager, and test questions that make Answer accuracy | `5f9fde6`, `bd8dbc8` |
 
-## Next: part 1e
+## Next: waiting for the manager
 
-- [ ] Draft each agent's core workflows as short numbered lists, for the manager to confirm
-- [ ] A format for test questions with correct answers, and a way to run them and count right answers
-- [ ] Use [manager-workflows.md](manager-workflows.md) to choose the core workflows
+Stage 1 (reliability) is built. What it needs from the manager before stage 2:
+
+- [ ] Confirm or change the core workflows in [core-workflows.md](core-workflows.md)
+- [ ] Decide who writes the test questions (20 to 30 per AI employee), then add them on
+  Agent Controls › Reliability and mark the answers
+- [ ] Confirm the order of stages in [plan-improve-studio.md](plan-improve-studio.md); stage 2 is the clean-up
 
 ## Checks for you
 
@@ -43,4 +47,5 @@ following the manager's roadmap). The manager's workflows by level:
 
 ## To start the next session
 
-Say: **"read docs/todo-next-session.md and start part 1e"**
+Once the manager has answered, say: **"read docs/todo-next-session.md and start stage 2"**.
+Before that, the AI usage fix under "Found, not yet fixed" can be done on its own.
