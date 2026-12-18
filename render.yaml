@@ -1,13 +1,8 @@
-# Phase 1 storage: a Render-managed Postgres linked into the web service as
-# DATABASE_URL. The app boots against PostgreSQL only when DATABASE_URL is set
-# (it then imports data/users.json + data/inbox/*.json once, into empty tables);
-# without it every store keeps using the flat JSON files, so local dev is
-# unaffected. Deleting the database block reverts the service to files.
-databases:
-  - name: aculyze-studio-db
-    plan: starter   # free tier until billing is needed
-    databaseName: aculyze_studio
-    user: aculyze_studio
+# Storage: Postgres on Supabase (since 18 Dec 2026; the free Render database
+# expired). DATABASE_URL is the Supabase "Session pooler" connection string,
+# set by hand in the Render dashboard (Environment). The app boots against
+# PostgreSQL only when DATABASE_URL is set and creates its tables on first
+# start; without it every store keeps using the flat JSON files (local dev).
 
 services:
   - type: web
@@ -21,10 +16,10 @@ services:
       # that used to sit here (that would break AI AND LMS in one click).
       # NOTE: pushing this file never changes Render's env vars by itself —
       # only the dashboard's "Sync Blueprint" button applies them.
+      # Supabase › Connect › Session pooler (not the direct connection: Render
+      # may not reach it). Includes the database password: dashboard only.
       - key: DATABASE_URL
-        fromDatabase:
-          name: aculyze-studio-db
-          property: connectionString
+        sync: false
       - key: NVIDIA_API_KEY
         sync: false
       # Web search for Zara research: Bing → DuckDuckGo → Wikipedia, no browser needed.

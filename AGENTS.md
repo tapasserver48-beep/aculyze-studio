@@ -35,11 +35,11 @@ Live site: https://aculyze-studio.onrender.com. GitHub `main` deploys to Render 
 |---|---|
 | Server | Node.js (CommonJS), Express, `server.js` mounts every router under `/api/...` |
 | Front end | Plain HTML, CSS and JavaScript. **No React, no build step.** One page: `public/index.html` |
-| Database | Postgres on Render (`DATABASE_URL`). With no `DATABASE_URL`, files in `data/` are used (local dev) |
+| Database | Postgres on **Supabase** (`DATABASE_URL` = Session pooler string, set in the Render dashboard). With no `DATABASE_URL`, files in `data/` are used (local dev) |
 | AI models | `src/services/ai/router.js`: `AI_PROVIDER=hybrid` = NVIDIA (cloud) first, LM Studio (local) as fallback |
 | Tests | `npm test` runs `scripts/run-tests.js`: each `test/*.test.js` in its own process. `pg-mem` stands in for Postgres |
 | CI | GitHub Action `.github/workflows/test.yml`, Node 22 on Ubuntu, runs on every push |
-| Hosting | Render (`render.yaml`): web service and Postgres, `APP_TIMEZONE=Asia/Kolkata` |
+| Hosting | Render (`render.yaml`): web service only, `APP_TIMEZONE=Asia/Kolkata`. The free Render database expired on 18 Dec 2026 |
 | Tracing | Langfuse (off unless `LANGFUSE_ENABLED=true` and keys are set) |
 
 ---
