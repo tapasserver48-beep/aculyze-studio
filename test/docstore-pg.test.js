@@ -98,6 +98,27 @@ async function main() {
     await docstore2.flush();
     const left = await pg.query("SELECT path FROM app_documents WHERE path = 'integrations/user-0002.json'");
     check('remove deletes the row', left.rows.length === 0);
+
+    console.log('\n=== 5. AI token usage survives a deploy (agent daily limits) ===');
+    process.env.ACULYZE_DATA_DIR = dir;
+    const usage = require('../src/services/ai/usage');
+    usage.withSource('emp:AI-RESEARCH-001', () => usage.record({ prompt: 100, completion: 50 }));
+    await new Promise((r) => setTimeout(r, 1700)); // usage writes are debounced 1.5 s
+    await docstore2.flush();
+    const urow = await pg.query("SELECT path FROM app_documents WHERE path = 'ai-usage.json'");
+    check('usage is a row in Postgres', urow.rows.length === 1);
+    delete require.cache[require.resolve('../src/db/docstore')];
+    delete require.cache[require.resolve('../src/services/ai/usage')];
+    await require('../src/db/docstore').init(dir);
+    check('after a restart the agent still has its tokens for today',
+      require('../src/services/ai/usage').todayTokensFor('AI-RESEARCH-001') === 150);
+
+    const saved = process.env.APP_TIMEZONE;
+    process.env.APP_TIMEZONE = 'Asia/Kolkata';
+    const u2 = require('../src/services/ai/usage');
+    check('the usage day follows APP_TIMEZONE (20:00 UTC is the next day in India)',
+      u2.dayKey(new Date('2026-12-18T20:00:00Z')) === '2026-12-19' && u2.dayKey(new Date('2026-12-18T10:00:00Z')) === '2026-12-18');
+    if (saved === undefined) delete process.env.APP_TIMEZONE; else process.env.APP_TIMEZONE = saved;
   } catch (err) {
     failures += 1;
     console.error('FAIL (exception)', err);

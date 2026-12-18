@@ -6,11 +6,12 @@
  * (non-streaming responses); streaming replies fall back to a chars/4
  * estimate so the number is still meaningful (labelled ≈ upstream).
  *
- * Storage: flat JSON `data/ai-usage.json` (same pattern as the rest of data/):
+ * Storage: the document `ai-usage.json` through src/db/docstore.js, so on
+ * Render it is a row in Postgres (app_documents) and survives deploys:
  *   { "2026-11-12": { zara: { prompt, completion, calls },
  *                     sales: { prompt, completion, calls } } }
- * Writes are debounced (1.5s) through temp-file + rename so every completion
- * doesn't hit the disk. Only the last 30 days are kept.
+ * Writes are debounced (1.5s) so every completion doesn't hit storage. Days
+ * follow APP_TIMEZONE (see dayKey). Only the last 30 days are kept.
  *
  * Source tagging uses AsyncLocalStorage: server.js wraps its provider calls
  * with `withSource('sales', …)` — everything not tagged defaults to `zara`,
@@ -59,7 +60,18 @@ function promptEstimate(messages) {
   return n;
 }
 
+/**
+ * The company's calendar day (YYYY-MM-DD) in APP_TIMEZONE, so "today" and the
+ * per-agent daily limits restart at the company's midnight, not the server's
+ * (Render runs in UTC). Without APP_TIMEZONE the server's own day is used.
+ */
 function dayKey(d = new Date()) {
+  const tz = String(process.env.APP_TIMEZONE || '').trim();
+  if (tz) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    } catch { /* unknown zone: fall back to the server's day */ }
+  }
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }

@@ -47,10 +47,11 @@ Stage 1 (reliability) is built. What it needs from the manager before stage 2:
 
 - Automations still let employees run AI employees (Tasks and Ask no longer do).
 
-- AI token usage per day is kept in a file (`data/ai-usage.json`). Render wipes it on every deploy,
-  so agent token limits restart from zero after each update. Move it to the database.
+Checked and closed (18 Dec): AI token usage was thought to be wiped on each deploy. It is not: it
+is saved in Postgres through the document store, now proven by a restart test. Its day now
+starts at midnight in APP_TIMEZONE (India), not midnight UTC.
 
 ## To start the next session
 
 Once the manager has answered, say: **"read docs/todo-next-session.md and start stage 2"**.
-Before that, the AI usage fix under "Found, not yet fixed" can be done on its own.
+Before that, the Automations item under "Found, not yet fixed" can be done on its own.

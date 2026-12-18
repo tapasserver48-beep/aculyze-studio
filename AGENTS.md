@@ -170,8 +170,6 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   model, deal health score, ROI dashboard, pilot onboarding, outside CRMs, positioning.
 
 **Can be done without the manager**
-- AI token usage is kept in `data/ai-usage.json` (`src/services/ai/usage.js`), which Render
-  wipes on each deploy. Move it to the database.
 - Automations still let employees run AI employees. Tasks and Ask already refuse this.
 
 **Open decisions for the owner:** open sign-up (anyone can make an account), no limit on wrong
