@@ -169,8 +169,8 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   [docs/plan-improve-studio.md](docs/plan-improve-studio.md): many companies, common sales data
   model, deal health score, ROI dashboard, pilot onboarding, outside CRMs, positioning.
 
-**Can be done without the manager**
-- Automations still let employees run AI employees. Tasks and Ask already refuse this.
+**Can be done without the manager:** nothing open right now. Giving work to AI employees (Tasks,
+Ask, Automations) is for managers, admins and founders only; the server enforces it.
 
 **Open decisions for the owner:** open sign-up (anyone can make an account), no limit on wrong
 passwords, sign-out doesn't end the 7-day session cookie.

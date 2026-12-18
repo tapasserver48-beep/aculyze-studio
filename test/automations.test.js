@@ -78,6 +78,8 @@ async function main() {
   const staff = await authStore.createUser(dir, { name: 'Anu', email: 'anu@t.com', password: PW, role: 'employee' });
   const staff2 = await authStore.createUser(dir, { name: 'Bala', email: 'bala@t.com', password: PW, role: 'employee' });
   await authStore.updateUser(dir, staff.id, { managerId: mgr.id });
+  // A second manager owns most automations (employees can't use automations).
+  const lena = await authStore.createUser(dir, { name: 'Lena Lead', email: 'lena@t.com', password: PW, role: 'manager' });
   for (const c of ['AI-CHIEF-001', 'AI-EXEC-001', 'AI-CUSTOMER-001']) await employeesStore.initializeEmployee(dir, c);
   const emps = await employeesStore.listEmployees(dir);
   const chief = emps.find((e) => e.employee_code === 'AI-CHIEF-001');
@@ -87,14 +89,14 @@ async function main() {
   try {
     console.log('\n=== 1. Validation ===');
     let threw = null;
-    try { store.create(dir, { name: 'x', instruction: 'Summarize my emails please', employeeId: chief.id, trigger: { type: 'email' } }, staff.id); } catch (e) { threw = e; }
+    try { store.create(dir, { name: 'x', instruction: 'Summarize my emails please', employeeId: chief.id, trigger: { type: 'email' } }, lena.id); } catch (e) { threw = e; }
     check('email trigger without a filter is refused', threw && threw.status === 422);
     threw = null;
-    try { store.create(dir, { name: 'x', instruction: 'short', employeeId: chief.id, trigger: { type: 'schedule' } }, staff.id); } catch (e) { threw = e; }
+    try { store.create(dir, { name: 'x', instruction: 'short', employeeId: chief.id, trigger: { type: 'schedule' } }, lena.id); } catch (e) { threw = e; }
     check('instruction must be a real sentence', threw && threw.status === 422);
 
     console.log('\n=== 2. Schedule: daily at 09:00 ===');
-    const daily = store.create(dir, { name: 'Morning briefing', instruction: 'Summarize my overnight emails and send me the top 3 actions.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'daily', time: '09:00', days: [1, 2, 3, 4, 5] } }, staff.id);
+    const daily = store.create(dir, { name: 'Morning briefing', instruction: 'Summarize my overnight emails and send me the top 3 actions.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'daily', time: '09:00', days: [1, 2, 3, 4, 5] } }, lena.id);
     let done = await service.tick(dir, at('08:59'));
     check('nothing before 09:00', done.length === 0);
     script.push((msgs) => {
@@ -107,8 +109,8 @@ async function main() {
     const r1 = await waitRun(done[0].executionId);
     check('run completes as submitted', r1.outcome === 'submitted', r1.outcome);
     const t1 = await tasksStore.getTask(dir, done[0].taskId);
-    check('task is for the AI employee, started by the owner', t1.assigned_to_id === chief.id && t1.initiating_user_id === staff.id && t1.assigned_by_id === staff.id);
-    check('owner gets the result in the Inbox', (await inbox.listMessages(dir, `usr-${staff.id}`, chief.id, 0)).messages.some((m) => /Finished/.test(m.body)));
+    check('task is for the AI employee, started by the owner', t1.assigned_to_id === chief.id && t1.initiating_user_id === lena.id && t1.assigned_by_id === lena.id);
+    check('owner gets the result in the Inbox', (await inbox.listMessages(dir, `usr-${lena.id}`, chief.id, 0)).messages.some((m) => /Finished/.test(m.body)));
     done = await service.tick(dir, at('09:05'));
     check('fires once per slot', done.length === 0);
     done = await service.tick(dir, at('09:00', 22)); // Sunday
@@ -116,12 +118,12 @@ async function main() {
     const h = store.listHistory(dir, { automationId: daily.id });
     check('history records the run with its outcome', h[0] && h[0].taskId === t1.id && h[0].outcome === 'submitted', JSON.stringify(h[0]));
 
-    const late = store.create(dir, { name: 'Late one', instruction: 'Do the scheduled thing for the team.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'daily', time: '06:00', days: [1] } }, staff.id);
+    const late = store.create(dir, { name: 'Late one', instruction: 'Do the scheduled thing for the team.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'daily', time: '06:00', days: [1] } }, lena.id);
     done = await service.tick(dir, at('09:30'));
     check('a slot missed by more than 2 hours is skipped', !done.some((d) => d.id === late.id));
     store.update(dir, late.id, { active: false });
 
-    const every = store.create(dir, { name: 'Every 3h', instruction: 'Check the shared inbox for anything urgent.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'interval', everyHours: 3, from: '09:00', to: '18:00', days: [1] } }, staff.id);
+    const every = store.create(dir, { name: 'Every 3h', instruction: 'Check the shared inbox for anything urgent.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'interval', everyHours: 3, from: '09:00', to: '18:00', days: [1] } }, lena.id);
     done = await service.tick(dir, at('12:10'));
     const everyFire = done.find((d) => d.id === every.id);
     check('interval fires the latest due slot (12:00)', everyFire && store.hasSeen(dir, every.id, 'slot:2026-11-23 12:00'));
@@ -130,7 +132,7 @@ async function main() {
     store.update(dir, daily.id, { active: false });
 
     console.log('\n=== 3. Guardrails ===');
-    const limited = store.create(dir, { name: 'Limited', instruction: 'Do a small thing every time.', employeeId: chief.id, maxRunsPerDay: 1, trigger: { type: 'schedule', mode: 'interval', everyHours: 1, from: '09:00', to: '18:00', days: [1] } }, staff.id);
+    const limited = store.create(dir, { name: 'Limited', instruction: 'Do a small thing every time.', employeeId: chief.id, maxRunsPerDay: 1, trigger: { type: 'schedule', mode: 'interval', everyHours: 1, from: '09:00', to: '18:00', days: [1] } }, lena.id);
     let d1 = await service.tick(dir, at('13:00'));
     const lf = d1.find((d) => d.id === limited.id);
     if (lf && lf.executionId) await waitRun(lf.executionId);
@@ -165,7 +167,7 @@ async function main() {
 
     console.log('\n=== 5. New email (Gmail, polled) ===');
     inboxMessages = [{ id: 'm-old', from: 'ceo@orbinox.com', subject: 'Old thread', date: 'Mon', snippet: 'old' }];
-    const em = store.create(dir, { name: 'Client emails', instruction: 'Summarize the client email and draft a reply.', employeeId: chief.id, trigger: { type: 'email', from: 'orbinox.com' } }, staff.id);
+    const em = store.create(dir, { name: 'Client emails', instruction: 'Summarize the client email and draft a reply.', employeeId: chief.id, trigger: { type: 'email', from: 'orbinox.com' } }, lena.id);
     done = await service.tick(dir, at('11:00'));
     check('first check only records existing emails (no run)', !done.some((d) => d.id === em.id) && store.hasSeen(dir, em.id, 'email:m-old'));
     check('Gmail query uses the filter', /from:orbinox\.com/.test(gmailCalls[gmailCalls.length - 1].args.q) && /newer_than:2d/.test(gmailCalls[gmailCalls.length - 1].args.q));
@@ -247,23 +249,38 @@ async function main() {
     const login = async (email) => { cookie = ''; const r = await client('POST', '/api/auth/login', { email, password: PW }); if (r.status !== 200) throw new Error('login'); };
     try {
       await login(staff.email);
-      let r = await client('POST', '/api/automations', { name: 'Lead thing', instruction: 'Do something with each lead.', employeeId: customer.id, trigger: { type: 'lead' } });
-      check('employees cannot automate on leads', r.status === 403);
+      let r = await client('POST', '/api/automations', { name: 'Morning thing', instruction: 'Summarize my emails every morning.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'daily', time: '09:00', days: [1] } });
+      check('employees cannot create automations', r.status === 403 && /managers, admins and founders/.test(r.data.error), JSON.stringify(r.data));
       r = await client('GET', '/api/automations');
-      check('employee sees only their own automations', r.status === 200 && r.data.automations.every((a) => a.ownerId === staff.id) && r.data.automations.length >= 1);
-      check('list shows a readable summary', r.data.automations.some((a) => a.summary === 'daily at 09:00'));
+      check('employees cannot list automations', r.status === 403);
+      r = await client('GET', '/api/automations/options');
+      check('employees get no automation options', r.status === 403);
+      r = await client('POST', `/api/automations/${daily.id}/test`);
+      check('employees cannot test an automation', r.status === 403);
+      // An older automation an employee made before this rule never runs.
+      const old = store.create(dir, { name: 'Old employee one', instruction: 'Summarize my overnight emails please.', employeeId: chief.id, trigger: { type: 'schedule', mode: 'daily', time: '17:00', days: [1] } }, staff.id);
+      const oldDone = await service.tick(dir, at('17:00'));
+      const oldFire = oldDone.find((d) => d.id === old.id);
+      check('an employee\'s older automation is skipped, not run', oldFire && /can no longer give work to AI employees/.test(oldFire.skipped || ''), JSON.stringify(oldFire));
+      check('…and the skip is in its history', store.listHistory(dir, { automationId: old.id }).some((x) => x.status === 'skipped'));
+
+      await login(lena.email);
+      r = await client('POST', '/api/automations', { name: 'Lead thing', instruction: 'Do something with each lead.', employeeId: customer.id, trigger: { type: 'lead' } });
+      check('managers may automate on leads', r.status === 201, JSON.stringify(r.data));
+      r = await client('GET', '/api/automations');
+      check('list shows a readable summary', r.status === 200 && r.data.automations.some((a) => a.summary === 'daily at 09:00'));
       r = await client('DELETE', `/api/automations/${od.id}`);
-      check('cannot delete someone else\'s automation', r.status === 404);
+      check('a manager cannot delete someone else\'s automation', r.status === 403);
       r = await client('POST', `/api/automations/${daily.id}/test`);
       check('test now fires even when paused', r.status === 202 && r.data.taskId, JSON.stringify(r.data));
       if (r.data && r.data.executionId) await waitRun(r.data.executionId);
       r = await client('GET', `/api/automations/${daily.id}/history`);
       check('history lists the test run', r.status === 200 && r.data.history.some((x) => x.test));
       r = await client('GET', '/api/automations/options');
-      check('options list the AI employees', r.status === 200 && r.data.employees.length === 3 && r.data.canUseManagerTriggers === false);
+      check('options list the AI employees', r.status === 200 && r.data.employees.length === 3 && r.data.canUseManagerTriggers === true);
       await login(mgr.email);
       r = await client('GET', '/api/automations');
-      check('managers see everyone\'s automations', r.data.automations.some((a) => a.ownerId === staff.id) && r.data.automations.some((a) => a.ownerId === mgr.id));
+      check('managers see everyone\'s automations', r.data.automations.some((a) => a.ownerId === lena.id) && r.data.automations.some((a) => a.ownerId === mgr.id));
       r = await client('PATCH', `/api/automations/${daily.id}`, { active: true });
       check('managers may pause/resume any automation', r.status === 200 && r.data.automation.active === true);
       r = await client('PATCH', `/api/automations/${daily.id}`, { name: 'Renamed' });

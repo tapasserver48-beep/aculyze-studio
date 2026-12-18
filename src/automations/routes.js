@@ -8,10 +8,14 @@
  *   POST   /:id/test          fire once now with sample details
  *   GET    /:id/history       recent firings
  *   GET    /options           AI employees + chatbots for the form
+ *
+ * Managers, admins and founders only: every automation gives work to an AI
+ * employee (see roles.canGiveAiWork). Employees get 403 on every route.
  */
 
 const express = require('express');
 const { requireUser } = require('../auth/authorize');
+const { canGiveAiWork } = require('../auth/roles');
 const store = require('./store');
 const service = require('./service');
 const authStore = require('../auth/store');
@@ -23,6 +27,9 @@ const ADMIN_ROLES = ['founder', 'admin'];
 function createAutomationsRouter({ dataDir }) {
   const router = express.Router();
   router.use(requireUser);
+  // Every automation gives work to an AI employee: managers, admins and founders only.
+  router.use((req, res, next) => (canGiveAiWork(req.user) ? next()
+    : res.status(403).json({ error: 'Only managers, admins and founders can use automations, because each one gives work to an AI employee.' })));
 
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
     if (!err.status) console.warn(`[automations] ${req.method} ${req.originalUrl}: ${err.message}`);

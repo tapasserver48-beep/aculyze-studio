@@ -66,7 +66,7 @@ const ROLE_PAGES = {
   founder: [...PAGE_LIST],
   admin: [...PAGE_LIST],
   manager: ['home', 'apps', 'inbox', 'settings', 'tasks', 'command', 'chief', 'customer', 'executive', 'automations', 'research', 'sdr', 'data', 'meetings', 'deck', 'health'],
-  employee: ['home', 'inbox', 'tasks', 'automations', 'health'],
+  employee: ['home', 'inbox', 'tasks', 'health'],
 };
 
 /** Keep only known pages with boolean values — the stored override shape. */
@@ -97,6 +97,12 @@ function effectivePages(role, permissions) {
     if (page === 'chief') {
       // Delegation is a privilege, not a preference: an override can never
       // grant the Chief of Staff page to an employee (brief §4).
+      out[page] = role === 'admin' || role === 'founder' || role === 'manager';
+      continue;
+    }
+    if (page === 'automations') {
+      // Every automation gives work to an AI employee, which is for managers,
+      // admins and founders only (Tasks redesign); no override grants it.
       out[page] = role === 'admin' || role === 'founder' || role === 'manager';
       continue;
     }

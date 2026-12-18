@@ -45,7 +45,11 @@ Stage 1 (reliability) is built. What it needs from the manager before stage 2:
 
 ## Found, not yet fixed
 
-- Automations still let employees run AI employees (Tasks and Ask no longer do).
+Nothing open.
+
+Closed (18 Dec): Automations are now for managers, admins and founders only, like Tasks and Ask.
+Employees don't see the page, the server refuses them, and automations employees made earlier
+are skipped (shown in their history) instead of running.
 
 Checked and closed (18 Dec): AI token usage was thought to be wiped on each deploy. It is not: it
 is saved in Postgres through the document store, now proven by a restart test. Its day now
@@ -54,4 +58,3 @@ starts at midnight in APP_TIMEZONE (India), not midnight UTC.
 ## To start the next session
 
 Once the manager has answered, say: **"read docs/todo-next-session.md and start stage 2"**.
-Before that, the Automations item under "Found, not yet fixed" can be done on its own.

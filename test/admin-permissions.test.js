@@ -89,6 +89,11 @@ async function main() {
   assert.strictEqual(effectivePages('employee', {}).chief, false, 'employee never gets chief');
   assert.strictEqual(effectivePages('admin', {}).chief, true, 'admin gets chief');
 
+  // Hard rule: automations give work to AI employees, so managers and up only
+  assert.strictEqual(effectivePages('employee', {}).automations, false, 'employee never gets automations');
+  assert.strictEqual(effectivePages('employee', { automations: true }).automations, false, 'override cannot grant automations to an employee');
+  assert.strictEqual(effectivePages('manager', {}).automations, true, 'manager gets automations');
+
   // Unknown role falls back to employee defaults
   const ghost = effectivePages('ghost', {});
   assert.strictEqual(ghost.inbox, true, 'unknown role → employee defaults');

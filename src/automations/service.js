@@ -21,6 +21,7 @@ const { createTask, listTasks, addActivity } = require('../tasks/store');
 const { findById: findEmployee } = require('../employees/store');
 const authStore = require('../auth/store');
 const { localParts } = require('../executive/service');
+const { canGiveAiWork } = require('../auth/roles');
 
 const MANAGER_ROLES = ['founder', 'admin', 'manager'];
 const EMAIL_POLL_MS = 5 * 60 * 1000;
@@ -89,6 +90,8 @@ async function fire(dataDir, automation, { key, title, context, now = Date.now()
 
   const owner = await authStore.findById(dataDir, a.ownerId);
   if (!owner) return skip('the owner no longer exists');
+  // Older automations made by employees (or by someone whose role changed) stop here.
+  if (!canGiveAiWork(owner)) return skip('the owner can no longer give work to AI employees');
   if (store.MANAGER_ONLY_TRIGGERS.includes(a.trigger.type) && !MANAGER_ROLES.includes(owner.role)) {
     return skip('only managers and admins can run this trigger');
   }
