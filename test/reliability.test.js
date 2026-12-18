@@ -3,6 +3,7 @@
  *   - the six measures are worked out right from the event log, for 7 and 30 days
  *   - only admins and founders can read them
  *   - admins get one Inbox message when the same thing fails twice in a row, once a day
+ *   - test questions: written, answered (asked or pasted), marked once; marks make answer accuracy
  *
  *   node test/reliability.test.js
  */
@@ -82,7 +83,7 @@ async function test(name, fn) {
   await test('last 7 days: task, integration, failure, response time and approval numbers', async () => {
     const s = await dashboard.summary({ days: 7, now });
     assert.strictEqual(s.days, 7);
-    assert.strictEqual(s.accuracy.percent, null);
+    assert.deepStrictEqual([s.accuracy.percent, s.accuracy.of], [null, 0]);
     assert.deepStrictEqual([s.tasks.ok, s.tasks.of, s.tasks.percent, s.tasks.completed, s.tasks.cancelled, s.tasks.created], [3, 4, 75, 1, 1, 1]);
     assert.deepStrictEqual([s.integrations.ok, s.integrations.of, s.integrations.percent], [3, 5, 60]);
     const lms = s.integrations.list.find((l) => l.name === 'Aculyze LMS');
@@ -115,7 +116,7 @@ async function test(name, fn) {
     if (u) { req.user = authStore.publicUser(u); req.authUid = u.id; }
     next();
   });
-  app.use('/api/reliability', createReliabilityRouter());
+  app.use('/api/reliability', createReliabilityRouter({ dataDir, llm: null }));
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}/api/reliability`;
   const get = async (as, q = '') => { const r = await fetch(`${base}/summary${q}`, { headers: as ? { 'X-Test-User': as.id } : {} }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
@@ -126,6 +127,71 @@ async function test(name, fn) {
     assert.strictEqual((await get(boss)).status, 403);
     assert.strictEqual((await get(asha)).status, 403);
     assert.strictEqual((await get(null)).status, 401);
+  });
+
+  console.log('test questions');
+  const send = async (as, method, url, body) => {
+    const r = await fetch(`${base}${url}`, { method, headers: { 'Content-Type': 'application/json', ...(as ? { 'X-Test-User': as.id } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  if (PG) await require('../src/customerExecutive/schema').ensureAll();
+  const ws = await require('../src/customerExecutive/store').createWorkspace(dataDir, { creatorId: admin.id, name: 'Acme' });
+  const bot = await require('../src/customerExecutive/chatbots').createChatbot(dataDir, { workspaceId: ws.id, name: 'Acme help', description: '', instructions: '', knowledgeIds: [], createdBy: admin.id });
+  let qz; let qc;
+  await test('only admins and founders; the fields are checked', async () => {
+    assert.strictEqual((await send(boss, 'GET', '/questions')).status, 403);
+    assert.strictEqual((await send(asha, 'POST', '/questions', { agent: 'zara', question: 'x', correct: 'y' })).status, 403);
+    const list = await send(admin, 'GET', '/questions');
+    assert.deepStrictEqual([list.status, list.body.questions.length, list.body.agents.length], [200, 0, 10]);
+    assert.ok(list.body.chatbots.some((c) => c.id === bot.id && c.name === 'Acme help'));
+    assert.match((await send(admin, 'POST', '/questions', { agent: 'nobody', question: 'x', correct: 'y' })).body.error, /Choose which AI employee/);
+    assert.match((await send(admin, 'POST', '/questions', { agent: 'zara', question: '  ', correct: 'y' })).body.error, /The question is needed/);
+    assert.strictEqual((await send(admin, 'POST', '/questions', { agent: 'zara', question: 'x'.repeat(1001), correct: 'y' })).status, 422);
+    const a = await send(admin, 'POST', '/questions', { agent: 'zara', question: 'When is the Shah Retail meeting?', correct: 'Friday at 11' });
+    assert.strictEqual(a.status, 201);
+    qz = a.body.question;
+    assert.deepStrictEqual([qz.agent, qz.chatbotId, qz.last, qz.createdBy], ['zara', null, null, String(admin.id)]);
+    qc = (await send(founder, 'POST', '/questions', { agent: 'customer', chatbotId: bot.id, question: 'Do you deliver on Sundays?', correct: 'No, Monday to Saturday.' })).body.question;
+    assert.strictEqual(qc.chatbotId, bot.id);
+  });
+  await test('Zara cannot be asked from here: its answer is pasted, then marked once', async () => {
+    assert.match((await send(admin, 'POST', `/questions/${qz.id}/run`)).body.error, /Paste the answer/);
+    assert.match((await send(admin, 'POST', `/questions/${qz.id}/mark`, { right: true })).body.error, /no answer to mark/);
+    assert.strictEqual((await send(admin, 'POST', `/questions/${qz.id}/answer`, { answer: ' ' })).status, 422);
+    const p = await send(admin, 'POST', `/questions/${qz.id}/answer`, { answer: 'Friday at 11 in the office.' });
+    assert.deepStrictEqual([p.body.question.last.how, p.body.question.last.right], ['pasted', null]);
+    assert.strictEqual((await send(admin, 'POST', `/questions/${qz.id}/mark`, { right: 'yes' })).status, 422);
+    const m = await send(admin, 'POST', `/questions/${qz.id}/mark`, { right: true });
+    assert.deepStrictEqual([m.status, m.body.question.last.right], [200, true]);
+    assert.strictEqual((await send(admin, 'POST', `/questions/${qz.id}/mark`, { right: false })).status, 409, 'a mark is final');
+    await send(admin, 'POST', `/questions/${qz.id}/answer`, { answer: 'Thursday.' });
+    assert.strictEqual((await send(admin, 'POST', `/questions/${qz.id}/mark`, { right: false })).status, 200, 'a new answer can be marked');
+  });
+  await test('the Customer Executive answers by itself through its chatbot', async () => {
+    const r = await send(admin, 'POST', `/questions/${qc.id}/run`);
+    assert.strictEqual(r.status, 200);
+    const l = r.body.question.last;
+    assert.deepStrictEqual([l.how, l.right, l.grounded], ['asked', null, false]);
+    assert.match(l.answer, /don't have that information/, 'no website pages: it says it does not know');
+    await send(admin, 'POST', `/questions/${qc.id}/mark`, { right: true });
+    const noBot = (await send(admin, 'POST', '/questions', { agent: 'customer', chatbotId: 'cb-gone', question: 'q', correct: 'c' })).body.question;
+    assert.match((await send(admin, 'POST', `/questions/${noBot.id}/run`)).body.error, /Choose the chatbot/);
+    assert.strictEqual((await send(admin, 'DELETE', `/questions/${noBot.id}`)).status, 200);
+    assert.strictEqual((await send(admin, 'DELETE', `/questions/${noBot.id}`)).status, 404);
+  });
+  await test('changing the question clears an unmarked answer; a marked one stays', async () => {
+    await send(admin, 'POST', `/questions/${qz.id}/answer`, { answer: 'Monday.' });
+    let q = (await send(admin, 'PATCH', `/questions/${qz.id}`, { question: 'When is the Shah Retail review?' })).body.question;
+    assert.deepStrictEqual([q.question, q.correct, q.last], ['When is the Shah Retail review?', 'Friday at 11', null]);
+    q = (await send(admin, 'PATCH', `/questions/${qc.id}`, { correct: 'No. We deliver Monday to Saturday.' })).body.question;
+    assert.strictEqual(q.last.right, true);
+  });
+  await test('answer accuracy = right marks / all marks, per AI employee too', async () => {
+    await events.flush();
+    const s = (await get(admin)).body.summary;
+    assert.deepStrictEqual([s.accuracy.ok, s.accuracy.of, s.accuracy.percent], [2, 3, 66.7]);
+    assert.deepStrictEqual(s.accuracy.list.map((r) => [r.agent, r.ok, r.of]), [['zara', 1, 2], ['customer', 1, 1]]);
+    assert.ok(!s.recent.some((f) => f.kind === 'check'), 'a wrong answer is not a failed execution');
   });
   server.close();
 

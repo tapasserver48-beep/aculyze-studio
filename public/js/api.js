@@ -1277,6 +1277,15 @@ export const controlsSetAgent = (id, patch) => agentJson(`/api/controls/agents/$
 export const controlsStopRun = (id) => agentJson(`/api/controls/runs/${encodeURIComponent(id)}/stop`, { method: 'POST' });
 /** Reliability dashboard (Phase 06): the six measures for the last 7 or 30 days. */
 export const reliabilitySummary = (days = 7) => agentJson(`/api/reliability/summary?days=${days === 30 ? 30 : 7}`);
+/** Test questions with correct answers (Phase 06 stage 1e). */
+const relJson = (url, method, body) => agentJson(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+export const testQuestions = () => agentJson('/api/reliability/questions');
+export const testQuestionCreate = (q) => relJson('/api/reliability/questions', 'POST', q);
+export const testQuestionUpdate = (id, q) => relJson(`/api/reliability/questions/${encodeURIComponent(id)}`, 'PATCH', q);
+export const testQuestionDelete = (id) => relJson(`/api/reliability/questions/${encodeURIComponent(id)}`, 'DELETE');
+export const testQuestionRun = (id) => relJson(`/api/reliability/questions/${encodeURIComponent(id)}/run`, 'POST', {});
+export const testQuestionAnswer = (id, answer) => relJson(`/api/reliability/questions/${encodeURIComponent(id)}/answer`, 'POST', { answer });
+export const testQuestionMark = (id, right) => relJson(`/api/reliability/questions/${encodeURIComponent(id)}/mark`, 'POST', { right });
 
 /* ---------------- Meeting Prep ---------------- */
 export const meetingsUpcoming = () => agentJson('/api/meetings/upcoming');

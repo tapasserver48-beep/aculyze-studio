@@ -156,6 +156,15 @@ async function getChatbotByPublishKey(dataDir, publishKey) {
   return readChatbots(dataDir).find(c => c.publish_key === publishKey && c.state === 'published') || null;
 }
 
+/** Every chatbot of every workspace, newest first (admins' test questions). */
+async function listAllChatbots(dataDir) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query('SELECT id, name, state, workspace_id FROM customer_chatbots ORDER BY updated_at DESC');
+    return rows;
+  }
+  return readChatbots(dataDir).sort((a, b) => b.updated_at - a.updated_at).map((c) => ({ id: c.id, name: c.name, state: c.state, workspace_id: c.workspace_id }));
+}
+
 async function listChatbots(dataDir, workspaceId) {
   if (pg.enabled()) {
     const { rows } = await pg.query(
@@ -294,6 +303,7 @@ async function unpublishChatbot(dataDir, workspaceId, chatbotId) {
 }
 
 module.exports = {
+  listAllChatbots,
   generateChatbotId,
   generatePublishKey,
   ensureSchema,

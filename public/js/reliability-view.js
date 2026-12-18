@@ -2,6 +2,7 @@
  * Agent Controls › Reliability (Phase 06 stage 1d): the six measures of the manager's
  * roadmap for the last 7 or 30 days, how each connection is doing and the latest failures.
  * Everything comes from the Studio's own event log. Admins and founders only.
+ * Answer accuracy comes from the test questions below the numbers (stage 1e).
  */
 import { reliabilitySummary } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
@@ -13,6 +14,7 @@ const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`
 const duration = (ms) => (ms == null ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toLocaleString('en-IN', { maximumFractionDigits: 1 })} s`);
 const when = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const KIND = { agent: 'AI employee run', action: 'App action', ai: 'AI call', http: 'Server error', sync: 'LMS copy', email: 'Daily email', whatsapp: 'WhatsApp' };
+export const AGENT_NAMES = { customer: 'Customer Executive', zara: 'Zara', sales: 'Sales Agent', research: 'Research Analyst', sdr: 'Sales Development Rep', data: 'Data Analyst', meeting: 'Meeting Prep', chief: 'Chief of Staff', executive: 'Executive Agent', deck: 'Deck Designer' };
 const KIND_MANY = { agent: 'AI employee runs', action: 'app actions', ai: 'AI calls', http: 'server errors', sync: 'LMS copies', email: 'emails', whatsapp: 'WhatsApp messages' };
 
 export function initReliabilityView(root) {
@@ -27,6 +29,13 @@ export function initReliabilityView(root) {
     return `<div class="rel-tile"><div class="rel-tile-head"><span class="rel-lab">${label}</span>${chip}</div><p class="rel-num">${value}</p><small>${note}</small></div>`;
   }
 
+  function accuracyTile(s) {
+    const a = s.accuracy;
+    if (!a.of) return tile('Answer accuracy', '<span class="rel-none">Not measured yet</span>', 'No test answers were marked in this period. Add test questions below and mark the answers right or wrong.');
+    const per = a.list.length > 1 ? ` ${a.list.slice(0, 3).map((r) => `${esc(AGENT_NAMES[r.agent] || r.agent)} ${pct(r.percent)}`).join(', ')}.` : '';
+    return tile('Answer accuracy', pct(a.percent), `${num(a.ok)} of ${plural(a.of, 'checked answer')} ${a.ok === 1 ? 'was' : 'were'} right.${per}`, goal(a.percent, s.target));
+  }
+
   function tilesHtml(s) {
     const t = s.tasks;
     const i = s.integrations;
@@ -34,7 +43,7 @@ export function initReliabilityView(root) {
     const a = s.approvals;
     const fails = Object.entries(s.failures.byKind).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${num(n)} ${n === 1 ? (KIND[k] || k).toLowerCase() : KIND_MANY[k] || k}`).join(', ');
     return `<div class="rel-tiles">
-      ${tile('Answer accuracy', '<span class="rel-none">Not measured yet</span>', esc(s.accuracy.note))}
+      ${accuracyTile(s)}
       ${tile('Task success rate', t.of ? pct(t.percent) : '–', t.of ? `${num(t.ok)} of ${plural(t.of, 'AI employee run')} ended without an error. ${plural(t.completed, 'task')} completed, ${num(t.cancelled)} cancelled.` : `No AI employee runs in this period. ${plural(t.completed, 'task')} completed.`, goal(t.percent, s.target))}
       ${tile('Integration success', i.of ? pct(i.percent) : '–', i.of ? `${num(i.ok)} of ${num(i.of)} LMS copies, emails, WhatsApp messages and app actions worked.` : 'No connection was used in this period.', goal(i.percent, s.target))}
       ${tile('Failed executions', num(s.failures.count), s.failures.count ? `${fails}.` : 'Nothing failed in this period.', s.failures.count ? '' : `<span class="ex-chip is-ok rel-chip">${icon('check_circle')}None</span>`)}

@@ -1260,7 +1260,7 @@ app.use('/api/research', require('./src/research/routes').createResearchRouter({
 // ============ AGENT CONTROLS (dashboard, pause switches, cost limits, stop) ============
 app.use('/api/controls', require('./src/agentControls/routes').createControlsRouter({ dataDir: DATA_DIR }));
 // Reliability dashboard (Phase 06): the six measures from the event log, admins only.
-app.use('/api/reliability', require('./src/reliability/routes').createReliabilityRouter());
+app.use('/api/reliability', require('./src/reliability/routes').createReliabilityRouter({ dataDir: DATA_DIR, llm: provider }));
 
 // ============ MEETING PREP (calendar + web research → prep briefs) ============
 app.use('/api/meetings', require('./src/meetings/routes').createMeetingsRouter({ dataDir: DATA_DIR, llm: provider, searchProvider: researchSearchProvider }));

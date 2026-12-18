@@ -17,7 +17,8 @@ const fs = require('fs');
 const path = require('path');
 const pg = require('../db/pg');
 
-const KINDS = ['ai', 'agent', 'action', 'approval', 'task', 'sync', 'email', 'automation', 'whatsapp', 'http'];
+// check: a person marked a test question's answer right (ok) or wrong (Phase 06 stage 1e).
+const KINDS = ['ai', 'agent', 'action', 'approval', 'task', 'sync', 'email', 'automation', 'whatsapp', 'http', 'check'];
 const KEEP_DAYS = 30;
 const FLUSH_MS = 2000;
 const BATCH = 100;

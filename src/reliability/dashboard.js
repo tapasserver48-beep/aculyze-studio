@@ -57,10 +57,19 @@ async function summary({ days = 7, now = Date.now() } = {}) {
   for (const e of failing) failedBy[e.kind] = (failedBy[e.kind] || 0) + 1;
   const decided = of('approval').filter((e) => e.name === 'approved' || e.name === 'rejected');
   const ai = of('ai');
+  // Checks are few: read them on their own so a busy period never pushes them out.
+  const checks = await events.list({ from, to: now, kind: 'check', limit: MAX_LINES });
+  const byAgent = new Map();
+  for (const e of checks) {
+    const row = byAgent.get(e.name) || { agent: e.name, ok: 0, of: 0 };
+    row.of += 1;
+    if (e.ok) row.ok += 1;
+    byAgent.set(e.name, row);
+  }
 
   return {
     days: span, from, to: now, target: TARGET, lines: lines.length, capped: lines.length >= MAX_LINES,
-    accuracy: { percent: null, checked: 0, note: 'Measured from the test questions with correct answers (part 1e).' },
+    accuracy: { ...share(checks), list: [...byAgent.values()].map((r) => ({ ...r, percent: percent(r.ok, r.of) })).sort((a, b) => b.of - a.of) },
     tasks: {
       ...share(runs),
       completed: tasks.filter((e) => e.name === 'status completed').length,

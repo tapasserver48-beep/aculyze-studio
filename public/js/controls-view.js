@@ -7,6 +7,7 @@
 import { controlsDashboard, controlsPauseAll, controlsSetAgent, controlsStopRun } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 import { initReliabilityView } from './reliability-view.js';
+import { initTestQuestionsView } from './test-questions-view.js';
 
 export function initControlsView({ toast, confirm }) {
   const $ = (id) => document.getElementById(id);
@@ -15,6 +16,7 @@ export function initControlsView({ toast, confirm }) {
 
   const state = { data: null, poll: null, editing: null, tab: 'agents' };
   const reliability = initReliabilityView($('relRoot'));
+  const testQuestions = initTestQuestionsView($('relQuestions'), { toast, confirm, onMarked: () => reliability.load() });
 
   /** Two tabs: the AI employees (live, polled) and Reliability (on request). */
   function setTab(tab, focus = false) {
@@ -28,7 +30,7 @@ export function initControlsView({ toast, confirm }) {
     $('acPanelAgents').hidden = tab !== 'agents';
     $('acPanelRel').hidden = tab !== 'reliability';
     $('acRefresh').hidden = tab !== 'agents';
-    if (tab === 'reliability') reliability.load();
+    if (tab === 'reliability') { reliability.load(); testQuestions.load(); }
   }
   root.querySelector('[role="tablist"]').addEventListener('click', (e) => { const b = e.target.closest('[data-ac-tab]'); if (b) setTab(b.dataset.acTab); });
   root.querySelector('[role="tablist"]').addEventListener('keydown', (e) => {
