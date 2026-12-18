@@ -17,16 +17,39 @@ following the manager's roadmap). The manager's workflows by level:
 | 1d: Reliability tab on Agent Controls (six measures, connections, latest failures) and Inbox alerts to admins when the same thing fails twice in a row | `477b1d2` |
 | 1e: core workflows draft for the manager, and test questions that make Answer accuracy | `5f9fde6`, `bd8dbc8` |
 | Tasks redesign ([plan](plan-tasks-redesign.md)): AI work to Chief of Staff, My day, My team and Company, who sees and gives which tasks | `fd65df8`, `bc2a94a`, `77f4332`, `6069cdf` |
+| AI usage day follows India time; Automations for managers and up only | `095d8f4`, `aeafcee` |
+| AGENTS.md guide for OpenCode and other AI agents, and a spec template | `74b6aac`, `0414433` |
+| Morning plan stages 1 to 3: employee plan 09:30, team plan 09:45, both also by email | `508ad38`, `7e676a0`, `0ef6920` |
+| Database moved from Render (free plan expired) to Supabase | `1d90bc1` |
 
-## Next: the morning plan (ready to start)
+## First: set up the live site again (new Supabase database, 18 Dec)
+
+The old Render database expired, so the live site started empty on Supabase. Only the admin
+account exists. Do these on the live site:
+
+- [ ] Admin page: add the people with their roles, and set each person's **Reports to**
+  (AGENTS.md section 9)
+- [ ] Sales Health › People and settings: run a sync, link each person to their LMS record, check
+  targets (company sales value 750000), workdays and holidays
+- [ ] Sales Health › People and settings › Workdays and alerts: Morning plan 09:30 and Morning team
+  plan 09:45 are on
+- [ ] Sales Health › People and settings › Daily email: connect the report Gmail again and turn the
+  evening email on (the morning emails need it too)
+- [ ] Each person: connect their own Gmail and Calendar in Apps, if they use them
+- [ ] Render: delete the expired database `aculyze-studio-db` when sure nothing in it is needed
+- [ ] Supabase free plan has **no automatic backups**: decide on Supabase Pro or regular exports
+  once real data builds up
+
+## Next: the morning plan, stage 4
 
 Plan: [plan-morning-plan.md](plan-morning-plan.md) (owner interviewed 18 Dec, commit `53c4f2c`).
 Employees get their morning plan at 09:30 (Inbox and email), managers a team plan at 09:45,
-and My day gets a "Today's sales" card.
+and My day gets a "Today's sales" card. Stage 4 is the card: calls, follow-ups, month target and
+tasks at the top of Tasks › My day, updated with each LMS sync, for people linked to the LMS.
 
 - [x] Stage 1: employee morning plan in the Inbox, plus its settings row (live, `508ad38`)
 - [x] Stage 2: manager team plan (live, `7e676a0`)
-- [ ] Stage 3: morning email (built 18 Dec, waiting to go live)
+- [x] Stage 3: morning email (live, `0ef6920`)
 - [ ] Stage 4: "Today's sales" card on My day
 - [ ] Open point for you or the manager: two messages at 09:30 for people with overdue follow-ups
 
@@ -41,12 +64,9 @@ Stage 1 (reliability) is built. What it needs from the manager before stage 2:
 
 ## Checks for you
 
-- [ ] Admin page: set each person's Manager, or managers see an empty team on Tasks and Chief of Staff
-
 - [ ] Render: aculyze-studio, Settings, Build & Deploy, Auto-Deploy: **After CI Checks Pass**
 - [ ] Sales Health: Targets > Company default > Sales value is 750000
 - [ ] Sales Health: create one task from an advisor tip and find it on the Tasks page
-- [ ] People and settings > Daily email shows Gmail as connected and the email as on
 
 ## Open decisions (for you and the manager)
 
@@ -69,6 +89,6 @@ starts at midnight in APP_TIMEZONE (India), not midnight UTC.
 
 ## To start the next session
 
-For the morning plan, say: **"read docs/plan-morning-plan.md and start stage 1"**.
+For the morning plan, say: **"read docs/todo-next-session.md and start stage 4 of the morning plan"**.
 
 Once the manager has answered, say: **"read docs/todo-next-session.md and start stage 2"**.
