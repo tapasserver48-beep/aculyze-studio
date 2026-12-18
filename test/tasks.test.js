@@ -146,6 +146,13 @@ async function test(name, fn) {
     assert.strictEqual((await call('GET', `/employee/${asha.id}`, ravi)).status, 403);
     assert.strictEqual((await call('GET', '/task-missing', boss)).status, 404);
   });
+  await test('the people list says who each person reports to (My team, Company)', async () => {
+    await authStore.updateUser(dataDir, asha.id, { managerId: boss.id });
+    const people = (await call('GET', '/people', ravi)).body.people;
+    assert.strictEqual(people.find((p) => p.id === asha.id).managerId, boss.id);
+    assert.strictEqual(people.find((p) => p.id === ravi.id).managerId, null);
+    await authStore.updateUser(dataDir, asha.id, { managerId: null });
+  });
   await test('marking a task done records when; opening it again clears that (My day, monthly report)', async () => {
     const t = (await call('POST', '/', asha, { title: 'Send the brochure', assignedTo: { type: 'human', id: asha.id } })).body.task;
     const before = Date.now();

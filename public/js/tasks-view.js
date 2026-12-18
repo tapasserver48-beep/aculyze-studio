@@ -114,6 +114,7 @@ export function initTasksView({ toast, confirm, getUser }) {
     drawerWatch: null,
     layout: readLayout(),
     tab: readTab(),
+    team: null, // Company tab: the manager whose team the list shows (or 'none')
     drawerTaskId: null,
     drawerOpener: null,
     aiTimer: null,
@@ -139,23 +140,87 @@ export function initTasksView({ toast, confirm, getUser }) {
   }
   function saveLayout(v) { try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* private mode */ } }
   function readTab() {
-    try { return localStorage.getItem(TAB_KEY) === 'all' ? 'all' : 'day'; } catch { return 'day'; }
+    try { return localStorage.getItem(TAB_KEY) || 'day'; } catch { return 'day'; }
   }
 
-  /** Two tabs: My day (your own work, the default) and All tasks (the table and board). */
+  /**
+   * A tab for each level (Tasks redesign stage 3): My day for everyone, My team for managers,
+   * Company for founders and admins. Employees see My day only, without a tab bar.
+   */
+  const isLeader = () => ['admin', 'founder'].includes(user().role);
+  function tabsFor() {
+    return ['day', ...(canManage() ? ['team'] : []), ...(isLeader() ? ['company'] : [])];
+  }
   function setTab(tab, focus = false) {
+    const allowed = tabsFor();
+    if (!allowed.includes(tab)) tab = 'day';
     state.tab = tab;
     try { localStorage.setItem(TAB_KEY, tab); } catch { /* private mode */ }
+    $('tmTabs').hidden = allowed.length < 2;
     root.querySelectorAll('[data-tm-tab]').forEach((b) => {
       const on = b.dataset.tmTab === tab;
+      b.hidden = !allowed.includes(b.dataset.tmTab);
       b.setAttribute('aria-selected', String(on));
       b.tabIndex = on ? 0 : -1;
       if (on && focus) b.focus();
     });
-    $('tmPanelDay').hidden = tab !== 'day';
-    $('tmPanelAll').hidden = tab !== 'all';
-    root.querySelectorAll('[data-tm-all-only]').forEach((el) => { el.hidden = tab !== 'all'; });
-    if (state.loaded) render();
+    const list = tab === 'team' || tab === 'company';
+    $('tmPanelDay').hidden = list;
+    $('tmPanelAll').hidden = !list;
+    if (list) $('tmPanelAll').setAttribute('aria-labelledby', tab === 'team' ? 'tmTabTeam' : 'tmTabCompany');
+    root.querySelectorAll('[data-tm-all-only]').forEach((el) => { el.hidden = !list; });
+    if (state.loaded) { fillPeopleSelects(); render(); }
+  }
+
+  /* ---------------- teams (from each person's manager, set in Admin) ---------------- */
+  const humans = () => [...state.people.values()].filter((p) => p.kind === 'human');
+  const teamOf = (managerId) => humans().filter((p) => p.managerId === managerId).map((p) => p.id);
+  const NO_MANAGER = 'none';
+  const noManager = () => humans().filter((p) => !p.managerId || !state.people.has(p.managerId)).map((p) => p.id);
+  /** Whose tasks the list shows: null = everyone. */
+  function scopeIds() {
+    if (state.tab === 'team') return new Set(teamOf(user().id));
+    if (state.tab === 'company' && state.team) return new Set(state.team === NO_MANAGER ? noManager() : teamOf(state.team));
+    return null;
+  }
+  const scopedTasks = () => {
+    const ids = scopeIds();
+    return peopleTasks().filter((t) => !ids || ids.has(t.assigned_to_id));
+  };
+  function tally(ids, now) {
+    const set = new Set(ids);
+    const list = peopleTasks().filter((t) => set.has(t.assigned_to_id));
+    return {
+      open: list.filter(isOpen).length,
+      late: list.filter((t) => isLate(t, now)).length,
+      done: list.filter((t) => t.status === 'completed' && Number(t.completed_at || 0) > now - 7 * 86400000).length,
+    };
+  }
+  const nums = (c) => `<span class="tm-team-nums"><span><b>${c.open}</b> open</span><span class="${c.late ? 'is-late' : ''}"><b>${c.late}</b> late</span><span><b>${c.done}</b> done in 7 days</span></span>`;
+
+  function teamsHtml(now) {
+    if (state.tab === 'team') {
+      const ids = teamOf(user().id);
+      if (!ids.length) return '<p class="work-empty">Nobody has you as their manager yet. An admin can set each person\'s manager on the Admin page.</p>';
+      const cards = ids.map((id) => ({ id, name: personName(id), c: tally([id], now) }))
+        .sort((a, b) => b.c.late - a.c.late || b.c.open - a.c.open || a.name.localeCompare(b.name));
+      return `<ul class="tm-team-cards" aria-label="Your team">${cards.map((p) => `<li><button type="button" class="tm-team-card" data-tm-person="${esc(p.id)}" aria-pressed="${state.filters.assignee === p.id}">
+        <span class="tm-team-name">${esc(p.name)}</span>${nums(p.c)}</button></li>`).join('')}</ul>`;
+    }
+    if (state.tab === 'company') {
+      const managers = [...new Set(humans().map((p) => p.managerId).filter((id) => id && state.people.has(id)))];
+      const rows = managers.map((id) => ({ key: id, name: `${personName(id)}'s team`, ids: teamOf(id) }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const none = noManager();
+      if (none.length) rows.push({ key: NO_MANAGER, name: 'No manager set', ids: none });
+      return `<div class="sh-scroll" tabindex="0" role="region" aria-label="Teams"><table class="sh-table tm-teams-table">
+        <thead><tr><th scope="col" class="is-text">Team</th><th scope="col">People</th><th scope="col">Open</th><th scope="col">Late</th><th scope="col">Done in 7 days</th></tr></thead>
+        <tbody>${rows.map((r) => { const c = tally(r.ids, now); return `<tr class="${state.team === r.key ? 'is-picked' : ''}">
+          <th scope="row" class="is-text"><button type="button" class="link-btn" data-tm-team="${esc(r.key)}" aria-pressed="${state.team === r.key}">${esc(r.name)}</button></th>
+          <td>${r.ids.length}</td><td>${c.open}</td><td class="${c.late ? 'is-late' : 'is-zero'}">${c.late}</td><td>${c.done}</td></tr>`; }).join('')}</tbody></table></div>
+        <p class="tm-team-pick">${state.team ? `Showing ${esc(rows.find((r) => r.key === state.team)?.name || 'one team')} below. <button type="button" class="link-btn" data-tm-team="">Show everyone</button>` : 'Showing everyone below. Choose a team to see only its tasks.'}</p>`;
+    }
+    return '';
   }
 
   function sortTasks(list) {
@@ -170,7 +235,7 @@ export function initTasksView({ toast, confirm, getUser }) {
     const f = state.filters;
     const q = f.q.trim().toLowerCase();
     const now = Date.now();
-    return peopleTasks().filter((t) => {
+    return scopedTasks().filter((t) => {
       if (f.assignee && t.assigned_to_id !== f.assignee) return false;
       if (f.status && t.status !== f.status) return false;
       if (f.priority && t.priority !== f.priority) return false;
@@ -198,6 +263,7 @@ export function initTasksView({ toast, confirm, getUser }) {
       state.tasks = taskData.tasks || [];
       state.people = new Map((peopleData.people || []).map((p) => [p.id, p]));
       state.loaded = true;
+      setTab(state.tab); // the tabs depend on the signed-in person's role
       fillPeopleSelects();
       render();
       if ($('tmReports')?.open) loadReport();
@@ -209,10 +275,15 @@ export function initTasksView({ toast, confirm, getUser }) {
 
   function fillPeopleSelects() {
     const sorted = [...state.people.values()].sort((a, b) => a.name.localeCompare(b.name));
-    const opts = (first) => `<option value="">${first}</option>`
-      + sorted.filter((p) => p.kind === 'human').map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    const ids = scopeIds();
+    const opts = (first, scoped = false) => `<option value="">${first}</option>`
+      + sorted.filter((p) => p.kind === 'human' && (!scoped || !ids || ids.has(p.id))).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
     const a = $('tmAssignee');
-    if (a) { a.innerHTML = opts('Everyone'); a.value = state.filters.assignee; }
+    if (a) {
+      if (state.filters.assignee && ids && !ids.has(state.filters.assignee)) state.filters.assignee = '';
+      a.innerHTML = opts('Everyone', true); // the heading says whose tasks these are
+      a.value = state.filters.assignee;
+    }
     const r = $('tmReportPerson');
     if (r) { const v = r.value; r.innerHTML = opts('Whole company'); r.value = v; }
   }
@@ -221,7 +292,8 @@ export function initTasksView({ toast, confirm, getUser }) {
   function render() {
     state.listeners.forEach((fn) => { try { fn(); } catch { /* a listener's own problem */ } });
     const now = Date.now();
-    const mine = peopleTasks();
+    const mine = scopedTasks();
+    $('tmTeams').innerHTML = teamsHtml(now);
     const counts = countLoad(mine, now);
     const open = LOAD_STATES.reduce((n, s) => n + counts[s.key], 0);
 
@@ -229,11 +301,14 @@ export function initTasksView({ toast, confirm, getUser }) {
     const bits = [];
     if (counts.late) bits.push(`${counts.late} late`);
     if (counts.blocked) bits.push(`${counts.blocked} blocked`);
-    $('tmSummary').textContent = !mine.length
-      ? 'No tasks yet. Create one to get started.'
+    const who = state.tab === 'team' ? 'Your team: '
+      : state.tab === 'company' ? (state.team === NO_MANAGER ? 'People without a manager: ' : state.team ? `${personName(state.team)}'s team: ` : 'Whole company: ')
+        : '';
+    $('tmSummary').textContent = who + (!mine.length
+      ? 'no tasks yet.'
       : open === 0
-        ? 'Everything is done. Nothing open right now.'
-        : `${open} open task${open === 1 ? '' : 's'}${bits.length ? `, ${bits.join(' and ')}` : ', all on schedule'}.`;
+        ? 'everything is done, nothing open right now.'
+        : `${open} open task${open === 1 ? '' : 's'}${bits.length ? `, ${bits.join(' and ')}` : ', all on schedule'}.`);
 
     $('tmBar').innerHTML = workloadBarHtml(counts);
     $('tmLegend').innerHTML = LOAD_STATES.map((s) => `
@@ -1041,7 +1116,9 @@ export function initTasksView({ toast, confirm, getUser }) {
   tabs.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
-    setTab(state.tab === 'day' ? 'all' : 'day', true);
+    const list = tabsFor();
+    const i = list.indexOf(state.tab);
+    setTab(list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length], true);
   });
 
   function clearFilters() {
@@ -1051,6 +1128,25 @@ export function initTasksView({ toast, confirm, getUser }) {
   }
 
   root.addEventListener('click', (e) => {
+    const person = e.target.closest('[data-tm-person]');
+    if (person) {
+      const id = person.dataset.tmPerson;
+      state.filters.assignee = state.filters.assignee === id ? '' : id;
+      $('tmAssignee').value = state.filters.assignee;
+      render();
+      root.querySelector(`[data-tm-person="${CSS.escape(id)}"]`)?.focus();
+      return;
+    }
+    const team = e.target.closest('[data-tm-team]');
+    if (team) {
+      const key = team.dataset.tmTeam || null;
+      state.team = state.team === key ? null : key;
+      state.filters.assignee = '';
+      fillPeopleSelects();
+      render();
+      root.querySelector(`[data-tm-team="${CSS.escape(state.team || '')}"]`)?.focus();
+      return;
+    }
     const load = e.target.closest('[data-tm-load]');
     if (load) { setFilter('load', state.filters.load === load.dataset.tmLoad ? '' : load.dataset.tmLoad); return; }
     if (e.target.closest('[data-tm-clear]') || e.target.closest('#tmClear')) { clearFilters(); return; }
@@ -1099,7 +1195,8 @@ export function initTasksView({ toast, confirm, getUser }) {
 
   /** Show one person's tasks (used by Chief of Staff "View tasks"). */
   function showAssignee(id) {
-    setTab('all');
+    state.team = null;
+    setTab(isLeader() ? 'company' : 'team');
     clearFilters();
     state.filters.assignee = id;
     $('tmAssignee').value = id;

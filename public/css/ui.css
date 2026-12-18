@@ -1319,3 +1319,19 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
   .md-actions { grid-column: 1; grid-row: auto; }
   .md-actions .md-btn { flex: 1 1 0; justify-content: center; min-height: 40px; }
 }
+
+/* Tasks › My team and Company (Tasks redesign stage 3) */
+#tmTeams:not(:empty) { margin-bottom: var(--space-5); }
+.tm-team-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); }
+.tm-team-card { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; height: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tm-team-card:hover { border-color: var(--border-strong); }
+.tm-team-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tm-team-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tm-team-name { font-weight: 600; overflow-wrap: anywhere; }
+.tm-team-nums { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); color: var(--text-sub); }
+.tm-team-nums b { color: var(--text); font-variant-numeric: tabular-nums; }
+.tm-team-nums .is-late, .tm-team-nums .is-late b { color: var(--danger); }
+.tm-teams-table tbody th .link-btn { font-weight: 600; text-align: left; }
+.tm-teams-table tr.is-picked > * { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tm-teams-table .is-late { color: var(--danger); font-weight: 700; }
+.tm-team-pick { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--text-sub); }

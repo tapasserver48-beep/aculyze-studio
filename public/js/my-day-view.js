@@ -2,6 +2,7 @@
  * Tasks › My day (Tasks redesign stage 2): your own open tasks by when they are due:
  * Late, Today, This week, Later, No due date; then what you finished in the last 7 days.
  * One tap to start or finish a task; the task panel still has every other status.
+ * "Waiting on others" lists open tasks you gave to someone else (stage 3).
  */
 import { PRIORITY_LABEL, STATUS_LABEL, PENDING_REASON_LABEL, escapeHtml as esc, isOpen, shortDate } from './work-ui.js';
 
@@ -112,9 +113,24 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
             <div class="md-actions"><button type="button" class="utility-secondary md-btn" data-md-undo="${esc(t.id)}" ${busy.has(t.id) ? 'disabled' : ''}>Undo</button></div>
           </li>`).join('')}</ul></details>`
       : '';
-    const wasOpen = list.querySelector('.md-done-list')?.open;
-    list.innerHTML = body + doneHtml;
-    if (wasOpen && list.querySelector('.md-done-list')) list.querySelector('.md-done-list').open = true;
+    const me = (getUser() || {}).id;
+    const given = getTasks().filter((t) => isOpen(t) && t.assigned_by_id === me && t.assigned_to_type === 'human' && t.assigned_to_id !== me)
+      .sort((a, b) => (Number(a.due_date) || Infinity) - (Number(b.due_date) || Infinity));
+    const givenHtml = given.length
+      ? `<details class="md-done-list md-given"><summary>Waiting on others <span class="cs-tab-count">${given.length}</span></summary>
+          <ul class="md-rows">${given.slice(0, 50).map((t) => {
+            const late = dayGroup(t, now) === 'late';
+            const bits = [esc(personName(t.assigned_to_id))];
+            const w = when(t, now);
+            if (w) bits.push(`<span class="${late ? 'md-late' : ''}">${esc(w)}</span>`);
+            if (t.status !== 'todo') bits.push(`<span class="md-status md-status-${t.status}">${esc((t.status === 'pending' && t.pending_reason ? PENDING_REASON_LABEL[t.pending_reason] : STATUS_LABEL[t.status]) || t.status)}</span>`);
+            return `<li class="md-row${late ? ' is-late' : ''}"><button type="button" class="md-title" data-md-open="${esc(t.id)}">${esc(t.title || 'Untitled')}</button>
+              <p class="md-meta">${bits.join('<span aria-hidden="true"> · </span>')}</p></li>`;
+          }).join('')}</ul></details>`
+      : '';
+    const keep = [...list.querySelectorAll('details')].filter((d) => d.open).map((d) => d.className);
+    list.innerHTML = body + givenHtml + doneHtml;
+    list.querySelectorAll('details').forEach((d) => { if (keep.includes(d.className)) d.open = true; });
     return summary;
   }
 

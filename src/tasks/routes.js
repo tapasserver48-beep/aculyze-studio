@@ -137,7 +137,8 @@ function createTasksRouter({ dataDir }) {
       const users = await authStore.listUsers(dataDir);
       const employees = await listEmployees(dataDir);
       const people = [
-        ...users.map(u => ({ id: u.id, name: u.name || u.email || 'Unnamed', kind: 'human', role: u.role || 'employee' })),
+        // managerId: teams on Tasks › My team and Company (Tasks redesign stage 3).
+        ...users.map(u => ({ id: u.id, name: u.name || u.email || 'Unnamed', kind: 'human', role: u.role || 'employee', managerId: u.managerId || null })),
         ...employees
           .filter(e => e.employee_type === 'ai' && e.status === 'active')
           .map(e => ({ id: e.id, name: e.name, kind: 'ai', role: e.designation || 'AI employee', code: e.employee_code })),

@@ -29,10 +29,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet" />
-  <link rel="stylesheet" href="css/aculyze-studio.css?v=20261225a" />
-  <link rel="stylesheet" href="css/work.css?v=20261225a" />
-  <link rel="stylesheet" href="css/theme-aurora.css?v=20261225a" />
-  <link rel="stylesheet" href="css/ui.css?v=20261225a" />
+  <link rel="stylesheet" href="css/aculyze-studio.css?v=20261226a" />
+  <link rel="stylesheet" href="css/work.css?v=20261226a" />
+  <link rel="stylesheet" href="css/theme-aurora.css?v=20261226a" />
+  <link rel="stylesheet" href="css/ui.css?v=20261226a" />
 </head>
 <body data-view="home">
   <div id="app" class="app">
@@ -958,9 +958,10 @@
                 </div>
               </header>
 
-              <div class="cs-tabs" role="tablist" aria-label="Tasks">
+              <div class="cs-tabs" role="tablist" aria-label="Tasks" id="tmTabs" hidden>
                 <button type="button" role="tab" id="tmTabDay" data-tm-tab="day" aria-controls="tmPanelDay" aria-selected="true">My day</button>
-                <button type="button" role="tab" id="tmTabAll" data-tm-tab="all" aria-controls="tmPanelAll" aria-selected="false" tabindex="-1">All tasks</button>
+                <button type="button" role="tab" id="tmTabTeam" data-tm-tab="team" aria-controls="tmPanelAll" aria-selected="false" tabindex="-1" hidden>My team</button>
+                <button type="button" role="tab" id="tmTabCompany" data-tm-tab="company" aria-controls="tmPanelAll" aria-selected="false" tabindex="-1" hidden>Company</button>
               </div>
 
               <!-- My day (Tasks redesign stage 2): your own open tasks by when they are due -->
@@ -980,7 +981,9 @@
                 <div id="mdList"></div>
               </section>
 
-              <section id="tmPanelAll" role="tabpanel" aria-labelledby="tmTabAll" hidden>
+              <section id="tmPanelAll" role="tabpanel" aria-labelledby="tmTabTeam" hidden>
+              <!-- My team: one card per person; Company: one row per manager's team (Tasks redesign stage 3) -->
+              <div id="tmTeams"></div>
               <section class="wl" aria-label="Open work by state">
                 <div id="tmBar"></div>
                 <div class="wl-legend" id="tmLegend"></div>
@@ -2192,7 +2195,7 @@
   <script type="module" src="js/voice.js"></script>
   <script type="module" src="js/api.js"></script>
   <script type="module" src="js/mascot.js"></script>
-  <script type="module" src="js/aculyze-studio.js?v=20261225a"></script>
+  <script type="module" src="js/aculyze-studio.js?v=20261226a"></script>
   <script type="module" src="js/voice-assistant.js?v=20261216a"></script>
 </body>
 </html>
