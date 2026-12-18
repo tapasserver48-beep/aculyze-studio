@@ -32,12 +32,11 @@ const {
   getMonthlyReport, TASK_STATUS, TASK_PRIORITY
 } = require('./store');
 const { requireUser, requireRole } = require('../auth/authorize');
+const access = require('./access');
 
 const MANAGER_ROLES = ['admin', 'founder', 'manager'];
 const isManager = (user) => !!user && MANAGER_ROLES.includes(user.role);
-/** The human who asked for the task (assigned it, or started its AI run). */
-const isRequester = (task, user) => !!user && !!task
-  && ((task.assigned_by_type !== 'ai' && task.assigned_by_id === user.id) || task.initiating_user_id === user.id);
+const { isRequester } = access;
 
 // Fields a PATCH /:id may change. Assignees may only move their own work
 // forward; managers may also re-plan and reassign.
@@ -109,9 +108,9 @@ function createTasksRouter({ dataDir }) {
   // Non-managers only see stats for tasks assigned to them.
   router.get('/summary', requireUser, async (req, res) => {
     try {
-      const filters = { limit: 10000 };
-      if (!isManager(req.user)) filters.assignedTo = req.user.id;
-      const allTasks = await listTasks(dataDir, filters);
+      // Counts over the tasks this person may see (Tasks redesign stage 4).
+      const a = await access.accessFor(dataDir, req.user);
+      const allTasks = (await listTasks(dataDir, { limit: 10000 })).filter((t) => access.canSee(t, req.user, a));
       const count = (pred) => allTasks.filter(pred).length;
       const stats = {
         total: allTasks.length,
@@ -152,16 +151,24 @@ function createTasksRouter({ dataDir }) {
   // List tasks (with optional filters). Non-managers only see their own tasks.
   router.get('/', requireUser, async (req, res) => {
     try {
+      const a = await access.accessFor(dataDir, req.user);
+      const limit = req.query.limit ? Number(req.query.limit) : 100;
+      const offset = req.query.offset ? Number(req.query.offset) : 0;
       const filters = {
-        assignedTo: isManager(req.user) ? req.query.assignedTo : undefined,
-        // Non-managers see tasks assigned to them plus tasks they asked for.
-        visibleTo: isManager(req.user) ? undefined : req.user.id,
+        assignedTo: a.manager ? req.query.assignedTo : undefined,
+        // Employees: tasks assigned to them plus tasks they gave.
+        visibleTo: a.manager ? undefined : req.user.id,
         status: req.query.status,
         priority: req.query.priority,
         employeeType: req.query.employeeType,
-        limit: req.query.limit ? Number(req.query.limit) : 100,
-        offset: req.query.offset ? Number(req.query.offset) : 0,
+        limit,
+        offset,
       };
+      if (a.manager && !a.all) {
+        // Managers: their own, their team's and the ones they gave (Tasks redesign stage 4).
+        const seen = (await listTasks(dataDir, { ...filters, limit: 10000, offset: 0 })).filter((t) => access.canSee(t, req.user, a));
+        return res.json({ tasks: seen.slice(offset, offset + limit) });
+      }
       const tasks = await listTasks(dataDir, filters);
       res.json({ tasks });
     } catch (err) {
@@ -175,12 +182,7 @@ function createTasksRouter({ dataDir }) {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });
 
-      // Authorization check
-      const user = req.user;
-      const taskOwner = task.assigned_to_type === 'human' && task.assigned_to_id === user.id;
-      const isAdmin = user.role === 'admin' || user.role === 'founder' || user.role === 'manager';
-
-      if (!taskOwner && !isAdmin && !isRequester(task, user)) {
+      if (!access.canSee(task, req.user, await access.accessFor(dataDir, req.user))) {
         return res.status(403).json({ error: 'Access denied' });
       }
 
@@ -204,12 +206,8 @@ function createTasksRouter({ dataDir }) {
         return res.status(401).json({ error: 'Authentication required' });
       }
 
-      // Human can access tasks they're assigned to
-      const isOwner = task.assigned_to_type === 'human' && task.assigned_to_id === req.user.id;
-      const isAdmin = req.user.role === 'admin' || req.user.role === 'founder' || req.user.role === 'manager';
-      
       // X-AI-Employee-Id is never trusted: a browser could forge it.
-      if (!isOwner && !isAdmin) {
+      if (!access.canSee(task, req.user, await access.accessFor(dataDir, req.user))) {
         return res.status(403).json({ error: 'Access denied' });
       }
 
@@ -231,10 +229,10 @@ function createTasksRouter({ dataDir }) {
       if (typeof assignedTo === 'object' && (!['human', 'ai'].includes(assignedTo.type) || !assignedTo.id)) {
         return res.status(422).json({ error: 'Invalid assignedTo' });
       }
-      const roles = require('../auth/roles');
-      if (assignedTo && assignedTo.type === 'ai' && !roles.canGiveAiWork(req.user)) {
-        return res.status(403).json({ error: roles.AI_WORK_REFUSED });
-      }
+      // Employees give tasks to themselves; managers to themselves and their team (stage 4).
+      const target = typeof assignedTo === 'object' ? assignedTo : { type: 'human', id: String(assignedTo) };
+      const refused = access.assignRefusal(target, req.user, await access.accessFor(dataDir, req.user));
+      if (refused) return res.status(403).json({ error: refused });
 
       const task = await createTask(dataDir, {
         title,
@@ -256,18 +254,22 @@ function createTasksRouter({ dataDir }) {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });
 
-      // Authorization: owner, manager, or admin
+      // The assignee moves it forward; whoever manages it (stage 4 rules) may also re-plan it.
       const user = req.user;
-      const isOwner = task.assigned_to_type === 'human' && task.assigned_to_id === user.id;
-      const isAdmin = user.role === 'admin' || user.role === 'founder' || user.role === 'manager';
-
-      if (!isOwner && !isAdmin) {
+      const a = await access.accessFor(dataDir, user);
+      const manages = access.canManage(task, user, a);
+      if (!access.isOwner(task, user) && !manages) {
         return res.status(403).json({ error: 'Access denied' });
       }
 
-      const picked = pickTaskUpdates(req.body || {}, isAdmin ? MANAGER_EDITABLE : OWNER_EDITABLE);
+      const picked = pickTaskUpdates(req.body || {}, manages ? MANAGER_EDITABLE : OWNER_EDITABLE);
       if (picked.error) return res.status(422).json({ error: picked.error });
       if (!Object.keys(picked.updates).length) return res.status(422).json({ error: 'No editable fields supplied' });
+      const u = picked.updates;
+      if ((u.assigned_to_id && u.assigned_to_id !== task.assigned_to_id) || (u.assigned_to_type && u.assigned_to_type !== task.assigned_to_type)) {
+        const refused = access.assignRefusal({ type: u.assigned_to_type || task.assigned_to_type, id: u.assigned_to_id || task.assigned_to_id }, user, a);
+        if (refused) return res.status(403).json({ error: refused });
+      }
       const updated = await updateTask(dataDir, req.params.id, picked.updates);
       res.json({ task: updated });
     } catch (err) {
@@ -291,10 +293,10 @@ function createTasksRouter({ dataDir }) {
     try {
       const employeeId = req.params.id;
       const user = req.user;
-      const isAdmin = user.role === 'admin' || user.role === 'founder' || user.role === 'manager';
+      const a = await access.accessFor(dataDir, user);
 
-      // Authorization: can only see own tasks unless admin
-      if (employeeId !== user.id && !isAdmin) {
+      // Your own tasks; a manager also their team's; founders and admins anyone's.
+      if (employeeId !== user.id && !a.all && !a.team.has(employeeId)) {
         return res.status(403).json({ error: 'Access denied' });
       }
 
@@ -313,7 +315,14 @@ function createTasksRouter({ dataDir }) {
       const employeeId = req.query.employeeId || null;
       const employeeType = req.query.employeeType || null;
 
-      const report = await getMonthlyReport(dataDir, { year, month, employeeId, employeeType });
+      // Managers: their own and their team's tasks only (stage 4).
+      const a = await access.accessFor(dataDir, req.user);
+      let assigneeIds = null;
+      if (!a.all) {
+        assigneeIds = [req.user.id, ...a.team];
+        if (employeeId && !assigneeIds.includes(employeeId)) return res.status(403).json({ error: 'Access denied' });
+      }
+      const report = await getMonthlyReport(dataDir, { year, month, employeeId, employeeType, assigneeIds });
       res.json({ report });
     } catch (err) {
       res.status(500).json({ error: String(err.message || err).slice(0, 200) });
@@ -326,12 +335,8 @@ function createTasksRouter({ dataDir }) {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });
 
-      // Authorization: task owner, manager, or admin can comment
-      const user = req.user;
-      const taskOwner = task.assigned_to_type === 'human' && task.assigned_to_id === user.id;
-      const isAdmin = user.role === 'admin' || user.role === 'founder' || user.role === 'manager';
-
-      if (!taskOwner && !isAdmin && !isRequester(task, user)) {
+      // Whoever may see the task may comment on it.
+      if (!access.canSee(task, req.user, await access.accessFor(dataDir, req.user))) {
         return res.status(403).json({ error: 'Access denied: cannot comment on this task' });
       }
 
@@ -355,8 +360,7 @@ function createTasksRouter({ dataDir }) {
     try {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });
-      const isOwner = task.assigned_to_type === 'human' && task.assigned_to_id === req.user.id;
-      if (!isOwner && !isManager(req.user) && !isRequester(task, req.user)) return res.status(403).json({ error: 'Access denied' });
+      if (!access.canSee(task, req.user, await access.accessFor(dataDir, req.user))) return res.status(403).json({ error: 'Access denied' });
       res.json({ comments: await getTaskComments(dataDir, req.params.id) });
     } catch (err) {
       res.status(500).json({ error: String(err.message || err).slice(0, 200) });
@@ -369,28 +373,8 @@ function createTasksRouter({ dataDir }) {
       const task = await getTask(dataDir, req.params.id);
       if (!task) return res.status(404).json({ error: 'Task not found' });
 
-      // Check for human user first (authenticated via session)
-      if (req.user && req.authUid) {
-        const user = req.user;
-        const taskOwner = task.assigned_to_type === 'human' && task.assigned_to_id === user.id;
-        const isAdmin = user.role === 'admin' || user.role === 'founder' || user.role === 'manager';
-
-        if (taskOwner || isAdmin || isRequester(task, user)) {
-          const activity = await getTaskActivity(dataDir, req.params.id);
-          return res.json({ activity });
-        }
-      }
-
-      // AI access to activity requires authenticated user with proper authorization
-      if (req.user) {
-        const user = req.user;
-        const taskOwner = task.assigned_to_type === 'human' && task.assigned_to_id === user.id;
-        const isAdmin = user.role === 'admin' || user.role === 'founder' || user.role === 'manager';
-        
-        if (taskOwner || isAdmin || isRequester(task, user)) {
-          const activity = await getTaskActivity(dataDir, req.params.id);
-          return res.json({ activity });
-        }
+      if (access.canSee(task, req.user, await access.accessFor(dataDir, req.user))) {
+        return res.json({ activity: await getTaskActivity(dataDir, req.params.id) });
       }
 
       return res.status(403).json({ error: 'Access denied' });

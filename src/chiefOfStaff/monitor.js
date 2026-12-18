@@ -70,8 +70,8 @@ async function resolveScope(dataDir, userId) {
     throw err;
   }
   const chiefId = await getChiefId(dataDir);
-  const registry = await buildRegistry(dataDir, chiefId, authority.role);
-  return { chiefId, registry };
+  const registry = await buildRegistry(dataDir, chiefId, authority.role, authority.user);
+  return { chiefId, registry, user: authority.user };
 }
 
 /**
@@ -79,8 +79,11 @@ async function resolveScope(dataDir, userId) {
  * plus the tasks that need attention.
  */
 async function getStaffOverview({ dataDir, userId, now = Date.now() }) {
-  const { registry } = await resolveScope(dataDir, userId);
-  const tasks = await listTasks(dataDir, { limit: 10000 });
+  const { registry, user } = await resolveScope(dataDir, userId);
+  // Only tasks this person may see (a manager: their own, their team's, the ones they gave).
+  const access = require('../tasks/access');
+  const a = await access.accessFor(dataDir, user);
+  const tasks = (await listTasks(dataDir, { limit: 10000 })).filter((t) => access.canSee(t, user, a));
   const byAssignee = new Map();
   for (const t of tasks) {
     if (!byAssignee.has(t.assigned_to_id)) byAssignee.set(t.assigned_to_id, []);

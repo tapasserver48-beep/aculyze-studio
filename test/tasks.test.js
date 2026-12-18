@@ -42,6 +42,9 @@ async function test(name, fn) {
   const boss = await mk('Maya', 'manager');
   const asha = await mk('Asha', 'employee');
   const ravi = await mk('Ravi', 'employee');
+  const zed = await mk('Zed', 'employee'); // in nobody's team
+  // Asha and Ravi report to Maya (Admin › Manager): her team (Tasks redesign stage 4).
+  for (const u of [asha, ravi]) await authStore.updateUser(dataDir, u.id, { managerId: boss.id });
 
   const app = express();
   app.use(express.json());
@@ -128,7 +131,7 @@ async function test(name, fn) {
     assert.strictEqual((await call('PATCH', `/${first.id}`, boss, { due_date: 'soon' })).status, 422);
     assert.strictEqual((await call('PATCH', `/${first.id}`, boss, { title: '   ' })).status, 422);
   });
-  await test('an employee sees their own tasks and the ones they asked for; a manager sees all', async () => {
+  await test('an employee sees their own tasks and the ones they asked for; a manager sees their team\'s', async () => {
     const titles = async (u) => (await call('GET', '/', u)).body.tasks.map((t) => t.title).sort();
     assert.deepStrictEqual(await titles(asha), ['Call Metro Tiles', 'Done one']);
     assert.deepStrictEqual(await titles(ravi), ['Ravi one', 'Send price list']);
@@ -147,11 +150,9 @@ async function test(name, fn) {
     assert.strictEqual((await call('GET', '/task-missing', boss)).status, 404);
   });
   await test('the people list says who each person reports to (My team, Company)', async () => {
-    await authStore.updateUser(dataDir, asha.id, { managerId: boss.id });
     const people = (await call('GET', '/people', ravi)).body.people;
     assert.strictEqual(people.find((p) => p.id === asha.id).managerId, boss.id);
-    assert.strictEqual(people.find((p) => p.id === ravi.id).managerId, null);
-    await authStore.updateUser(dataDir, asha.id, { managerId: null });
+    assert.strictEqual(people.find((p) => p.id === zed.id).managerId, null);
   });
   await test('marking a task done records when; opening it again clears that (My day, monthly report)', async () => {
     const t = (await call('POST', '/', asha, { title: 'Send the brochure', assignedTo: { type: 'human', id: asha.id } })).body.task;
@@ -187,6 +188,51 @@ async function test(name, fn) {
     const rep = await call('GET', '/reports/monthly', boss);
     assert.strictEqual(rep.status, 200);
     assert.ok(rep.body.report.stats.total >= 3);
+  });
+
+  console.log('who gives and sees which tasks (Tasks redesign stage 4)');
+  await test('employees give tasks only to themselves', async () => {
+    const r = await call('POST', '/', ravi, { title: 'Call Asha back', assignedTo: { type: 'human', id: asha.id } });
+    assert.deepStrictEqual([r.status, /only to yourself/.test(r.body.error)], [403, true]);
+    assert.strictEqual((await call('POST', '/', ravi, { title: 'My own', assignedTo: ravi.id })).status, 201);
+  });
+  let zeds;
+  await test('managers give tasks to themselves and their team; founders and admins to anyone', async () => {
+    assert.strictEqual((await call('POST', '/', boss, { title: 'For Asha', assignedTo: { type: 'human', id: asha.id } })).status, 201);
+    assert.strictEqual((await call('POST', '/', boss, { title: 'For me', assignedTo: { type: 'human', id: boss.id } })).status, 201);
+    const out = await call('POST', '/', boss, { title: 'For Zed', assignedTo: { type: 'human', id: zed.id } });
+    assert.deepStrictEqual([out.status, /yourself and the people in your team/.test(out.body.error)], [403, true]);
+    const a = await call('POST', '/', admin, { title: 'For Zed', assignedTo: { type: 'human', id: zed.id } });
+    assert.strictEqual(a.status, 201);
+    zeds = a.body.task;
+  });
+  await test('a manager cannot see, open, change or report on work outside their team', async () => {
+    const list = (await call('GET', '/', boss)).body.tasks;
+    assert.ok(!list.some((t) => t.id === zeds.id), 'not in the list');
+    assert.ok(list.some((t) => t.title === 'For me') && list.some((t) => t.title === 'For Asha'));
+    for (const [m, u] of [['GET', `/${zeds.id}`], ['GET', `/${zeds.id}/comments`], ['GET', `/${zeds.id}/activity`], ['GET', `/ai/${zeds.id}`], ['GET', `/employee/${zed.id}`], ['GET', `/reports/monthly?employeeId=${zed.id}`]]) {
+      assert.strictEqual((await call(m, u, boss)).status, 403, `${m} ${u}`);
+    }
+    assert.strictEqual((await call('PATCH', `/${zeds.id}`, boss, { status: 'completed' })).status, 403);
+    assert.strictEqual((await call('POST', `/${zeds.id}/comments`, boss, { content: 'Hi' })).status, 403);
+    const rep = (await call('GET', '/reports/monthly', boss)).body.report.stats;
+    assert.ok(!Object.keys(rep.by_employee).includes(`human:${zed.id}`), 'the report leaves out other teams');
+    assert.ok(Object.keys(rep.by_employee).includes(`human:${asha.id}`));
+    assert.strictEqual((await call('GET', `/${zeds.id}`, admin)).status, 200);
+    assert.strictEqual((await call('GET', `/employee/${zed.id}`, admin)).status, 200);
+  });
+  await test('a manager may not hand team work to someone outside the team', async () => {
+    const t = (await call('POST', '/', boss, { title: 'Move me', assignedTo: { type: 'human', id: asha.id } })).body.task;
+    assert.strictEqual((await call('PATCH', `/${t.id}`, boss, { assigned_to_id: zed.id })).status, 403);
+    assert.strictEqual((await call('PATCH', `/${t.id}`, boss, { assigned_to_id: ravi.id })).status, 200);
+    assert.strictEqual((await call('PATCH', `/${t.id}`, admin, { assigned_to_id: zed.id })).status, 200);
+    assert.strictEqual((await call('GET', `/${t.id}`, boss)).status, 200, 'still visible: she gave it');
+  });
+  await test('tasks someone gave before these rules stay visible to them', async () => {
+    const old = await store.createTask(dataDir, { title: 'Given before', assignedTo: { type: 'human', id: zed.id }, assignedBy: { type: 'human', id: ravi.id } });
+    assert.ok((await call('GET', '/', ravi)).body.tasks.some((t) => t.id === old.id));
+    assert.strictEqual((await call('GET', `/${old.id}`, ravi)).status, 200);
+    assert.strictEqual((await call('PATCH', `/${old.id}`, ravi, { status: 'completed' })).status, 403, 'but only the assignee moves it');
   });
 
   server.close();

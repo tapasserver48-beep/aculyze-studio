@@ -132,6 +132,22 @@ async function main() {
       comments.some(c => c.author_id === chiefId && /follow-up/.test(c.content)));
     const stillFresh = await tasksStore.getTask(dataDir, fresh.id);
     check('16 cannot reassign work to the Chief itself', stillFresh.assigned_to_id === employee.id);
+
+    /* ---- a manager reaches only their own team (Tasks redesign stage 4) ---- */
+    const boss = await authStore.createUser(dataDir, { name: 'Maya', email: 'maya@staff.test', password: PW, role: 'manager' });
+    const mine = await authStore.createUser(dataDir, { name: 'Asha', email: 'asha@staff.test', password: PW, role: 'employee' });
+    await authStore.updateUser(dataDir, mine.id, { managerId: boss.id });
+    const ashaLate = await tasksStore.createTask(dataDir, { title: 'Asha late', assignedTo: { type: 'human', id: mine.id }, assignedBy: by, dueDate: new Date(Date.now() - 2 * DAY).toISOString() });
+    const otherLate = await tasksStore.createTask(dataDir, { title: 'Other late', assignedTo: { type: 'human', id: employee.id }, assignedBy: by, dueDate: new Date(Date.now() - 2 * DAY).toISOString() });
+    const mov = await monitor.getStaffOverview({ dataDir, userId: boss.id });
+    const people = mov.staff.filter((s) => s.kind === 'human').map((s) => s.name).sort();
+    check('17 manager sees themselves and their team only', JSON.stringify(people) === JSON.stringify(['Asha', 'Maya']), JSON.stringify(people));
+    check('18 needs attention: team work only',
+      mov.attention.some((x) => x.task_id === ashaLate.id) && !mov.attention.some((x) => x.task_id === otherLate.id) && !mov.attention.some((x) => x.task_id === overdue.id));
+    const res = await monitor.applyFollowups({ dataDir, userId: boss.id, actions: [{ taskId: otherLate.id, type: 'nudge' }, { taskId: ashaLate.id, type: 'nudge' }] });
+    check('19 follow-ups outside the team are refused', res.applied === 1 && res.results[0].ok === false, JSON.stringify(res.results));
+    const fov = await monitor.getStaffOverview({ dataDir, userId: founder.id });
+    check('20 the founder still sees everyone', ['Asha', 'Employee', 'Maya'].every((n) => fov.staff.some((s) => s.name === n)));
   } finally {
     server.close();
     fs.rmSync(dataDir, { recursive: true, force: true });

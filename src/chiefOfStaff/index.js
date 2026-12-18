@@ -97,7 +97,7 @@ async function checkDelegationAuthority(dataDir, userId) {
  * Filtering assignees by delegation role was wrong: a manager delegating to an
  * employee is exactly the normal case, so every assignable human is listed.
  */
-async function buildRegistry(dataDir, chiefId, initiatorRole = 'founder') {
+async function buildRegistry(dataDir, chiefId, initiatorRole = 'founder', initiator = null) {
   const employees = await listEmployees(dataDir);
   const humans = await authStore.listUsers(dataDir);
 
@@ -114,9 +114,12 @@ async function buildRegistry(dataDir, chiefId, initiatorRole = 'founder') {
       skills: Array.isArray(e.capabilities) ? e.capabilities : [],
     }));
 
-  // Brief §4: never assign outside the initiating user's authority.
+  // Brief §4: never assign outside the initiating user's authority. A manager's authority is
+  // themselves and their own team (Tasks redesign stage 4, src/tasks/access.js).
+  const team = initiator ? await require('../tasks/access').delegationTeam(dataDir, initiator) : null;
   const human = humans
-    .filter(u => canAssignRole(initiatorRole, u.role || 'employee'))
+    .filter(u => canAssignRole(initiatorRole, u.role || 'employee') || (team && u.id === initiator.id))
+    .filter(u => !team || team.has(u.id))
     .map(u => ({
       id: u.id,
       code: null,
@@ -310,7 +313,7 @@ async function draftPlan({ dataDir, input, userId, modelCall = null }) {
   }
 
   const chiefId = await getChiefId(dataDir);
-  const registry = await buildRegistry(dataDir, chiefId, authority.role);
+  const registry = await buildRegistry(dataDir, chiefId, authority.role, authority.user);
   registry.chiefId = chiefId;
 
   const startedAt = Date.now();

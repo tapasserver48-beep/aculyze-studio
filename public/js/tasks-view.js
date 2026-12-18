@@ -514,7 +514,11 @@ export function initTasksView({ toast, confirm, getUser }) {
   function peopleOptions(selected, withAi = false) {
     const sorted = [...state.people.values()].sort((a, b) => a.name.localeCompare(b.name));
     const opt = (p) => `<option value="${esc(p.kind)}:${esc(p.id)}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)}</option>`;
-    const humans = sorted.filter((p) => p.kind === 'human').map(opt).join('');
+    // Only people you may give tasks to (stage 4; the server checks too). The current
+    // assignee stays in the list so an existing task still shows who has it.
+    const me = user().id;
+    const may = (p) => isLeader() || p.id === me || p.id === selected || (canManage() && p.managerId === me);
+    const humans = sorted.filter((p) => p.kind === 'human' && may(p)).map(opt).join('');
     return `<option value="" disabled ${selected ? '' : 'selected'}>Choose someone</option>`
       + (withAi ? `<optgroup label="People">${humans}</optgroup><optgroup label="AI employees">${sorted.filter((p) => p.kind === 'ai').map(opt).join('')}</optgroup>` : humans);
   }

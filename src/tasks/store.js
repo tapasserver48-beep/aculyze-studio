@@ -481,7 +481,7 @@ async function getTaskComments(dataDir, taskId) {
 
 // ---------- Reports ----------
 
-async function getMonthlyReport(dataDir, { employeeId, employeeType, year, month }) {
+async function getMonthlyReport(dataDir, { employeeId, employeeType, year, month, assigneeIds = null }) {
   // `month` is 1-based (1 = January); Date() months are 0-based.
   const from = new Date(year, month - 1, 1).getTime();
   const to = new Date(year, month, 0).getTime() + 86399999;
@@ -494,6 +494,11 @@ async function getMonthlyReport(dataDir, { employeeId, employeeType, year, month
   }
   if (employeeType) {
     filtered = filtered.filter(t => t.assigned_to_type === employeeType);
+  }
+  // A manager's report: their own and their team's tasks only.
+  if (Array.isArray(assigneeIds)) {
+    const ids = new Set(assigneeIds);
+    filtered = filtered.filter(t => t.assigned_to_type === 'human' && ids.has(t.assigned_to_id));
   }
 
   const stats = {
