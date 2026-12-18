@@ -1275,6 +1275,8 @@ export const controlsDashboard = () => agentJson('/api/controls');
 export const controlsPauseAll = (paused) => agentJson('/api/controls/pause-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused }) });
 export const controlsSetAgent = (id, patch) => agentJson(`/api/controls/agents/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
 export const controlsStopRun = (id) => agentJson(`/api/controls/runs/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+/** Reliability dashboard (Phase 06): the six measures for the last 7 or 30 days. */
+export const reliabilitySummary = (days = 7) => agentJson(`/api/reliability/summary?days=${days === 30 ? 30 : 7}`);
 
 /* ---------------- Meeting Prep ---------------- */
 export const meetingsUpcoming = () => agentJson('/api/meetings/upcoming');

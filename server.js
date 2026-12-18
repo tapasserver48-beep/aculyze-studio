@@ -1259,6 +1259,8 @@ app.use('/api/research', require('./src/research/routes').createResearchRouter({
 
 // ============ AGENT CONTROLS (dashboard, pause switches, cost limits, stop) ============
 app.use('/api/controls', require('./src/agentControls/routes').createControlsRouter({ dataDir: DATA_DIR }));
+// Reliability dashboard (Phase 06): the six measures from the event log, admins only.
+app.use('/api/reliability', require('./src/reliability/routes').createReliabilityRouter());
 
 // ============ MEETING PREP (calendar + web research → prep briefs) ============
 app.use('/api/meetings', require('./src/meetings/routes').createMeetingsRouter({ dataDir: DATA_DIR, llm: provider, searchProvider: researchSearchProvider }));
@@ -1386,6 +1388,8 @@ initStorage()
       require('./src/broadcasts/worker').createBroadcastWorker({ dataDir: DATA_DIR }).start();
       // Sales Health clock: LMS activity sync every 15 minutes, plus its Inbox alerts.
       require('./src/salesHealth/service').startScheduler(DATA_DIR);
+      // Reliability alerts: admins hear when the same thing fails twice in a row.
+      require('./src/reliability/alerts').startScheduler(DATA_DIR);
       console.log(`  Provider : ${router.providerName}`);
       if (router.providerName === 'lmstudio') console.log(`  LM Studio: ${router.lmstudioBaseUrl}`);
       console.log(`  Langfuse : ${observability.configured ? 'tracing enabled' : 'disabled'}`);

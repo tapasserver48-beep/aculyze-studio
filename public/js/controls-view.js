@@ -6,13 +6,36 @@
 
 import { controlsDashboard, controlsPauseAll, controlsSetAgent, controlsStopRun } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
+import { initReliabilityView } from './reliability-view.js';
 
 export function initControlsView({ toast, confirm }) {
   const $ = (id) => document.getElementById(id);
   const root = $('view-controls');
   if (!root) return { onOpen: () => {}, onClose: () => {} };
 
-  const state = { data: null, poll: null, editing: null };
+  const state = { data: null, poll: null, editing: null, tab: 'agents' };
+  const reliability = initReliabilityView($('relRoot'));
+
+  /** Two tabs: the AI employees (live, polled) and Reliability (on request). */
+  function setTab(tab, focus = false) {
+    state.tab = tab;
+    root.querySelectorAll('[data-ac-tab]').forEach((b) => {
+      const on = b.dataset.acTab === tab;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    });
+    $('acPanelAgents').hidden = tab !== 'agents';
+    $('acPanelRel').hidden = tab !== 'reliability';
+    $('acRefresh').hidden = tab !== 'agents';
+    if (tab === 'reliability') reliability.load();
+  }
+  root.querySelector('[role="tablist"]').addEventListener('click', (e) => { const b = e.target.closest('[data-ac-tab]'); if (b) setTab(b.dataset.acTab); });
+  root.querySelector('[role="tablist"]').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    setTab(state.tab === 'agents' ? 'reliability' : 'agents', true);
+  });
 
   function fmt(n) {
     n = Number(n) || 0;
@@ -121,7 +144,7 @@ export function initControlsView({ toast, confirm }) {
   function startPoll() {
     stopPoll();
     state.poll = setInterval(() => {
-      if (root.classList.contains('active') && !document.activeElement?.matches('[data-limit]')) load();
+      if (root.classList.contains('active') && state.tab === 'agents' && !document.activeElement?.matches('[data-limit]')) load();
     }, 5000);
   }
   function stopPoll() { if (state.poll) clearInterval(state.poll); state.poll = null; }
