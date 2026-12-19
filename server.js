@@ -1271,7 +1271,7 @@ app.use('/api/data', require('./src/data/routes').createDataRouter({ llm: provid
 // ============ SALES DEVELOPMENT REP (account research + outreach drafting) ============
 app.use('/api/sdr', require('./src/sdr/routes').createSdrRouter({ searchProvider: researchSearchProvider, llm: provider, dataDir: DATA_DIR }));
 // Lead finder: find local businesses (OpenStreetMap, web search; Google Places when GOOGLE_PLACES_KEY is set).
-app.use('/api/leads', require('./src/leadFinder/routes').createLeadFinderRouter({ dataDir: DATA_DIR, searchProvider: researchSearchProvider }));
+app.use('/api/leads', require('./src/leadFinder/routes').createLeadFinderRouter({ dataDir: DATA_DIR, searchProvider: researchSearchProvider, llm: provider }));
 
 // ============ DECK DESIGNER (brief → themed, editable PowerPoint) ============
 app.use('/api/deck', require('./src/deck/routes').createDeckRouter({ llm: provider, dataDir: DATA_DIR }));

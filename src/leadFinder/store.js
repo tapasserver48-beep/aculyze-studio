@@ -6,7 +6,8 @@
  *   lead-finder/settings.json        { dailyLimit, about }                    set by admins
  *
  *   Lead   = { id, ownerId, searchId, name, category, address, city, phone, email, website,
- *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt }
+ *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt,
+ *              readStatus, readAt, facts, score, reasons }   (the last five from the browsing agent)
  *   Search = { id, what, where, area, note, found, added, already, sources, createdAt }
  */
 const path = require('path');
@@ -85,6 +86,18 @@ function getSettings(dataDir) {
   const s = docstore.readJson(dataDir, settingsFile(dataDir), null) || {};
   return { ...DEFAULT_SETTINGS, ...(Number.isInteger(s.dailyLimit) ? { dailyLimit: s.dailyLimit } : {}), ...(typeof s.about === 'string' ? { about: s.about } : {}) };
 }
+/** What the browsing agent may change on a lead (stage 2a). Anything else in `patch` is ignored. */
+const AGENT_FIELDS = ['website', 'phone', 'email', 'address', 'facts', 'score', 'reasons', 'readStatus', 'readAt'];
+function updateLead(dataDir, userId, leadId, patch, now = Date.now()) {
+  const doc = read(dataDir, userId);
+  const lead = doc.leads.find((l) => l.id === leadId);
+  if (!lead) return null;
+  for (const k of AGENT_FIELDS) if (patch && patch[k] !== undefined) lead[k] = patch[k];
+  lead.updatedAt = now;
+  write(dataDir, userId, doc);
+  return lead;
+}
+
 /** Only these fields, checked; anything else in the body is ignored. */
 function saveSettings(dataDir, body) {
   const cur = getSettings(dataDir);
@@ -102,4 +115,4 @@ function saveSettings(dataDir, body) {
   return { settings: next };
 }
 
-module.exports = { saveSearch, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };
+module.exports = { saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };

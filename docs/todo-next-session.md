@@ -79,7 +79,10 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
 - [ ] The owner said the plan was too small: the bigger plan is [plan-lead-engine.md](plan-lead-engine.md)
   (8 stages: own data index and website reader, one home for all leads with territories, call
   help, Lead Scout AI employee, visit map, watch and alert, results). Waiting for the owner's OK
-- [ ] Stage 2 of the bigger plan: our own data (business index, safe website reader, score)
+- [x] Stage 2a: the browsing agent (safe browser, reader, AI helper with proof, score with
+  reasons); built and checked 19 Dec
+- [ ] Stage 2b: the business index tables, the move of saved leads into them, the AI line, LinkedIn
+  links and the "Find on LinkedIn" button, the LinkedIn-from-search switch (off)
 - [ ] Someone at the company: confirm TRAI DND and DPDP Act rules before real use
 - [ ] Manager: look at the plan; "what we sell" note (an admin writes it in the page's settings);
   daily limit (default 20 searches a person)

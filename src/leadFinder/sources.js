@@ -229,4 +229,4 @@ async function fromWeb({ searchProvider, what, where, area, note }) {
   return out.map((r) => webLead(r, where)).filter(Boolean);
 }
 
-module.exports = { findArea, filtersFor, overpass, fromOsm, fromGoogle, fromWeb, osmLead, webLead, websiteOf, OVERPASS, UA };
+module.exports = { SKIP_HOSTS, findArea, filtersFor, overpass, fromOsm, fromGoogle, fromWeb, osmLead, webLead, websiteOf, OVERPASS, UA };

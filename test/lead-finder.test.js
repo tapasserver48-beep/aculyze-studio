@@ -135,8 +135,10 @@ const searchProvider = {
     if (u) { req.user = u; req.authUid = u.id; }
     next();
   });
-  app.use('/api/leads', createLeadFinderRouter({ dataDir, searchProvider, fetchImpl: fakeFetch, env: {} }));
-  app.use('/api/leads-g', createLeadFinderRouter({ dataDir, searchProvider, fetchImpl: fakeFetch, env: { GOOGLE_PLACES_KEY: 'test-key' } }));
+  // Websites (stage 2a's browsing agent): none answer here; test/lead-finder-agent.test.js reads real-looking ones.
+  const browserOptions = { transport: async () => ({ status: 404, headers: {}, body: '' }), wait: async () => {} };
+  app.use('/api/leads', createLeadFinderRouter({ dataDir, searchProvider, fetchImpl: fakeFetch, env: {}, browserOptions }));
+  app.use('/api/leads-g', createLeadFinderRouter({ dataDir, searchProvider, fetchImpl: fakeFetch, env: { GOOGLE_PLACES_KEY: 'test-key' }, browserOptions }));
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, url, as, body) => {
@@ -159,7 +161,10 @@ const searchProvider = {
     calls.length = 0;
     const s = await search(asha, { what: 'textile shops', where: 'Coimbatore' });
     assert.strictEqual(s.status, 200);
-    assert.deepStrictEqual(s.events.filter((e) => e.event === 'progress').map((e) => e.data.step), ['map', 'web', 'compare']);
+    const steps = s.events.filter((e) => e.event === 'progress').map((e) => e.data.step);
+    assert.deepStrictEqual(steps.filter((x) => x !== 'read'), ['map', 'web', 'compare']);
+    assert.strictEqual(s.events.filter((e) => e.event === 'lead').length, 25, 'every new lead is read after the result');
+    assert.strictEqual(s.events[s.events.length - 1].event, 'done');
     first = s.result;
     assert.ok(first, JSON.stringify(s.events.slice(-1)));
     assert.strictEqual(first.leads.length, 25);
@@ -219,7 +224,7 @@ const searchProvider = {
     const ok = await call('PUT', '/api/leads/settings', admin, { dailyLimit: 3, about: '  We sell billing software to shops.  ', role: 'founder', evil: 1 });
     assert.deepStrictEqual(ok.body, { dailyLimit: 3, about: 'We sell billing software to shops.' });
     const s = (await call('GET', '/api/leads/settings', asha)).body;
-    assert.deepStrictEqual([s.dailyLimit, s.usedToday, s.canEdit, s.sources], [3, 2, false, { google: false, map: true, web: true }]);
+    assert.deepStrictEqual([s.dailyLimit, s.usedToday, s.canEdit, s.sources], [3, 2, false, { google: false, map: true, web: true, websites: true, ai: false }]);
     assert.strictEqual((await call('GET', '/api/leads/settings', admin)).body.canEdit, true);
     assert.strictEqual((await search(asha, { what: 'schools', where: 'Coimbatore' })).status, 200);
     const over = await search(asha, { what: 'clinics', where: 'Coimbatore' });
@@ -252,7 +257,7 @@ const searchProvider = {
   await test('with a Google Places key: phones, websites and ratings, joined with the map', async () => {
     calls.length = 0;
     const s = await search(admin, { what: 'textile shops', where: 'Coimbatore', area: 'RS Puram' }, '/api/leads-g');
-    assert.deepStrictEqual(s.events.filter((e) => e.event === 'progress').map((e) => e.data.step), ['google', 'map', 'web', 'compare']);
+    assert.deepStrictEqual(s.events.filter((e) => e.event === 'progress' && e.data.step !== 'read').map((e) => e.data.step), ['google', 'map', 'web', 'compare']);
     const g = s.result.leads.find((l) => l.name === 'Sri Lakshmi Textiles Pvt Ltd');
     assert.deepStrictEqual([g.source, g.rating, g.ratingCount, g.phone, g.website], ['google', 4.4, 210, '098430 11111', 'https://srilakshmitex.com']);
     assert.ok(!s.result.leads.some((l) => l.name === 'Sri Lakshmi Textiles'), 'the map copy was joined into the Google one');

@@ -1,6 +1,9 @@
 # Spec: Lead engine (Lead finder, the bigger plan)
 
-Status: **draft for the owner**, 19 Dec 2026. It replaces stages 2 to 4 of
+Status: **approved by the owner** on 19 Dec 2026 ("commit and push the plan and start stage 2").
+Stage 2a (the browsing agent) built 19 Dec: on a real search (textile shops, Coimbatore), leads
+with a phone number went from 4 of 25 to 14 of 25; 7 got a WhatsApp link and 2 an owner's name.
+It replaces stages 2 to 4 of
 [plan-lead-finder.md](plan-lead-finder.md). Stage 1 of that plan (search, Leads list, page in
 Sales) is live (`42e002a`) and stays.
 Phase / stage: Sales. A big plan: 8 stages. Each stage is built, tested, approved and live

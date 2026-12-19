@@ -1383,3 +1383,21 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-settings { margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .lf-credit { margin-top: var(--space-5); font-size: var(--text-xs); color: var(--text-sub); }
 .lf-credit a { color: inherit; }
+/* Lead finder stage 2a: score, owner, website facts (plan: docs/plan-lead-engine.md) */
+.lf-head-right { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); }
+.lf-score { min-width: 34px; height: 26px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--border); color: var(--text-sub); background: var(--surface-2); }
+.lf-score.is-high { color: var(--accent-ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.lf-score.is-mid { color: var(--text); }
+.lf-owner { margin: 4px 0 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
+.lf-owner .material-symbols-outlined { font-size: 18px; color: var(--text-sub); }
+.lf-owner a { color: var(--accent); }
+.lf-about { margin: 2px 0 0; font-size: var(--text-sm); color: var(--text-sub); line-height: 1.45; }
+.lf-chips { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: var(--text-xs); font-weight: 600; color: var(--text-sub); background: var(--surface-2); border: 1px solid var(--border); }
+.lf-socials { margin-top: 0; }
+.lf-reading { margin: 4px 0 0; font-size: var(--text-sm); color: var(--text-sub); font-style: italic; }
+.lf-why { margin-top: 2px; font-size: var(--text-sm); }
+.lf-why summary { cursor: pointer; color: var(--accent); min-height: 32px; display: inline-flex; align-items: center; font-weight: 600; }
+.lf-why ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.lf-why li { display: flex; justify-content: space-between; gap: var(--space-3); color: var(--text-sub); }
+.lf-pts { flex: none; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }

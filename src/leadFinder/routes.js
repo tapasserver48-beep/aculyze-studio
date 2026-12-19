@@ -2,7 +2,9 @@
  * /api/leads — Lead finder (plan: docs/plan-lead-finder.md, stage 1). Page permission `leads`.
  *
  *   POST /search   { what, where, area?, note? } → event stream: progress, then result
- *                    { search, leads, already, area, notes } (or error). Refused past the daily limit.
+ *                    { search, leads, already, area, notes } (or error); then the browsing agent
+ *                    reads each new lead's website: progress (step read) and lead events, then done.
+ *                    Refused past the daily limit.
  *   GET  /         ?scope=mine|team&searchId=   your leads; managers can add their direct team
  *                    (scope=team); admins and founders see everyone's
  *   GET  /searches                               your past searches
@@ -15,11 +17,13 @@ const authStore = require('../auth/store');
 const { accessFor } = require('../tasks/access');
 const store = require('./store');
 const { runSearch } = require('./service');
+const { enrichLeads } = require('./agent');
+const { createBrowser } = require('./agent/browser');
 
 const LEADERS = ['admin', 'founder'];
 const text = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
 
-function createLeadFinderRouter({ dataDir, searchProvider = null, fetchImpl = (...a) => fetch(...a), env = process.env } = {}) {
+function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fetchImpl = (...a) => fetch(...a), env = process.env, browserOptions = {} } = {}) {
   const router = express.Router();
   router.use(requirePage('leads'));
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -36,10 +40,27 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, fetchImpl = (.
 
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(': connected\n\n');
+    let closed = false;
+    res.on('close', () => { closed = true; });
     const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
     try {
       const out = await runSearch({ dataDir, user: req.user, what, where, area, note, searchProvider, fetchImpl, env, onProgress: (p) => send('progress', p) });
       send('result', out);
+      // Stage 2a: read each new lead's own website while the person watches.
+      if (out.leads.length) {
+        const total = out.leads.length;
+        send('progress', { step: 'read', done: 0, total, message: `Reading websites: 0 of ${total}…` });
+        await enrichLeads({
+          dataDir, leads: out.leads, searchProvider, llm, browser: createBrowser(browserOptions),
+          save: (id, patch) => store.updateLead(dataDir, req.user.id, id, patch),
+          isStopped: () => closed,
+          onLead: (lead, done) => {
+            send('lead', lead);
+            send('progress', { step: 'read', done, total, message: done < total ? `Reading websites: ${done} of ${total}…` : 'Done.' });
+          },
+        });
+      }
+      send('done', {});
     } catch (err) {
       send('error', { error: String(err.message || err).slice(0, 300) });
     } finally {
@@ -71,7 +92,7 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, fetchImpl = (.
     res.json({
       dailyLimit: s.dailyLimit, usedToday: store.usedToday(dataDir, req.user.id), about: s.about,
       canEdit: LEADERS.includes(req.user.role),
-      sources: { google: !!env.GOOGLE_PLACES_KEY, map: true, web: !!searchProvider },
+      sources: { google: !!env.GOOGLE_PLACES_KEY, map: true, web: !!searchProvider, websites: true, ai: !!llm },
     });
   });
 

@@ -1789,8 +1789,12 @@ export async function healthRemoveLeave(id) { return authRequest(sh(`/leave/${en
 export async function healthSaveSettings(settings) { return authRequest(sh('/admin/settings'), { method: 'PUT', body: settings }); }
 
 /* ---------------- Lead finder ---------------- */
-/** Run a search (streamed): onProgress({step, message}). Resolves with { search, leads, already, area, notes }. */
-export async function leadsSearch(body, { signal, onProgress } = {}) {
+/**
+ * Run a search (streamed). onProgress({step, message, done, total}); onResult(result) as soon as the
+ * leads are saved; onLead(lead) as the browsing agent finishes reading each website.
+ * Resolves with the result { search, leads, already, area, notes } when everything is done.
+ */
+export async function leadsSearch(body, { signal, onProgress, onResult, onLead } = {}) {
   let res;
   try {
     res = await fetch('/api/leads/search', {
@@ -1823,7 +1827,8 @@ export async function leadsSearch(body, { signal, onProgress } = {}) {
       let data;
       try { data = JSON.parse(payload); } catch { continue; }
       if (type === 'progress' && onProgress) onProgress(data);
-      else if (type === 'result') result = data;
+      else if (type === 'result') { result = data; if (onResult) onResult(data); }
+      else if (type === 'lead' && onLead) onLead(data);
       else if (type === 'error') throw new Error(data.error || 'The search failed.');
     }
   }
