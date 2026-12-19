@@ -750,6 +750,53 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const OPEN_TASK = ['todo', 'in_progress', 'pending', 'under_review'];
 
+/**
+ * One person's numbers for today: the morning plan, the team plan and the My day card.
+ * r: their row of evaluateAll(..., 'today'); m: their row of evaluateAll(..., 'month').
+ */
+function todayNumbers(b, r, m) {
+  const month = m ? score.salesProgress(score.salesMonth({ ctx: m.ctx, days: m.days, targetOn: (d) => m.on(d).sales_value_month })) : null;
+  const calls = r.evaluation.goals.find((g) => g.key === 'calls');
+  return {
+    name: r.person.name,
+    callTarget: calls && calls.target ? Math.round(calls.target * score.presence(b.today, r.ctx.person)) : null,
+    callsDone: r.totals.calls,
+    overdue: r.person.overdue, dueToday: r.person.due_today, pending: r.person.pending,
+    month: month && month.target > 0 ? month : null,
+    // Below 80% of what was expected by today, as on the Sales Health page.
+    behind: !!(month && month.target > 0 && month.status && month.status !== 'on_track'),
+  };
+}
+
+/**
+ * The "Today's sales" card on Tasks › My day (morning plan stage 4): the caller's own numbers
+ * only, never anyone else's. { linked: false } when this account has no LMS record.
+ */
+async function myToday(dataDir, user, now = Date.now()) {
+  const b = await base(dataDir, now);
+  const own = b.lmsOf.get(String(user.id));
+  const person = own && b.byId.get(own);
+  if (!person || !person.active) return { linked: false };
+  const currency = b.status.currency || 'INR';
+  const pick = async (period) => (await evaluateAll(dataDir, b, period)).rows.find((x) => x.person.lms_id === own);
+  const r = await pick('today');
+  const n = todayNumbers(b, r, await pick('month'));
+  const off = b.holidays.has(b.today) || !b.settings.workdays.includes(b.weekday) || leaveDays(b, own, b.today, b.today).get(b.today) === 0;
+  const last = b.status.lastSuccessAt || 0;
+  const m = n.month;
+  return {
+    linked: true, date: b.today, dayOff: off,
+    calls: { done: n.callsDone, target: off ? null : n.callTarget },
+    followUps: { overdue: n.overdue, dueToday: n.dueToday, pending: n.pending },
+    month: m ? {
+      percent: m.percent, duePercent: m.duePercent, reached: !(m.gap > 0),
+      done: advisor.money(m.achieved, currency), target: advisor.money(m.target, currency),
+      left: m.gap > 0 ? advisor.money(m.gap, currency) : null, perDay: m.dayTarget ? advisor.money(m.dayTarget, currency) : null,
+    } : null,
+    updatedAt: last || null, stale: !last || now - last > STALE_MS,
+  };
+}
+
 /** "Maya Iyer's team" for an LMS person: their Studio manager first, else their LMS manager. */
 function managerName(b, person) {
   const u = b.userOf.get(person.lms_id);
@@ -816,20 +863,7 @@ async function runAlerts(dataDir, now = Date.now()) {
   const day = new Map();
   if (due.includes('morning') || due.includes('teamMorning')) {
     const monthRows = new Map((await evaluateAll(dataDir, b, 'month')).rows.map((r) => [r.person.lms_id, r]));
-    for (const r of board) {
-      const m = monthRows.get(r.person.lms_id);
-      const month = m ? score.salesProgress(score.salesMonth({ ctx: m.ctx, days: m.days, targetOn: (d) => m.on(d).sales_value_month })) : null;
-      const calls = r.evaluation.goals.find((g) => g.key === 'calls');
-      day.set(r.person.lms_id, {
-        name: r.person.name,
-        callTarget: calls && calls.target ? Math.round(calls.target * score.presence(b.today, r.ctx.person)) : null,
-        overdue: r.person.overdue, dueToday: r.person.due_today, pending: r.person.pending,
-        month: month && month.target > 0 ? month : null,
-        // Below 80% of what was expected by today, as on the Sales Health page.
-        behind: !!(month && month.target > 0 && month.status && month.status !== 'on_track'),
-        away: away(r.person.lms_id),
-      });
-    }
+    for (const r of board) day.set(r.person.lms_id, { ...todayNumbers(b, r, monthRows.get(r.person.lms_id)), away: away(r.person.lms_id) });
   }
   if (due.includes('morning')) {
     const currency = b.status.currency || 'INR';
@@ -934,4 +968,4 @@ function startScheduler(dataDir, { intervalMs = 60000 } = {}) {
   setTimeout(() => tick(dataDir), 8000).unref?.();
 }
 
-module.exports = { isAdmin, isLead, overview, advice, adviceTask, setAdvisorLlm, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, dayOff, postToUser, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };
+module.exports = { isAdmin, isLead, overview, myToday, advice, adviceTask, setAdvisorLlm, person, personReport, overallReport, overallExcel, dailyReport, dailyEmail, dailyExcel, reportReceivers, leadById, dayOff, postToUser, targets, saveTargets, mayTarget, calendar, addLeave, removeLeave, adminPeople, link, runAlerts, tick, startScheduler };

@@ -3,7 +3,7 @@
 Read this file first, every session. It explains the product, how the code is laid out, the rules
 the owner expects, where the work stands, and how to build new work (spec-driven).
 
-Last updated: 18 Dec 2026.
+Last updated: 19 Dec 2026.
 
 ---
 
@@ -142,7 +142,7 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
 - No text smaller than 12 px. Must work on a phone and in dark mode.
 - New styles go in `public/css/ui.css`, using the existing tokens.
 - **When any file in `public/` changes:** raise the `?v=` number in `public/index.html` (now
-  `20261229a`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v20`).
+  `20261230a`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v21`).
   Otherwise users keep the old files.
 
 ### Model code
@@ -169,10 +169,10 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   [docs/plan-improve-studio.md](docs/plan-improve-studio.md): many companies, common sales data
   model, deal health score, ROI dashboard, pilot onboarding, outside CRMs, positioning.
 
-**Planned, waiting for the owner's "start":** the morning plan
-([docs/plan-morning-plan.md](docs/plan-morning-plan.md)). Employees get their calls target,
-follow-ups, month target and tasks at 09:30 (Inbox and email), managers get a team plan at 09:45,
-and Tasks › My day gets a "Today's sales" card. 4 stages; the owner's answers are in the plan.
+**Morning plan** ([docs/plan-morning-plan.md](docs/plan-morning-plan.md)): stages 1 to 3 live,
+stage 4 built. Employees get their calls target, follow-ups, month target and tasks at 09:30
+(Inbox and email), managers get a team plan at 09:45, and Tasks › My day has a "Today's sales"
+card (`GET /api/sales-health/me/today`).
 
 Giving work to AI employees (Tasks, Ask, Automations) is for managers, admins and founders only;
 the server enforces it.

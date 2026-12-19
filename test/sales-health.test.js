@@ -1018,6 +1018,28 @@ function startMock() {
       && all.indexOf('**No manager**') < all.indexOf('Ravi LMS'), all);
     assert.deepStrictEqual(await service.runAlerts(dataDir, t + 60000), [], 'once a day');
   });
+  await test("My day card: only your own numbers for today; nothing without an LMS link or the page", async () => {
+    const was = clock;
+    clock = ist('2026-12-17', '11:00');
+    store.patchStatus(dataDir, { lastSuccessAt: clock - 60000 });
+    const { status, body } = await call('GET', '/me/today', asha);
+    assert.strictEqual(status, 200);
+    assert.deepStrictEqual([body.linked, body.date, body.dayOff, body.stale], [true, '2026-12-17', false, false]);
+    assert.deepStrictEqual(body.calls, { done: body.calls.done, target: 50 });
+    assert.ok(Number.isInteger(body.calls.done));
+    assert.deepStrictEqual(body.followUps, { overdue: 3, dueToday: 1, pending: 5 });
+    assert.strictEqual(body.month, null, 'no money target in this test');
+    assert.ok(!JSON.stringify(body).includes('Ravi'), 'nobody else in it');
+    assert.deepStrictEqual((await call('GET', '/me/today', newbie)).body, { linked: false });
+    assert.strictEqual((await call('GET', '/me/today', blocked)).status, 403, 'Sales Health page blocked');
+    store.patchStatus(dataDir, { lastSuccessAt: clock - 3 * 3600e3 });
+    assert.strictEqual((await call('GET', '/me/today', asha)).body.stale, true, 'old numbers are marked');
+    clock = ist('2026-12-20', '11:00'); // a Sunday
+    const sunday = (await call('GET', '/me/today', asha)).body;
+    assert.deepStrictEqual([sunday.dayOff, sunday.calls.target], [true, null]);
+    clock = was;
+    store.patchStatus(dataDir, { lastSuccessAt: clock });
+  });
   await test('team plan text: behind on the month, leave, long teams', async () => {
     const { teamPlan } = require('../src/salesHealth/morning');
     const p = (name, x = {}) => ({ name, callTarget: 40, overdue: 0, dueToday: 0, month: { percent: 50, duePercent: 52 }, behind: false, away: false, ...x });

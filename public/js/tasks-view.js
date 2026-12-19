@@ -263,6 +263,7 @@ export function initTasksView({ toast, confirm, getUser }) {
       state.tasks = taskData.tasks || [];
       state.people = new Map((peopleData.people || []).map((p) => [p.id, p]));
       state.loaded = true;
+      if (myDay) myDay.loadSales(); // Today's sales card (morning plan stage 4); never blocks the list
       setTab(state.tab); // the tabs depend on the signed-in person's role
       fillPeopleSelects();
       render();

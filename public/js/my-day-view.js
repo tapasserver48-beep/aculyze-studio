@@ -3,8 +3,13 @@
  * Late, Today, This week, Later, No due date; then what you finished in the last 7 days.
  * One tap to start or finish a task; the task panel still has every other status.
  * "Waiting on others" lists open tasks you gave to someone else (stage 3).
+ * "Today's sales" (morning plan stage 4): your own calls, follow-ups and month from Sales Health,
+ * for people linked to the LMS; it follows each LMS sync (every 15 minutes).
  */
 import { PRIORITY_LABEL, STATUS_LABEL, PENDING_REASON_LABEL, escapeHtml as esc, isOpen, shortDate } from './work-ui.js';
+import { healthToday } from './api.js';
+
+const SALES_EVERY = 5 * 60 * 1000; // the card asks again at most this often while it is on screen
 
 const DAY = 86400000;
 const GROUPS = [
@@ -45,7 +50,7 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
   const $ = (id) => document.getElementById(id);
   const list = $('mdList');
   const form = $('mdAddForm');
-  if (!list || !form) return { render: () => {} };
+  if (!list || !form) return { render: () => {}, loadSales: () => {} };
   const busy = new Set();
 
   const mine = () => {
@@ -189,5 +194,75 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
     }
   });
 
-  return { render };
+  /* ---------------- Today's sales (morning plan stage 4) ---------------- */
+  const card = $('mdSales');
+  let salesAt = 0;
+  const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
+  const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  function salesHtml(d) {
+    const stats = [];
+    if (d.calls.target) {
+      const pct = Math.min(100, Math.round((d.calls.done / d.calls.target) * 100));
+      stats.push(`<div class="md-stat">
+        <span class="md-stat-label">Calls</span>
+        <strong class="md-stat-value">${fmt(d.calls.done)} <span class="md-stat-of">of ${fmt(d.calls.target)}</span></strong>
+        <span class="md-meter${pct >= 100 ? ' is-full' : ''}" aria-hidden="true"><span style="width:${pct}%"></span></span>
+      </div>`);
+    } else if (!d.dayOff) {
+      stats.push(`<div class="md-stat"><span class="md-stat-label">Calls</span><strong class="md-stat-value">${fmt(d.calls.done)}</strong><span class="md-stat-note">logged today</span></div>`);
+    }
+    const f = d.followUps;
+    const fuNote = [f.dueToday ? `${fmt(f.dueToday)} due today` : '', f.pending ? `${fmt(f.pending)} open` : ''].filter(Boolean).join(' · ');
+    stats.push(`<div class="md-stat">
+      <span class="md-stat-label">Follow-ups</span>
+      ${f.overdue ? `<strong class="md-stat-value md-late">${fmt(f.overdue)} overdue</strong>` : `<strong class="md-stat-value">${f.dueToday ? `${fmt(f.dueToday)} due today` : 'Nothing due'}</strong>`}
+      ${f.overdue && fuNote ? `<span class="md-stat-note">${fuNote}</span>` : (!f.overdue && f.pending ? `<span class="md-stat-note">${fmt(f.pending)} open</span>` : '')}
+    </div>`);
+    if (d.month) {
+      const m = d.month;
+      const note = m.reached ? 'Target reached. Well done!' : `${esc(m.done)} of ${esc(m.target)}${m.duePercent != null ? ` · ${m.duePercent}% expected by today` : ''}`;
+      stats.push(`<div class="md-stat">
+        <span class="md-stat-label">Month</span>
+        <strong class="md-stat-value">${m.percent != null ? `${m.percent}%` : esc(m.done)}</strong>
+        <span class="md-stat-note">${note}</span>
+        ${m.perDay && !m.reached ? `<span class="md-stat-note">About ${esc(m.perDay)} a day to reach it</span>` : ''}
+      </div>`);
+    }
+    const when = d.updatedAt ? `${d.stale ? 'Numbers from' : 'Updated'} ${time(d.updatedAt)}` : 'Not synced yet';
+    return `<div class="md-sales-head">
+        <h3 id="mdSalesHead">Today's sales</h3>
+        <span class="md-sales-time${d.stale ? ' is-stale' : ''}">${esc(when)}</span>
+      </div>
+      ${d.dayOff ? '<p class="md-stat-note">A day off for you today. Your targets are paused.</p>' : ''}
+      <div class="md-sales-grid">${stats.join('')}</div>
+      <button type="button" class="link-btn md-sales-open" data-md-health>Open Sales Health</button>`;
+  }
+
+  /** Asks Sales Health for your numbers. Hidden for people without the page or an LMS link. */
+  async function loadSales({ force = false } = {}) {
+    if (!card) return;
+    const user = getUser() || {};
+    if (user.pages && user.pages.health === false) { card.hidden = true; return; }
+    if (!force && Date.now() - salesAt < 60000) return;
+    salesAt = Date.now();
+    try {
+      const d = await healthToday();
+      if (!d || !d.linked) { card.hidden = true; return; }
+      card.innerHTML = salesHtml(d);
+      card.hidden = false;
+    } catch {
+      card.hidden = true; // Sales Health is down or not allowed: My day still works without it
+    }
+  }
+  card?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-md-health]')) document.getElementById('navHealth')?.click();
+  });
+  // While My day is on screen, follow the LMS sync without a reload.
+  setInterval(() => {
+    const view = document.getElementById('view-tasks');
+    if (!document.hidden && view && view.classList.contains('active') && !$('tmPanelDay').hidden) loadSales({ force: true });
+  }, SALES_EVERY);
+
+  return { render, loadSales };
 }

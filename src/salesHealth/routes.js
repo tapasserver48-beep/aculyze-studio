@@ -2,6 +2,7 @@
  * /api/sales-health — Sales Health page (Phase 05.3). Page permission `health`.
  *
  *   GET    /overview?period=          own health, leaderboard, team (managers and admins)
+ *   GET    /me/today                  your own numbers for today (Tasks › My day card)
  *   GET    /people/:id?period=        one person in detail: yourself, your team, or anyone for admins
  *   GET    /targets                   managers: their team; admins: everyone
  *   PUT    /targets/:key              { calls_day, … } :key = LMS person id, or "default" (admins)
@@ -128,6 +129,9 @@ function createSalesHealthRouter({ dataDir }) {
   router.get('/overview', wrap(async (req, res) => res.json(await service.overview(dataDir, req.user, periodOf(req)))));
 
   router.get('/advisor', wrap(async (req, res) => res.json({ advice: await service.advice(dataDir, req.user) })));
+
+  // Tasks › My day card (morning plan stage 4): the caller's own numbers for today, nobody else's.
+  router.get('/me/today', wrap(async (req, res) => res.json(await service.myToday(dataDir, req.user))));
   router.post('/advisor/refresh', wrap(async (req, res) => res.json({ advice: await service.advice(dataDir, req.user, { refresh: true }) })));
   // One task at a time per person, so a double click cannot make two.
   const tasking = new Set();

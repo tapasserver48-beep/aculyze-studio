@@ -1751,6 +1751,8 @@ const sh = (p) => `/api/sales-health${p}`;
 /** period: 'month' and friends, or { from, to } */
 const shDates = (p) => (typeof p === 'string' ? `period=${enc(p)}` : `from=${enc(p.from)}&to=${enc(p.to)}`);
 export async function healthOverview(period) { return authRequest(sh(`/overview?${shDates(period)}`)); }
+/** Your own calls, follow-ups and month for today (Tasks › My day card). */
+export async function healthToday() { return authRequest(sh('/me/today')); }
 export async function healthPerson(id, period) { return authRequest(sh(`/people/${enc(id)}?${shDates(period)}`)); }
 export async function healthReport(id, range) { return authRequest(sh(`/report/person/${enc(id)}?${shDates(range)}`)); }
 export async function healthOverall(range) { return authRequest(sh(`/report/overall?${shDates(range)}`)); }

@@ -1,7 +1,7 @@
 # Plan: the morning plan
 
-Status: **proposal**. Interview with the owner on 18 Dec 2026. Nothing is built yet; each stage
-needs the owner's "yes". The manager may want to see it first.
+Status: **built**. Interview with the owner on 18 Dec 2026. Stages 1 to 3 are live (`508ad38`,
+`7e676a0`, `0ef6920`); stage 4 was built on 19 Dec 2026.
 
 ## Why
 
@@ -86,6 +86,11 @@ One message from the Executive Agent, every working day, even when nothing is la
 - A card at the top of Tasks › My day with the same four lines. Calls and follow-ups update with
   each LMS sync, for example "Calls 14 of 40".
 - Shown only to people linked to an LMS employee with a target. Others see My day as today.
+- As built (stage 4): three boxes, Calls (with a bar), Follow-ups and Month, plus an "Open Sales
+  Health" link. The Tasks line is left out because My day already lists the tasks underneath.
+  The card shows when the numbers were updated, and says so when they are more than 2 hours old.
+  On a day off it says the targets are paused. It asks again every 5 minutes while open.
+  Hidden for people with the Sales Health page blocked, and if Sales Health can't be reached.
 
 ### Settings (admins)
 
@@ -125,7 +130,8 @@ One message from the Executive Agent, every working day, even when nothing is la
 - [ ] The manager's team plan lists only their team; an admin's lists everyone
 - [ ] The overdue alert at 09:30 still goes out as before
 - [ ] The email goes to each person once; Gmail not connected means Inbox only plus an admin notice
-- [ ] `/me/today` returns only the caller's own numbers; 404 or empty for someone with no LMS link
+- [x] `/me/today` returns only the caller's own numbers; `{ linked: false }` for someone with no
+  LMS link; 403 when the Sales Health page is blocked
 - [ ] Works on files and on pg-mem (Postgres)
 
 ## Stages
