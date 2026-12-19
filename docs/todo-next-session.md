@@ -51,7 +51,9 @@ the LMS. The card shows only after the LMS links are set up again on the live si
 - [x] Stage 2: manager team plan (live, `7e676a0`)
 - [x] Stage 3: morning email (live, `0ef6920`)
 - [x] Stage 4: "Today's sales" card on My day (live, `76169d7`)
-- [ ] Open point for you or the manager: two messages at 09:30 for people with overdue follow-ups
+- [x] Two messages at 09:30 (morning plan and overdue alert): the owner keeps both (19 Dec)
+- Month numbers show ₹0 for everyone in December: expected. The team is not using the app for
+  real sales yet; it goes to them for production in January 2027.
 
 ## Also next: waiting for the manager
 

@@ -147,7 +147,8 @@ One message from the Executive Agent, every working day, even when nothing is la
 
 1. **Two messages at 09:30.** Employees with overdue work get the morning plan and the overdue
    alert at the same moment. You chose to keep both. Moving the overdue alert later (for example
-   12:00, as a mid-day reminder) would avoid the double message. Your choice, or the manager's.
+   12:00, as a mid-day reminder) would avoid the double message. **Decided 19 Dec 2026: the
+   owner keeps both at 09:30.**
 2. **Links between Studio users and LMS employees.** A person gets a plan only if their Studio
    account is linked to their LMS employee record. An admin sets this link in Sales Health
    settings; the Studio suggests a match when the emails are the same. Check that everyone is
