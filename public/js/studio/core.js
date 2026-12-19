@@ -409,16 +409,23 @@ export const views = {};
 /* ---------- Forwarding stubs: these functions still live in aculyze-studio.js ---------- */
 const hooks = {};
 export function registerStudioHooks(fns) { Object.assign(hooks, fns); }
-export function closeAiDraft(...args) { return hooks.closeAiDraft(...args); }
+export function answerActionsHtml(...args) { return hooks.answerActionsHtml(...args); }
+export function attachAnswerActions(...args) { return hooks.attachAnswerActions(...args); }
+export function autoGrowTextarea(...args) { return hooks.autoGrowTextarea(...args); }
+export function chatStartHtml(...args) { return hooks.chatStartHtml(...args); }
+export function conversationMatches(...args) { return hooks.conversationMatches(...args); }
 export function escHtml(...args) { return hooks.escHtml(...args); }
-export function refreshInbox(...args) { return hooks.refreshInbox(...args); }
-export function renderInboxList(...args) { return hooks.renderInboxList(...args); }
-export function renderNotifyPanel(...args) { return hooks.renderNotifyPanel(...args); }
-export function renderPendingAttachments(...args) { return hooks.renderPendingAttachments(...args); }
-export function setInboxMode(...args) { return hooks.setInboxMode(...args); }
+export function generateConversationId(...args) { return hooks.generateConversationId(...args); }
+export function openAnyTask(...args) { return hooks.openAnyTask(...args); }
+export function plainPreview(...args) { return hooks.plainPreview(...args); }
+export function removeThinking(...args) { return hooks.removeThinking(...args); }
+export function renderMessageBody(...args) { return hooks.renderMessageBody(...args); }
+export function setChatTime(...args) { return hooks.setChatTime(...args); }
+export function setInboxFocus(...args) { return hooks.setInboxFocus(...args); }
+export function setListEmpty(...args) { return hooks.setListEmpty(...args); }
 export function setView(...args) { return hooks.setView(...args); }
 export function showAppConfirm(...args) { return hooks.showAppConfirm(...args); }
-export function startThreadPolling(...args) { return hooks.startThreadPolling(...args); }
-export function stopInboxPolling(...args) { return hooks.stopInboxPolling(...args); }
-export function teardownChannels(...args) { return hooks.teardownChannels(...args); }
+export function showConversationList(...args) { return hooks.showConversationList(...args); }
+export function showThinking(...args) { return hooks.showThinking(...args); }
+export function timeAgo(...args) { return hooks.timeAgo(...args); }
 export function toast(...args) { return hooks.toast(...args); }

@@ -10,7 +10,8 @@ import { adminCreateUser, adminDeleteUser, adminListUsers, adminPages, adminSetP
 import { refreshMenu } from '../shell.js';
 import { labelCells } from '../work-ui.js';
 import { applyAuthUser, authState } from './auth.js';
-import { chatState, els, setInboxMode, setView, showAppConfirm, state, toast, VIEW_META, views } from './core.js';
+import { chatState, els, setView, showAppConfirm, state, toast, VIEW_META, views } from './core.js';
+import { setInboxMode } from './channels.js';
 import { esc } from './sales-dashboard.js';
 
 /* ==========================================================================

@@ -8,7 +8,9 @@
 import { authLogin, authLogout, authMe, authRegister, authSetup, authSetupStatus } from '../api.js';
 import { applyNavGating } from './admin.js';
 import { refreshApps } from './apps.js';
-import { aiDraft, aiEls, closeAiDraft, els, inboxState, refreshInbox, renderInboxList, renderNotifyPanel, renderPendingAttachments, setView, showAppConfirm, startThreadPolling, state, stopInboxPolling, teardownChannels, toast, views } from './core.js';
+import { aiDraft, aiEls, els, inboxState, setView, showAppConfirm, state, toast, views } from './core.js';
+import { closeAiDraft, refreshInbox, renderInboxList, renderNotifyPanel, renderPendingAttachments, startThreadPolling, stopInboxPolling } from './inbox.js';
+import { teardownChannels } from './channels.js';
 
 /* ==========================================================================
    AUTH — local login (scrypt accounts + signed httpOnly session cookie)

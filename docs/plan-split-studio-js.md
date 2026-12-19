@@ -1,6 +1,6 @@
 # Spec: split the big page file (Phase 06 stage 2, part 2)
 
-Status: **approved** 19 Dec 2026. Part 2a built 19 Dec 2026.
+Status: **approved** 19 Dec 2026. Part 2a live 19 Dec 2026 (`8487c9a`); part 2b built 19 Dec 2026.
 Phase / stage: Phase 06 stage 2 (clean-up), part 2. Part 1 (removing 14 unused files) is live
 (`2858fdf`).
 
@@ -106,6 +106,21 @@ Three parts, each with its own approval, push and live check:
   real actions (sign in and out, Admin role and Reports to, permissions, Settings, theme, Apps,
   Store dialog, daily tasks, old sales dashboard, Zara panel on a phone) gave identical results
   on the old and the new code. No script errors.
+
+## How part 2b was done
+
+- The same method, with a second script that also updates `core.js` and the 2a files: stubs for
+  functions that now live in a studio file were removed (for example `refreshInbox`,
+  `teardownChannels`), and the files that used them now import them straight from `inbox.js` or
+  `channels.js`. New stubs were added for Zara helpers the Sales Agent and Inbox still use.
+- `executiveView` joined the page objects in `views`.
+- `aculyze-studio.js` is now about 2,300 lines. New files: `sales-agent.js` 289, `inbox.js` 1,415,
+  `channels.js` 1,083. Inbox start-up work is in five start functions and channels in two,
+  because their code sat in several places and the start order is kept exactly.
+- Checks: the same real actions on the old and the new code gave identical results, now also
+  for the Inbox (people list, a thread, sending, the bell, search) and channels (list, open, post,
+  members, a new channel). A fresh capture of the old code and the new code, 150 pages, matched
+  apart from server timing (automatic Inbox notes, AI token counts, AI wording of advice).
 
 ## Open points
 
