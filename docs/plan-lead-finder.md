@@ -92,6 +92,18 @@ later.** Stage 1 uses OpenStreetMap (with backup servers) and web search, and al
 Google Places source that switches on by itself when `GOOGLE_PLACES_KEY` is set on Render. With
 the key, leads also get phone numbers, websites and ratings for most businesses.
 
+**Second interview, 19 Dec 2026** (after the Sellbird research, [research-sellbird.md](research-sellbird.md)):
+
+| Question | Answer |
+|---|---|
+| What makes a good lead? | All four: has a phone number, owner's name found, no website or a weak one, busy and well reviewed |
+| Score weights (0 to 100) | Phone 35, owner's name 25, no or weak website 20, busy and well reviewed 20 (reviews only with the Google key). Rule-based, with the reasons written out |
+| Reach by | **Phone call first**: stage 2 looks hardest for phone and WhatsApp numbers |
+| When to read websites | Right after each search: leads show at once, details and score fill in while you watch |
+| AI line | Yes: one short line per lead from our NVIDIA models and the admin's "what we sell" note; the score stays rule-based |
+| Manager tools (saved filters, hand out a list, numbers per person) | New stage 4, built after stage 3 |
+| India's rules (TRAI DND, DPDP Act 2023) | Safe defaults now: keep only what the company's own site shows publicly, a company-wide "do not contact" list, anyone can delete a lead. Someone at the company confirms the rules before real use |
+
 ## Data
 
 - As built in stage 1: one docstore document per person, `lead-finder/leads/<userId>.json`
@@ -168,12 +180,17 @@ the key, leads also get phone numbers, websites and ratings for most businesses.
 
 ## Stages
 
+**Replaced on 19 Dec 2026:** stages 2 onwards are now in the bigger plan,
+[plan-lead-engine.md](plan-lead-engine.md). The table below is kept for history.
+
+
 | Stage | What | Done when |
 |---|---|---|
 | 1 | Search with OpenStreetMap and web search, Leads list, duplicates marked, page in Sales | tests pass, browser check, owner approves, live |
-| 2 | Reading websites (email, description, decision maker) and the AI fit score with the "what we sell" note | same |
-| 3 | Actions: status, Send to Sales Outreach, Add to the pipeline, Export to CSV | same |
-| 4 (later, optional) | A paid source as a plug-in: Google Places (ratings, better coverage) or Apify | only if the owner and manager decide on a budget |
+| 2 | Read each company's own website safely right after a search (phone, WhatsApp, email, owner's name and role, contact form, website quality), the 0 to 100 score with reasons, and one AI line | same |
+| 3 | Actions: status, Send to Sales Outreach, Add to the pipeline, Export to CSV, company-wide "do not contact" list, delete a lead | same |
+| 4 | Manager tools: saved filters, hand a list to a team member, numbers per person (found, contacted, interested, meeting) | same |
+| Later, optional | Google Places is built in (switches on with `GOOGLE_PLACES_KEY`); Apify or others only if there is a budget | the owner and manager decide |
 
 ## Improvement points and ideas to explore
 

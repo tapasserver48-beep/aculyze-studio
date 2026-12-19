@@ -1,6 +1,7 @@
 # Research: Sellbird, and what it means for Lead finder
 
-Status: research note, 19 Dec 2026. Nothing here is built. The owner and the manager decide.
+Status: research note, 19 Dec 2026. The owner answered the questions in section 9 the same day;
+the answers are in [plan-lead-finder.md](plan-lead-finder.md) ("Second interview").
 Repo: github.com/ethanplusai/sellbird (about 12,000 stars, Python, updated daily).
 
 ## 1. What Sellbird is

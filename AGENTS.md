@@ -208,6 +208,7 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `plan-morning-plan.md` | Morning plan for employees and managers (all 4 stages live) |
 | `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (done) |
 | `plan-lead-finder.md` | Lead finder page: find local businesses (stage 1 built) |
+| `plan-lead-engine.md` | Lead engine: the bigger Lead finder plan, 8 stages (draft) |
 | `research-sellbird.md` | Research on Sellbird (AGPL: ideas only, no code) and suggested Lead finder stages 2 to 4 |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |

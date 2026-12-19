@@ -74,10 +74,13 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
 
 - [x] Stage 1: search (OpenStreetMap + web search), Leads list, duplicates marked, page in Sales
   (built and checked 19 Dec; Google Places switches on by itself when `GOOGLE_PLACES_KEY` is set on Render)
-- [ ] Owner and manager: answer the 4 questions in [research-sellbird.md](research-sellbird.md)
-  (which buying signals, calls or email first, a manager stage 4, India's calling and data rules)
-- [ ] Stage 2: reading websites and the AI fit score
-- [ ] Stage 3: actions (status, Sales Outreach, pipeline, CSV)
+- [x] Owner answered the Sellbird questions (19 Dec): all four signs, phone weighs most, calls
+  first, read websites right after a search, one AI line, safe defaults for India's rules
+- [ ] The owner said the plan was too small: the bigger plan is [plan-lead-engine.md](plan-lead-engine.md)
+  (8 stages: own data index and website reader, one home for all leads with territories, call
+  help, Lead Scout AI employee, visit map, watch and alert, results). Waiting for the owner's OK
+- [ ] Stage 2 of the bigger plan: our own data (business index, safe website reader, score)
+- [ ] Someone at the company: confirm TRAI DND and DPDP Act rules before real use
 - [ ] Manager: look at the plan; "what we sell" note (an admin writes it in the page's settings);
   daily limit (default 20 searches a person)
 
