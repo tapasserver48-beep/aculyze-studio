@@ -169,9 +169,9 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   [docs/plan-improve-studio.md](docs/plan-improve-studio.md): many companies, common sales data
   model, deal health score, ROI dashboard, pilot onboarding, outside CRMs, positioning.
 
-**Morning plan** ([docs/plan-morning-plan.md](docs/plan-morning-plan.md)): stages 1 to 3 live,
-stage 4 built. Employees get their calls target, follow-ups, month target and tasks at 09:30
-(Inbox and email), managers get a team plan at 09:45, and Tasks › My day has a "Today's sales"
+**Morning plan** ([docs/plan-morning-plan.md](docs/plan-morning-plan.md)): all 4 stages
+live (stage 4 = `76169d7`). Employees get their calls target, follow-ups, month target and
+tasks at 09:30 (Inbox and email), managers get a team plan at 09:45, and Tasks › My day has a "Today's sales"
 card (`GET /api/sales-health/me/today`).
 
 Giving work to AI employees (Tasks, Ask, Automations) is for managers, admins and founders only;

@@ -1,6 +1,6 @@
 # To do: next session
 
-Updated on 18 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
+Updated on 19 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
 following the manager's roadmap). The manager's workflows by level:
 [manager-workflows.md](manager-workflows.md).
 
@@ -40,17 +40,17 @@ account exists. Do these on the live site:
 - [ ] Supabase free plan has **no automatic backups**: decide on Supabase Pro or regular exports
   once real data builds up
 
-## Next: the morning plan, stage 4
+## Done: the morning plan (all 4 stages live)
 
 Plan: [plan-morning-plan.md](plan-morning-plan.md) (owner interviewed 18 Dec, commit `53c4f2c`).
 Employees get their morning plan at 09:30 (Inbox and email), managers a team plan at 09:45,
-and My day gets a "Today's sales" card. Stage 4 is the card: calls, follow-ups, month target and
-tasks at the top of Tasks › My day, updated with each LMS sync, for people linked to the LMS.
+and Tasks › My day has a "Today's sales" card (calls, follow-ups, month) for people linked to
+the LMS. The card shows only after the LMS links are set up again on the live site (see above).
 
 - [x] Stage 1: employee morning plan in the Inbox, plus its settings row (live, `508ad38`)
 - [x] Stage 2: manager team plan (live, `7e676a0`)
 - [x] Stage 3: morning email (live, `0ef6920`)
-- [ ] Stage 4: "Today's sales" card on My day
+- [x] Stage 4: "Today's sales" card on My day (live, `76169d7`)
 - [ ] Open point for you or the manager: two messages at 09:30 for people with overdue follow-ups
 
 ## Also next: waiting for the manager
@@ -88,7 +88,5 @@ is saved in Postgres through the document store, now proven by a restart test. I
 starts at midnight in APP_TIMEZONE (India), not midnight UTC.
 
 ## To start the next session
-
-For the morning plan, say: **"read docs/todo-next-session.md and start stage 4 of the morning plan"**.
 
 Once the manager has answered, say: **"read docs/todo-next-session.md and start stage 2"**.
