@@ -191,7 +191,8 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `manager-workflows.md` | The manager's workflows for employee, manager and CEO |
 | `core-workflows.md` | Draft: what each AI employee must do reliably |
 | `plan-tasks-redesign.md` | Tasks redesign (done): a good example of a plan |
-| `plan-morning-plan.md` | Morning plan for employees and managers (proposal, 4 stages) |
+| `plan-morning-plan.md` | Morning plan for employees and managers (all 4 stages live) |
+| `plan-lead-finder.md` | Lead finder page: find local businesses (draft, after Phase 06 stage 2) |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |
 

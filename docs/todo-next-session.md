@@ -55,6 +55,15 @@ the LMS. The card shows only after the LMS links are set up again on the live si
 - Month numbers show ₹0 for everyone in December: expected. The team is not using the app for
   real sales yet; it goes to them for production in January 2027.
 
+## After stage 2: the Lead finder
+
+The manager's idea, interview done 19 Dec: [plan-lead-finder.md](plan-lead-finder.md) (draft).
+Find local businesses with OpenStreetMap, free web search and AI reading their websites; a Leads
+list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after the clean-up.
+
+- [ ] Manager's OK on the plan, and the open points at its end ("what we sell" note, daily limit)
+- [ ] Coverage test on 3 real searches before stage 1
+
 ## Also next: waiting for the manager
 
 Stage 1 (reliability) is built. What it needs from the manager before stage 2:
