@@ -1411,3 +1411,27 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-li-find { margin-top: 0; }
 .lf-check > span:first-child { display: flex; align-items: center; gap: 8px; }
 .lf-check input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; }
+
+/* Lead finder stage 3a: working on a lead */
+.lf-csv { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; text-decoration: none; }
+.lf-csv .material-symbols-outlined { font-size: 18px; }
+.lf-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.lf-status select { max-width: 180px; }
+.lf-next { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-sm); color: var(--accent-ink); background: var(--accent-soft); border-radius: var(--radius-sm); padding: 2px 8px; }
+.lf-next .material-symbols-outlined { font-size: 16px; }
+.lf-note-text { margin: 2px 0 0; font-size: var(--text-sm); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lf-more { margin-top: 2px; font-size: var(--text-sm); }
+.lf-more > summary { cursor: pointer; color: var(--accent); width: fit-content; padding: 4px 0; }
+.lf-more[open] { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-1); border-top: 1px solid var(--border); }
+.lf-more-form { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: end; }
+.lf-more-form .ex-field:first-child { grid-column: 1 / -1; }
+.lf-more-form textarea, .lf-more-form input { width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
+.lf-more-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.lf-danger { color: var(--danger); }
+.lf-history > summary { cursor: pointer; color: var(--text-sub); width: fit-content; }
+.lf-history ul { margin: var(--space-1) 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; color: var(--text); }
+.lf-dnc { margin-top: var(--space-4); }
+.lf-dnc h4 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
+.lf-dnc-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.lf-dnc-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.lf-dnc-list li > span { display: flex; flex-direction: column; min-width: 0; }

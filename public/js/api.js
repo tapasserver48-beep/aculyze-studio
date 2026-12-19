@@ -1835,7 +1835,17 @@ export async function leadsSearch(body, { signal, onProgress, onResult, onLead }
   if (!result) throw new Error('The search ended without a result.');
   return result;
 }
-export const leadsList = ({ scope = 'mine', searchId = '' } = {}) => agentJson(`/api/leads?scope=${encodeURIComponent(scope)}${searchId ? `&searchId=${encodeURIComponent(searchId)}` : ''}`);
+const leadsQuery = ({ scope = 'mine', searchId = '', status = '' } = {}) => `scope=${encodeURIComponent(scope)}${searchId ? `&searchId=${encodeURIComponent(searchId)}` : ''}${status ? `&status=${encodeURIComponent(status)}` : ''}`;
+export const leadsList = (q = {}) => agentJson(`/api/leads?${leadsQuery(q)}`);
+export const leadsCsvUrl = (q = {}) => `/api/leads/export.csv?${leadsQuery(q)}`;
+const leadUrl = (id, rest = '') => `/api/leads/${encodeURIComponent(id)}${rest}`;
+export const leadsUpdate = (id, patch) => agentJson(leadUrl(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+export const leadsMove = (id, to) => postJson(leadUrl(id, '/move'), { to });
+export const leadsDelete = (id) => agentJson(leadUrl(id), { method: 'DELETE' });
+export const leadsDoNotContact = (id, reason = '') => postJson(leadUrl(id, '/dnc'), { reason });
+export const leadsActivity = (id) => agentJson(leadUrl(id, '/activity'));
+export const leadsDncList = () => agentJson('/api/leads/dnc');
+export const leadsDncRemove = (id) => agentJson(`/api/leads/dnc/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const leadsSearches = () => agentJson('/api/leads/searches');
 export const leadsSettings = () => agentJson('/api/leads/settings');
 export const leadsSaveSettings = (patch) => agentJson('/api/leads/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });

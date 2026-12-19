@@ -22,6 +22,12 @@ const phoneKey = (p) => { const n = crm.normPhone(p); return n ? n.replace(/^\+?
 const hostKey = (w) => { try { return new URL(w).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const keysOf = (l) => [l.name && `n:${nameKey(l.name)}`, phoneKey(l.phone) && `p:${phoneKey(l.phone)}`, hostKey(l.website) && `w:${hostKey(l.website)}`, l.email && `e:${String(l.email).toLowerCase()}`].filter((k) => k && !/^n:$/.test(k));
 
+/** Keys that say "this exact business": our list's id, phone, website, or name in the same town. */
+const ownKeys = (l) => [
+  l.businessId && `b:${l.businessId}`, phoneKey(l.phone) && `p:${phoneKey(l.phone)}`, hostKey(l.website) && `w:${hostKey(l.website)}`,
+  nameKey(l.name) && `nc:${nameKey(l.name)}|${String(l.city || '').toLowerCase().trim()}`,
+].filter(Boolean);
+
 /** Joins leads that share a name, phone, website or email; the first source wins, gaps are filled. */
 function merge(lists) {
   const out = [];
@@ -62,7 +68,7 @@ async function contactKeys(dataDir) {
  * Runs one search for `user`. Returns { search, leads, already, area, notes }.
  * Throws an Error with a plain message when nothing could be searched.
  */
-async function runSearch({ dataDir, user, what, where, area = '', note = '', searchProvider, fetchImpl = fetch, env = process.env, onProgress = () => {}, now = Date.now() }) {
+async function runSearch({ dataDir, user, what, where, area = '', note = '', people = [], searchProvider, fetchImpl = fetch, env = process.env, onProgress = () => {}, now = Date.now() }) {
   const notes = [];
   const lists = [];
   const counts = {};
@@ -132,13 +138,26 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', sea
       for (const f of ['phone', 'email', 'website', 'address', 'registry']) if (!l[f] && b[f]) l[f] = b[f];
     });
   } catch (err) { notes.push('Our own list could not be updated this time.'); }
+  // Stage 3a (W9): a business on the company do-not-contact list is never shown.
+  const dnc = new Set(store.listDnc(dataDir).flatMap(ownKeys));
+  const allowed = merged.filter((l) => !ownKeys(l).some((k) => dnc.has(k)));
+  const blocked = merged.length - allowed.length;
+  if (blocked) notes.push(`${blocked} on the do-not-contact list ${blocked === 1 ? 'was' : 'were'} left out.`);
   const mine = new Set(store.leadsOf(dataDir, user.id).flatMap(keysOf));
+  // Stage 3a (W4 rule 6): one owner at a time; someone else's lead is shown as theirs.
+  const others = new Map();
+  for (const p of people) {
+    if (p.id === user.id) continue;
+    for (const l of store.leadsOf(dataDir, p.id)) for (const k of ownKeys(l)) if (!others.has(k)) others.set(k, p.name || 'someone else');
+  }
   const contacts = await contactKeys(dataDir);
-  const ranked = merged.sort((a, b) => usefulness(b) - usefulness(a));
+  const ranked = allowed.sort((a, b) => usefulness(b) - usefulness(a));
   const fresh = [], already = [];
   for (const l of ranked) {
     const ks = keysOf(l);
+    const taken = ownKeys(l).map((k) => others.get(k)).find(Boolean);
     if (ks.some((k) => mine.has(k))) already.push({ ...l, already: 'list' });
+    else if (taken) already.push({ ...l, already: 'other', ownerName: taken });
     else if (ks.some((k) => contacts.has(k))) already.push({ ...l, already: 'contacts' });
     else fresh.push(l);
   }
@@ -148,4 +167,4 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', sea
   return { search: saved.search, leads: saved.leads, already: already.slice(0, MAX_RESULTS), area: mapArea && mapArea.name, notes };
 }
 
-module.exports = { runSearch, merge, nameKey, keysOf, MAX_RESULTS };
+module.exports = { runSearch, merge, nameKey, keysOf, ownKeys, MAX_RESULTS };

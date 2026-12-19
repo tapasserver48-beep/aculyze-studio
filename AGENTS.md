@@ -93,7 +93,7 @@ zara-pex/                 separate Next.js app, not part of this server
 ```bash
 npm install --legacy-peer-deps
 npm start                      # http://localhost:3000 (PORT to change)
-npm test                       # all tests (about 2 minutes, 46 files)
+npm test                       # all tests (about 2 minutes, 47 files)
 npm test -- tasks              # only test files whose name contains "tasks"
 TZ=UTC npm test                # run once in UTC too: CI runs in UTC
 ```
@@ -155,7 +155,7 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   functions through the stubs in `studio/core.js`. `test/frontend-imports.test.js` checks that
   every imported name exists.
 - **When any file in `public/` changes:** raise the `?v=` number in `public/index.html` (now
-  `20261231h`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v29`).
+  `20261231i`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v30`).
   Otherwise users keep the old files.
 
 ### Model code
@@ -190,7 +190,8 @@ card (`GET /api/sales-health/me/today`).
 **Lead finder** ([docs/plan-lead-engine.md](docs/plan-lead-engine.md), 8 stages): stage 1 live
 (page in Sales, `/api/leads`); stage 2a live: the browsing agent reads each new lead's own website; stage 2b built:
 our own business list `lf_businesses`, AI line, LinkedIn links
-(`src/leadFinder/agent/`); stage 2c built: the government company register as a source (`DATA_GOV_IN_KEY`). It opens only public addresses (checked when connecting, NAT64 unpacked)
+(`src/leadFinder/agent/`); stage 2c live: the government company register as a source (`DATA_GOV_IN_KEY`); stage 3a built:
+statuses, one owner, move (managers and admins), delete, do-not-contact, activity log, CSV. It opens only public addresses (checked when connecting, NAT64 unpacked)
 and follows robots.txt. Never scrape LinkedIn, Google Maps pages, Justdial or IndiaMART.
 
 Giving work to AI employees (Tasks, Ask, Automations) is for managers, admins and founders only;

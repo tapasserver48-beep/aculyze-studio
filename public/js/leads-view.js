@@ -5,12 +5,21 @@
  * website while you watch: phone, WhatsApp, email, owner, social links, website quality, and a
  * score from 0 to 100 with the reasons. Managers can switch to their team's leads; admins also
  * see the settings.
+ *
+ * Stage 3a (docs/plan-lead-engine.md): one status per lead, a note and the next call, and a "More"
+ * menu: move (managers and admins), do not contact, delete, history. A status filter and CSV.
+ * Admins also see the company do-not-contact list. The server checks every change.
  */
-import { leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings } from './api.js';
+import {
+  leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings, leadsCsvUrl, leadsUpdate, leadsMove,
+  leadsDelete, leadsDoNotContact, leadsActivity, leadsDncList, leadsDncRemove,
+} from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
 const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register' };
-const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox' };
+const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox', other: "Someone else's lead" };
+const STATUS = { new: 'New', called: 'Called', interested: 'Interested', demo: 'Demo', won: 'Won', lost: 'Lost', not_interested: 'Not interested' };
+const ACTION = { status: 'changed the status', note: 'changed the note', move: 'moved it', delete: 'deleted it', dnc: 'marked do not contact' };
 const SOCIAL = { linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', x: 'X' };
 const READ_NOTE = {
   blocked: "The website blocks robots, so it couldn't be read.",
@@ -19,11 +28,14 @@ const READ_NOTE = {
   no_site: 'No website found.',
 };
 
-export function initLeadsView({ toast }) {
+export function initLeadsView({ toast, confirm = async () => window.confirm('Are you sure?') }) {
   const $ = (id) => document.getElementById(id);
   const root = $('view-leads');
   if (!root) return { onOpen: () => {} };
-  const state = { running: false, scope: 'mine', searchId: '', settings: null, leads: [], readIds: new Set() };
+  const state = { running: false, scope: 'mine', searchId: '', status: '', settings: null, leads: [], readIds: new Set(), moveTo: [] };
+  const when = (t) => new Date(t).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  /** "2026-12-22T10:00" for a datetime-local box, in this computer's time. */
+  const localInput = (t) => { if (!t) return ''; const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
   const telHref = (p) => `tel:${String(p).replace(/[^\d+]/g, '')}`;
   const waHref = (p) => `https://wa.me/${String(p).replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`;
@@ -108,8 +120,35 @@ export function initLeadsView({ toast }) {
         ${safeUrl(l.website) ? link(l.website, 'language', host(l.website), true) : ''}
       </p>
       ${reading ? '<p class="lf-reading">Reading the website…</p>' : already ? '' : details(l)}
-      ${owner && l.ownerName ? `<p class="lf-meta">Found by ${esc(l.ownerName)} · ${esc(relativeTime(l.createdAt))}</p>` : ''}
+      ${owner && l.ownerName ? `<p class="lf-meta">${l.movedAt ? 'Owner' : 'Found by'}: ${esc(l.ownerName)} · ${esc(relativeTime(l.createdAt))}</p>` : ''}
+      ${already === 'other' && l.ownerName ? `<p class="lf-meta">${esc(l.ownerName)}'s lead</p>` : ''}
+      ${already || reading ? '' : work(l)}
     </li>`;
+  }
+
+  /** Status, note, next call and the "More" menu (stage 3a). */
+  function work(l) {
+    const opts = Object.entries(STATUS).map(([v, t]) => `<option value="${v}"${l.status === v ? ' selected' : ''}>${t}</option>`).join('');
+    const others = state.moveTo.filter((p) => p.id !== l.ownerId);
+    return `<div class="lf-work">
+        <label class="lf-select lf-status">Status <select data-act="status" aria-label="Status of ${esc(l.name)}">${opts}</select></label>
+        ${l.nextAt ? `<span class="lf-next"><span class="material-symbols-outlined" aria-hidden="true">event</span>Next call ${esc(when(l.nextAt))}</span>` : ''}
+      </div>
+      ${l.note ? `<p class="lf-note-text">${esc(l.note)}</p>` : ''}
+      <details class="lf-more">
+        <summary>More</summary>
+        <form class="lf-more-form" data-act="note">
+          <label class="ex-field">Note <textarea name="note" rows="2" maxlength="1000">${esc(l.note || '')}</textarea></label>
+          <label class="ex-field">Next call <input name="nextAt" type="datetime-local" value="${esc(localInput(l.nextAt))}"></label>
+          <button type="submit" class="utility-secondary">Save</button>
+        </form>
+        ${others.length ? `<div class="lf-more-row"><label class="lf-select">Move to <select data-act="moveTo">${others.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><button type="button" class="utility-secondary" data-act="move">Move</button></div>` : ''}
+        <div class="lf-more-row">
+          <button type="button" class="utility-secondary" data-act="dnc">Do not contact</button>
+          <button type="button" class="utility-secondary lf-danger" data-act="delete">Delete</button>
+        </div>
+        <details class="lf-history" data-act="history"><summary>History</summary><ul></ul></details>
+      </details>`;
   }
 
   const byScore = (a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.createdAt || 0) - (a.createdAt || 0);
@@ -136,7 +175,17 @@ export function initLeadsView({ toast }) {
       f.dailyLimit.value = s.dailyLimit;
       f.about.value = s.about || '';
       f.linkedinFromSearch.checked = !!s.linkedinFromSearch;
+      loadDnc();
     }
+  }
+
+  async function loadDnc() {
+    const ul = $('lfDncList');
+    try {
+      const { entries } = await leadsDncList();
+      ul.innerHTML = entries.length ? entries.map((e) => `<li data-id="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><span>${esc([e.city, e.phone].filter(Boolean).join(' · '))}</span><span class="lf-meta">${esc([e.byName, relativeTime(e.at), e.reason].filter(Boolean).join(' · '))}</span></span><button type="button" class="utility-secondary" data-act="undnc">Remove</button></li>`).join('')
+        : '<li class="lf-meta">Nobody on the list.</li>';
+    } catch { ul.innerHTML = ''; }
   }
 
   async function loadSettings() {
@@ -156,8 +205,11 @@ export function initLeadsView({ toast }) {
 
   async function loadLeads(readingIds) {
     try {
-      const { leads, canSeeTeam } = await leadsList({ scope: state.scope, searchId: state.searchId });
+      const q = { scope: state.scope, searchId: state.searchId, status: state.status };
+      const { leads, canSeeTeam, moveTo } = await leadsList(q);
       $('lfScope').hidden = !canSeeTeam;
+      state.moveTo = moveTo || [];
+      $('lfCsv').href = leadsCsvUrl(q);
       state.leads = leads;
       renderList(readingIds);
     } catch (err) {
@@ -256,6 +308,94 @@ export function initLeadsView({ toast }) {
     loadLeads();
   });
   $('lfSearchFilter').addEventListener('change', (e) => { if (state.running) return; state.searchId = e.target.value; loadLeads(); });
+
+  $('lfStatusFilter').innerHTML = '<option value="">All</option>' + Object.entries(STATUS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  $('lfStatusFilter').addEventListener('change', (e) => { if (state.running) return; state.status = e.target.value; loadLeads(); });
+
+  const leadOf = (el) => { const li = el.closest('#lfLeads > li'); return li && state.leads.find((l) => l.id === li.dataset.id); };
+  /** Puts the changed lead back in the list (or takes it out). */
+  function replaceLead(lead) {
+    const i = state.leads.findIndex((l) => l.id === lead.id);
+    if (i >= 0) state.leads[i] = { ...state.leads[i], ...lead };
+    if (state.status && lead.status !== state.status) state.leads.splice(i, 1);
+    renderList();
+  }
+  function dropLead(id) { state.leads = state.leads.filter((l) => l.id !== id); renderList(); }
+
+  $('lfLeads').addEventListener('change', async (e) => {
+    if (e.target.dataset.act !== 'status') return;
+    const l = leadOf(e.target);
+    if (!l) return;
+    try {
+      const { lead } = await leadsUpdate(l.id, { status: e.target.value });
+      toast(`${l.name}: ${STATUS[lead.status]}`, 'success');
+      replaceLead(lead);
+    } catch (err) { toast(err.message || 'The status could not be saved', 'error'); e.target.value = l.status; }
+  });
+
+  $('lfLeads').addEventListener('submit', async (e) => {
+    if (e.target.dataset.act !== 'note') return;
+    e.preventDefault();
+    const l = leadOf(e.target);
+    if (!l) return;
+    const f = e.target;
+    const nextAt = f.nextAt.value ? new Date(f.nextAt.value).getTime() : null;
+    try {
+      const { lead } = await leadsUpdate(l.id, { note: f.note.value, nextAt });
+      toast('Saved', 'success');
+      replaceLead(lead);
+    } catch (err) { toast(err.message || 'The note could not be saved', 'error'); }
+  });
+
+  $('lfLeads').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const l = leadOf(b);
+    if (!l) return;
+    try {
+      if (b.dataset.act === 'move') {
+        const to = b.closest('.lf-more-row').querySelector('select[data-act="moveTo"]').value;
+        const { lead } = await leadsMove(l.id, to);
+        toast(`${l.name} now belongs to ${lead.ownerName}`, 'success');
+        if (state.scope === 'mine') dropLead(l.id); else replaceLead(lead);
+      } else if (b.dataset.act === 'dnc') {
+        const ok = await confirm({ title: `Never contact ${l.name}?`, detail: 'It goes on the company do-not-contact list and leaves your leads. Nobody will be offered it again. An admin can take it off the list.', okLabel: 'Do not contact', cancelLabel: 'Keep it' });
+        if (!ok) return;
+        await leadsDoNotContact(l.id);
+        toast(`${l.name} is on the do-not-contact list`, 'success');
+        dropLead(l.id);
+      } else if (b.dataset.act === 'delete') {
+        const ok = await confirm({ title: `Delete ${l.name}?`, detail: 'It leaves your leads. A later search may find it again; use "Do not contact" if they asked not to be called.', okLabel: 'Delete', cancelLabel: 'Keep it' });
+        if (!ok) return;
+        await leadsDelete(l.id);
+        toast(`${l.name} deleted`, 'success');
+        dropLead(l.id);
+      }
+    } catch (err) { toast(err.message || 'That did not work', 'error'); }
+  });
+
+  // History loads when it is opened.
+  $('lfLeads').addEventListener('toggle', async (e) => {
+    const d = e.target;
+    if (!d.open || d.dataset.act !== 'history') return;
+    const l = leadOf(d);
+    const ul = d.querySelector('ul');
+    ul.innerHTML = '<li class="lf-meta">Loading…</li>';
+    try {
+      const { entries } = await leadsActivity(l.id);
+      ul.innerHTML = entries.length ? entries.map((x) => `<li><strong>${esc(x.byName || 'Someone')}</strong> ${esc(ACTION[x.action] || x.action)}${x.action === 'status' ? `: ${esc(STATUS[x.from] || x.from || '')} → ${esc(STATUS[x.to] || x.to || '')}` : x.action === 'move' ? `: ${esc(x.from || '')} → ${esc(x.to || '')}` : ''} <span class="lf-meta">${esc(relativeTime(x.at))}</span></li>`).join('')
+        : '<li class="lf-meta">No changes yet.</li>';
+    } catch (err) { ul.innerHTML = `<li class="lf-meta">${esc(err.message || 'Could not load')}</li>`; }
+  }, true);
+
+  $('lfDncList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act="undnc"]');
+    if (!b) return;
+    const ok = await confirm({ title: 'Take this business off the list?', detail: 'It can be found and offered as a lead again.', okLabel: 'Take off', cancelLabel: 'Keep it' });
+    if (!ok) return;
+    try { await leadsDncRemove(b.closest('li').dataset.id); toast('Taken off the list', 'success'); loadDnc(); }
+    catch (err) { toast(err.message || 'That did not work', 'error'); }
+  });
 
   $('lfSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();

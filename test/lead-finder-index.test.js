@@ -153,6 +153,9 @@ const llm = {
     return { events, result: (events.find((e) => e.event === 'result') || {}).data, error: (events.find((e) => e.event === 'error') || {}).data };
   };
 
+  // Stage 3a: one owner at a time. To find the same shops again, their owner lets them go first.
+  const release = async (who) => { for (const l of (await call('GET', '/api/leads', who)).body.leads) await call('DELETE', `/api/leads/${l.id}`, who); };
+
   await test('a search adds everything it found to our list, reads the websites, and writes one AI line per lead in one call', async () => {
     await call('PUT', '/api/leads/settings', admin, { about: 'We sell billing software to clothes shops.' });
     const before = await businesses.count(dataDir);
@@ -177,6 +180,7 @@ const llm = {
     mapBusy = true;
     siteHits.length = 0;
     llmCalls = 0;
+    await release(asha);
     const s = await search(ravi, { what: 'clothes shops', where: 'Coimbatore', area: 'RS Puram' });
     mapBusy = false;
     assert.ok(s.result, JSON.stringify(s.error));
@@ -197,6 +201,7 @@ const llm = {
     assert.strictEqual((await call('PUT', '/api/leads/settings', admin, { linkedinFromSearch: 'yes' })).status, 400);
     assert.strictEqual((await call('PUT', '/api/leads/settings', admin, { linkedinFromSearch: true })).body.linkedinFromSearch, true);
     MAP.push(el(4, 'Kovai Silks Annexe', { phone: '0422 2390001' }));
+    await release(ravi);
     await search(admin, { what: 'saree shops', where: 'Coimbatore' });
     const mine = (await call('GET', '/api/leads', admin)).body.leads;
     const kovai = mine.find((l) => l.name === 'Kovai Silks');

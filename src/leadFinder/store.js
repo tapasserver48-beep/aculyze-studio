@@ -4,13 +4,19 @@
  *   lead-finder/leads/<userId>.json  { leads: [Lead], searches: [Search] }   one per person
  *   lead-finder/usage.json           { date, counts: { userId: n } }          searches today
  *   lead-finder/settings.json        { dailyLimit, about }                    set by admins
+ *   lead-finder/dnc.json             { entries: [Dnc] }    company do-not-contact list (stage 3a)
+ *   lead-finder/activity.json        { entries: [Act] }    who changed what (stage 3a)
  *
  *   Lead   = { id, ownerId, searchId, name, category, address, city, phone, email, website,
  *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt,
  *              readStatus, readAt, facts, score, reasons,   (from the browsing agent, stage 2a)
  *              businessId, sources, aiLine, aiLineAt }      (stage 2b: our own business list)
  *              registry: { cin, since, paidUp, authorised, kind, roc, type }  (stage 2c: govt register)
+ *              note, nextAt, movedAt                    (stage 3a: work on the lead)
  *   Search = { id, what, where, area, note, found, added, already, sources, createdAt }
+ *   Dnc    = { id, name, city, phone, website, businessId, reason, by, byName, at }
+ *   Act    = { id, at, by, byName, leadId, leadName, action, from, to, note }
+ *            action: status | note | move | delete | dnc
  */
 const path = require('path');
 const crypto = require('crypto');
@@ -18,7 +24,11 @@ const docstore = require('../db/docstore');
 
 const MAX_LEADS = 2000;
 const MAX_SEARCHES = 200;
-const STATUSES = ['new', 'contacted', 'interested', 'not_interested'];
+// Stage 3a: one status for every lead (W1). "contacted" from stage 1 reads as "called".
+const STATUSES = ['new', 'called', 'interested', 'demo', 'won', 'lost', 'not_interested'];
+const OLD_STATUS = { contacted: 'called' };
+const MAX_DNC = 5000;
+const MAX_ACTIVITY = 5000;
 const DEFAULT_SETTINGS = { dailyLimit: 20, about: '', linkedinFromSearch: false };
 
 const safe = (id) => {
@@ -30,7 +40,9 @@ const fileFor = (dataDir, userId) => path.join(dataDir, 'lead-finder', 'leads', 
 
 function read(dataDir, userId) {
   const doc = docstore.readJson(dataDir, fileFor(dataDir, userId), null) || {};
-  return { leads: Array.isArray(doc.leads) ? doc.leads : [], searches: Array.isArray(doc.searches) ? doc.searches : [] };
+  const leads = Array.isArray(doc.leads) ? doc.leads : [];
+  for (const l of leads) if (OLD_STATUS[l.status]) l.status = OLD_STATUS[l.status];
+  return { leads, searches: Array.isArray(doc.searches) ? doc.searches : [] };
 }
 function write(dataDir, userId, doc) { docstore.writeJson(dataDir, fileFor(dataDir, userId), doc); }
 
@@ -130,4 +142,106 @@ function saveSettings(dataDir, body) {
   return { settings: next };
 }
 
-module.exports = { saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };
+/* ---------- stage 3a: work on a lead ---------- */
+
+/**
+ * What a person may change on a lead: status, note, next call. Checked; anything else in `body`
+ * is ignored. Returns { lead, changes: [{ field, from, to }] } or { error } or null (no lead).
+ */
+function updateWork(dataDir, ownerId, leadId, body, now = Date.now()) {
+  const doc = read(dataDir, ownerId);
+  const lead = doc.leads.find((l) => l.id === leadId);
+  if (!lead) return null;
+  const next = {};
+  if (body.status !== undefined) {
+    if (!STATUSES.includes(body.status)) return { error: `The status must be one of: ${STATUSES.join(', ')}.` };
+    next.status = body.status;
+  }
+  if (body.note !== undefined) {
+    if (typeof body.note !== 'string') return { error: 'The note must be text.' };
+    next.note = body.note.trim().slice(0, 1000);
+  }
+  if (body.nextAt !== undefined) {
+    const n = body.nextAt === null || body.nextAt === '' ? null : Number(body.nextAt);
+    if (n !== null && (!Number.isFinite(n) || n < 0)) return { error: 'The next call must be a date.' };
+    next.nextAt = n;
+  }
+  const changes = Object.entries(next).filter(([k, v]) => (lead[k] ?? null) !== v).map(([field, to]) => ({ field, from: lead[field] ?? null, to }));
+  Object.assign(lead, next);
+  if (changes.length) { lead.updatedAt = now; write(dataDir, ownerId, doc); }
+  return { lead, changes };
+}
+
+/** Moves a lead from one person's list to another's. Returns the moved lead or null. */
+function moveLead(dataDir, fromId, toId, leadId, now = Date.now()) {
+  if (fromId === toId) return null;
+  const from = read(dataDir, fromId);
+  const i = from.leads.findIndex((l) => l.id === leadId);
+  if (i < 0) return null;
+  const [lead] = from.leads.splice(i, 1);
+  const to = read(dataDir, toId);
+  Object.assign(lead, { ownerId: toId, movedAt: now, updatedAt: now });
+  to.leads.push(lead);
+  to.leads = to.leads.slice(-MAX_LEADS);
+  write(dataDir, toId, to);
+  write(dataDir, fromId, from);
+  return lead;
+}
+
+function deleteLead(dataDir, ownerId, leadId) {
+  const doc = read(dataDir, ownerId);
+  const i = doc.leads.findIndex((l) => l.id === leadId);
+  if (i < 0) return null;
+  const [lead] = doc.leads.splice(i, 1);
+  write(dataDir, ownerId, doc);
+  return lead;
+}
+
+/* ---------- the company do-not-contact list ---------- */
+const dncFile = (dataDir) => path.join(dataDir, 'lead-finder', 'dnc.json');
+const listDnc = (dataDir) => ((docstore.readJson(dataDir, dncFile(dataDir), null) || {}).entries || []).slice();
+
+function addDnc(dataDir, lead, { reason = '', by = '', byName = '' } = {}, now = Date.now()) {
+  const entries = listDnc(dataDir);
+  const entry = {
+    id: `dnc-${crypto.randomUUID().slice(0, 10)}`,
+    name: String(lead.name || '').slice(0, 160), city: String(lead.city || '').slice(0, 80),
+    phone: String(lead.phone || '').slice(0, 40), website: String(lead.website || '').slice(0, 300),
+    businessId: String(lead.businessId || '').slice(0, 40),
+    reason: String(reason || '').trim().slice(0, 300), by, byName, at: now,
+  };
+  entries.push(entry);
+  docstore.writeJson(dataDir, dncFile(dataDir), { entries: entries.slice(-MAX_DNC) });
+  return entry;
+}
+
+function removeDnc(dataDir, id) {
+  const entries = listDnc(dataDir);
+  const i = entries.findIndex((e) => e.id === id);
+  if (i < 0) return null;
+  const [gone] = entries.splice(i, 1);
+  docstore.writeJson(dataDir, dncFile(dataDir), { entries });
+  return gone;
+}
+
+/* ---------- activity log ---------- */
+const activityFile = (dataDir) => path.join(dataDir, 'lead-finder', 'activity.json');
+const listActivity = (dataDir) => ((docstore.readJson(dataDir, activityFile(dataDir), null) || {}).entries || []).slice();
+
+function logActivity(dataDir, entry, now = Date.now()) {
+  const entries = listActivity(dataDir);
+  const e = {
+    id: `lfa-${crypto.randomUUID().slice(0, 10)}`, at: now,
+    by: entry.by || '', byName: String(entry.byName || '').slice(0, 120),
+    leadId: entry.leadId || '', leadName: String(entry.leadName || '').slice(0, 160),
+    action: entry.action, from: entry.from ?? null, to: entry.to ?? null,
+    ...(entry.note ? { note: String(entry.note).slice(0, 300) } : {}),
+  };
+  entries.push(e);
+  docstore.writeJson(dataDir, activityFile(dataDir), { entries: entries.slice(-MAX_ACTIVITY) });
+  return e;
+}
+const activityOf = (dataDir, leadId) => listActivity(dataDir).filter((e) => e.leadId === leadId).sort((a, b) => b.at - a.at);
+
+module.exports = { updateWork, moveLead, deleteLead, listDnc, addDnc, removeDnc, logActivity, activityOf, listActivity,
+  saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };

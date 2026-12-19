@@ -10,6 +10,16 @@
  *   GET  /searches                               your past searches
  *   GET  /settings                               limit, used today, the "what we sell" note, sources
  *   PUT  /settings  { dailyLimit?, about?, linkedinFromSearch? }   admins and founders only
+ *
+ * Stage 3a (plan: docs/plan-lead-engine.md, W1, W4 rule 6, W9). A lead has one owner. Whoever can
+ * see a lead can work on it: its owner, the owner's manager, admins and founders.
+ *   GET    /export.csv ?scope=&status=             the same leads as the list, as CSV
+ *   PATCH  /:id        { status?, note?, nextAt? }  a whitelist; logged
+ *   POST   /:id/move   { to }                       managers (their own team) and admins only
+ *   DELETE /:id                                     logged
+ *   POST   /:id/dnc    { reason? }                  company do-not-contact list; the lead is removed
+ *   GET    /:id/activity                            who changed what
+ *   GET    /dnc, DELETE /dnc/:id                    admins and founders only
  */
 const express = require('express');
 const { requirePage } = require('../auth/authorize');
@@ -23,6 +33,12 @@ const { writeLines } = require('./agent/line');
 const businesses = require('./businesses');
 
 const LEADERS = ['admin', 'founder'];
+/** A CSV cell; a leading = + - @ is made plain text so a spreadsheet won't run it. */
+const csvCell = (v) => {
+  let t = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
 const text = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
 
 function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fetchImpl = (...a) => fetch(...a), env = process.env, browserOptions = {} } = {}) {
@@ -46,7 +62,8 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
     res.on('close', () => { closed = true; });
     const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
     try {
-      const out = await runSearch({ dataDir, user: req.user, what, where, area, note, searchProvider, fetchImpl, env, onProgress: (p) => send('progress', p) });
+      const people = (await authStore.listUsers(dataDir)).map((u) => ({ id: u.id, name: u.name }));
+      const out = await runSearch({ dataDir, user: req.user, what, where, area, note, people, searchProvider, fetchImpl, env, onProgress: (p) => send('progress', p) });
       send('result', out);
       // Stage 2a: read each new lead's own website while the person watches.
       // Stage 2b: what it learns also goes into our own business list.
@@ -89,22 +106,71 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
     }
   }));
 
-  router.get('/', wrap(async (req, res) => {
-    const me = req.user;
-    const access = await accessFor(dataDir, me);
+  /** Whose leads this person can see and work on: their own; a manager's direct team; everyone. */
+  async function reach(user) {
+    const access = await accessFor(dataDir, user);
     const users = await authStore.listUsers(dataDir);
-    const nameOf = new Map(users.map((u) => [u.id, u.name]));
+    const ids = access.all ? users.map((u) => u.id) : access.manager ? [user.id, ...access.team] : [user.id];
+    return { access, users, ids, nameOf: new Map(users.map((u) => [u.id, u.name])) };
+  }
+  /** The lead and its owner, if this person can reach it; else null (shown as "not found"). */
+  async function locate(user, id) {
+    const r = await reach(user);
+    for (const ownerId of r.ids) {
+      const lead = store.leadsOf(dataDir, ownerId).find((l) => l.id === id);
+      if (lead) return { ...r, ownerId, lead };
+    }
+    return null;
+  }
+  async function listFor(req, res) {
+    const me = req.user;
+    const r = await reach(me);
     let owners = [me.id];
     if (req.query.scope === 'team') {
-      if (access.all) owners = users.map((u) => u.id);
-      else if (access.manager) owners = [me.id, ...access.team];
-      else return res.status(403).json({ error: 'Only managers, admins and founders can see a team\'s leads.' });
+      if (!r.access.all && !r.access.manager) { res.status(403).json({ error: 'Only managers, admins and founders can see a team\'s leads.' }); return null; }
+      owners = r.ids;
     }
-    let leads = owners.flatMap((id) => store.leadsOf(dataDir, id).map((l) => ({ ...l, ownerName: nameOf.get(id) || '' })));
+    let leads = owners.flatMap((id) => store.leadsOf(dataDir, id).map((l) => ({ ...l, ownerName: r.nameOf.get(id) || '' })));
     if (req.query.searchId) leads = leads.filter((l) => l.searchId === String(req.query.searchId));
+    if (req.query.status) leads = leads.filter((l) => l.status === String(req.query.status));
     leads.sort((a, b) => b.createdAt - a.createdAt);
-    res.json({ leads, canSeeTeam: access.all || access.manager });
+    return { r, leads };
+  }
+
+  router.get('/', wrap(async (req, res) => {
+    const out = await listFor(req, res);
+    if (!out) return;
+    const { r, leads } = out;
+    res.json({
+      leads, canSeeTeam: r.access.all || r.access.manager, statuses: store.STATUSES,
+      // Who a lead can be moved to (managers: themselves and their team; admins: everyone).
+      moveTo: r.access.all || r.access.manager ? r.ids.map((id) => ({ id, name: r.nameOf.get(id) || '' })) : [],
+    });
   }));
+
+  router.get('/export.csv', wrap(async (req, res) => {
+    const out = await listFor(req, res);
+    if (!out) return;
+    const head = ['Name', 'Status', 'Owner', 'Phone', 'Email', 'Website', 'Address', 'City', 'Kind', 'Score', 'Sources', 'CIN', 'Note', 'Next call', 'Found on'];
+    const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : '');
+    const rows = out.leads.map((l) => [l.name, l.status, l.ownerName, l.phone, l.email, l.website, l.address, l.city, l.category, l.score ?? '',
+      (l.sources || [l.source]).join(' + '), l.registry ? l.registry.cin : '', l.note || '', day(l.nextAt), day(l.createdAt)]);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="leads-${store.todayKey()}.csv"`);
+    res.send(`\ufeff${[head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`);
+  }));
+
+  router.get('/dnc', (req, res) => {
+    if (!LEADERS.includes(req.user.role)) return res.status(403).json({ error: 'Only admins and founders can see the do-not-contact list.' });
+    res.json({ entries: store.listDnc(dataDir).sort((a, b) => b.at - a.at) });
+  });
+  router.delete('/dnc/:id', (req, res) => {
+    if (!LEADERS.includes(req.user.role)) return res.status(403).json({ error: 'Only admins and founders can change the do-not-contact list.' });
+    const gone = store.removeDnc(dataDir, String(req.params.id));
+    if (!gone) return res.status(404).json({ error: 'Not on the list.' });
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadName: gone.name, action: 'dnc', from: 'listed', to: 'removed' });
+    res.json({ ok: true });
+  });
 
   router.get('/searches', (req, res) => res.json({ searches: store.searchesOf(dataDir, req.user.id).slice(0, 50) }));
 
@@ -124,6 +190,56 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
     if (r.error) return res.status(400).json({ error: r.error });
     res.json(r.settings);
   });
+
+  /* ---------- one lead (stage 3a) ---------- */
+  const NOT_FOUND = { error: 'That lead was not found, or it is not yours to change.' };
+
+  router.patch('/:id', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    const r = store.updateWork(dataDir, hit.ownerId, hit.lead.id, req.body || {});
+    if (r.error) return res.status(400).json({ error: r.error });
+    for (const c of r.changes) {
+      store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: c.field === 'status' ? 'status' : 'note', from: c.field === 'status' ? c.from : null, to: c.field === 'status' ? c.to : c.field === 'note' ? 'note' : 'next call' });
+    }
+    res.json({ lead: { ...r.lead, ownerName: hit.nameOf.get(hit.ownerId) || '' } });
+  }));
+
+  router.post('/:id/move', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    if (!hit.access.all && !hit.access.manager) return res.status(403).json({ error: 'Only a manager or an admin can move a lead to someone else.' });
+    const to = String((req.body || {}).to || '');
+    if (!hit.ids.includes(to)) return res.status(400).json({ error: hit.access.all ? 'Choose a person to move it to.' : 'You can move leads only to yourself and the people in your team.' });
+    if (to === hit.ownerId) return res.status(400).json({ error: 'It is already theirs.' });
+    const lead = store.moveLead(dataDir, hit.ownerId, to, hit.lead.id);
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: lead.id, leadName: lead.name, action: 'move', from: hit.nameOf.get(hit.ownerId) || '', to: hit.nameOf.get(to) || '' });
+    res.json({ lead: { ...lead, ownerName: hit.nameOf.get(to) || '' } });
+  }));
+
+  router.delete('/:id', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    store.deleteLead(dataDir, hit.ownerId, hit.lead.id);
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: 'delete' });
+    res.json({ ok: true });
+  }));
+
+  router.post('/:id/dnc', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    const reason = text((req.body || {}).reason, 300);
+    store.addDnc(dataDir, hit.lead, { reason, by: req.user.id, byName: req.user.name });
+    store.deleteLead(dataDir, hit.ownerId, hit.lead.id);
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: 'dnc', to: 'listed', note: reason });
+    res.json({ ok: true });
+  }));
+
+  router.get('/:id/activity', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    res.json({ entries: store.activityOf(dataDir, hit.lead.id).slice(0, 50) });
+  }));
 
   return router;
 }

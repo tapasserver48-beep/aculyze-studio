@@ -206,12 +206,21 @@ const searchProvider = {
     assert.strictEqual(new Set(all.map((l) => l.name)).size, all.length, 'no business twice in the list');
   });
 
+  // Stage 3a: one owner at a time. A shop someone has must be let go before another person gets it.
+  const letGo = async (who, name) => {
+    for (const l of (await call('GET', '/api/leads', who)).body.leads.filter((x) => x.name === name)) await call('DELETE', `/api/leads/${l.id}`, who);
+  };
+
   await test('a Customer Inbox contact with the same phone is "Already have" too', async () => {
+    await letGo(asha, 'Kovai Silks');
+    await letGo(asha, 'Mahaveers');
     await crm.createContact(dataDir, 'ws-test', { name: 'Someone at Kovai', phone: '04222390000' });
     const s = await search(ravi, { what: 'textile shops', where: 'Coimbatore' });
     const kovai = s.result.already.find((l) => l.name === 'Kovai Silks');
     assert.strictEqual(kovai && kovai.already, 'contacts');
     assert.ok(!s.result.leads.some((l) => l.name === 'Kovai Silks'));
+    assert.ok(s.result.leads.some((l) => l.name === 'Mahaveers'), 'let go by Asha: Ravi gets it');
+    assert.ok(s.result.already.some((l) => l.already === 'other' && l.ownerName === 'Asha'), 'Asha\'s other shops show as hers');
   });
 
   await test('wrong or too big places get a plain message, and do not count', async () => {
@@ -251,7 +260,7 @@ const searchProvider = {
     const all = (await call('GET', '/api/leads?scope=team', admin)).body.leads;
     assert.ok(all.some((l) => l.ownerId === ravi.id) && all.some((l) => l.ownerId === asha.id));
     const one = (await call('GET', `/api/leads?searchId=${first.search.id}`, asha)).body.leads;
-    assert.ok(one.length === 25 && one.every((l) => l.searchId === first.search.id));
+    assert.ok(one.length >= 23 && one.length <= 25 && one.every((l) => l.searchId === first.search.id), 'the first search, less the shops Asha let go');
     const searches = (await call('GET', '/api/leads/searches', asha)).body.searches;
     assert.ok(searches.length >= 2 && searches[0].createdAt >= searches[searches.length - 1].createdAt);
   });
@@ -264,6 +273,7 @@ const searchProvider = {
 
   await test('with a Google Places key: phones, websites and ratings, joined with the map', async () => {
     calls.length = 0;
+    await letGo(asha, 'Sri Lakshmi Textiles');
     const s = await search(admin, { what: 'textile shops', where: 'Coimbatore', area: 'RS Puram' }, '/api/leads-g');
     assert.deepStrictEqual(s.events.filter((e) => e.event === 'progress' && !['read', 'ours', 'ai'].includes(e.data.step)).map((e) => e.data.step), ['google', 'map', 'web', 'compare']);
     // Our own list already knew Sri Lakshmi Textiles (from the map); Google's facts join into it.

@@ -10,6 +10,13 @@ Found on 19 Dec: the free web search returns junk (adult sites, pages about "0.0
 business searches. Lead finder now drops web results that aren't about the search, but web
 search can't find missing websites until a Google Custom Search key is set
 (`GOOGLE_SEARCH_KEY`, `GOOGLE_SEARCH_CX`).
+Stage 3 is built in three parts (19 Dec): **3a** working on leads (statuses, note and next call,
+one owner, moving, delete, do-not-contact, activity log, CSV), built 19 Dec; **3b** territories,
+giving out, the team pool, use it or lose it; **3c** chatbot and Inbox leads, Send to Sales
+Outreach, Add to the pipeline. 3a keeps each person's leads in their own saved list (a lead has
+one owner there; moving takes it out of one list and into the other); the `lf_leads` table can
+come with 3b if the pool needs it. The do-not-contact list and the activity log are company
+documents (`lead-finder/dnc.json`, `lead-finder/activity.json`) instead of `lf_dnc`/`lf_activity`.
 Stage 2c (the government company register) built 19 Dec at the owner's request: see source 4
 below. On by itself when `DATA_GOV_IN_KEY` is set on Render (a free key from data.gov.in).
 It replaces stages 2 to 4 of
@@ -427,7 +434,10 @@ list are for admins and founders; anyone can add a business to do-not-contact.
 | 2a | **The browsing agent:** Finder (website lookup), safe Browser, Reader rules, AI helper with proof, live progress; facts, score and reasons shown on each lead | W1 steps 2 and 3, W9 | large |
 | 2b | **The business index:** tables, merge of sources, a move of the stage 1 leads into the tables, the AI line, LinkedIn links and the "Find on LinkedIn" button, the LinkedIn-from-search switch (off), a check of open government data | W1 step 1, W9 | large |
 | 2c | **Government company register** (data.gov.in RoC Company Master Data) as a source, with `DATA_GOV_IN_KEY` | W1 step 1 | small |
-| 3 | **One home for all leads:** chatbot and Inbox leads join, statuses, ownership, territories, giving out leads, back to the pool, do-not-contact, delete, CSV, Send to Sales Outreach, Add to the pipeline | W1 steps 4 to 7, W4, W9 | large |
+| 3a | **Working on leads:** 7 statuses, note and next call, one owner (others see "Asha's lead"), managers and admins move leads, delete, do-not-contact (never found again), activity log, CSV, status filter | W1 steps 5 and 6, W4 rule 6, W9 | medium |
+| 3b | **Giving out:** territories, fair share, the team pool, daily cap, use it or lose it (7 days), 90-day rest | W1 step 4 and 7, W4 | medium |
+| 3c | **Joined up:** chatbot and Inbox leads in the list, Send to Sales Outreach, Add to the pipeline | W1, W2 | medium |
+| 3 | **One home for all leads (3a + 3b + 3c):** chatbot and Inbox leads join, statuses, ownership, territories, giving out leads, back to the pool, do-not-contact, delete, CSV, Send to Sales Outreach, Add to the pipeline | W1 steps 4 to 7, W4, W9 | large |
 | 4 | **Help on every call:** the call brief, one-tap call results, follow-up tasks on My day, follow-up steps (call, WhatsApp template, email) with approval | W2 | medium |
 | 5 | **Lead Scout:** the new AI employee, nightly hunts per territory, "Today's 10 best calls" in the 09:30 plan and on My day, big background hunts, the manager's daily view | W5 (daily), W6, W7 | large |
 | 6 | **Field visit map:** the map, "Plan my visits today", check-in, visit results | W3 | medium |
