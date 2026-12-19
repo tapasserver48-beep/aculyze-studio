@@ -192,6 +192,7 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `core-workflows.md` | Draft: what each AI employee must do reliably |
 | `plan-tasks-redesign.md` | Tasks redesign (done): a good example of a plan |
 | `plan-morning-plan.md` | Morning plan for employees and managers (all 4 stages live) |
+| `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (draft) |
 | `plan-lead-finder.md` | Lead finder page: find local businesses (draft, after Phase 06 stage 2) |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |

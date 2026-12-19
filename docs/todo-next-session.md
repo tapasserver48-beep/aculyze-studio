@@ -55,6 +55,12 @@ the LMS. The card shows only after the LMS links are set up again on the live si
 - Month numbers show ₹0 for everyone in December: expected. The team is not using the app for
   real sales yet; it goes to them for production in January 2027.
 
+## Now: Phase 06 stage 2, clean-up
+
+- [x] Part 1: removed 14 unused files, about 26 MB (live, `2858fdf`)
+- [ ] Part 2: split `aculyze-studio.js` into one file per area, in 3 parts (2a, 2b, 2c):
+  [plan-split-studio-js.md](plan-split-studio-js.md) (draft, waiting for the owner's OK)
+
 ## After stage 2: the Lead finder
 
 The manager's idea, interview done 19 Dec: [plan-lead-finder.md](plan-lead-finder.md) (draft).
