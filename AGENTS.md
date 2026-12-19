@@ -142,7 +142,7 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
 - No text smaller than 12 px. Must work on a phone and in dark mode.
 - New styles go in `public/css/ui.css`, using the existing tokens.
 - **When any file in `public/` changes:** raise the `?v=` number in `public/index.html` (now
-  `20261230a`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v21`).
+  `20261231a`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v22`).
   Otherwise users keep the old files.
 
 ### Model code

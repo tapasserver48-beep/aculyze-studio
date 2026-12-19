@@ -66,8 +66,7 @@ MODE=aculyze-studio  # Production mode
    - No Google client ID/secret set
    - Gmail tools will show "not connected" to users
 
-4. **Media Files** - All videos/images are in public/ folder
-   - The app expects `/flighton.mp4` as background video
+4. **Media Files** - Images are in the public/ folder (no background videos since the clean-up)
    - No special handling needed
 
 ### Files Ready for Deployment
