@@ -210,12 +210,23 @@ function webLead(result, where) {
   const title = String(result.title || '').trim();
   if (!title || LISTING.test(title)) return null;
   const name = title.split(/\s+[|\u2013\u2014-]\s+|\s*:\s+/)[0].trim().slice(0, 120);
-  if (name.length < 3) return null;
+  if (name.length < 3 || PAGE_TITLE.test(name)) return null;
   return {
     name, category: '', address: '', city: where, phone: '', email: '',
     website: `https://${host}`, rating: null, ratingCount: null, lat: null, lon: null,
     source: 'web', sourceRef: String(result.url).slice(0, 300),
   };
+}
+
+const PAGE_TITLE = /^(home|home page|welcome|index|contact|contact us|about|about us|untitled|page not found|404)$/i;
+const stem = (w) => w.toLowerCase().replace(/(ies)$/, 'y').replace(/(es|s)$/, '');
+
+/** A web result counts only if it is about this search: the town, or a word of the kind, is in it. */
+function relevant(result, { what, where, area }) {
+  const text = `${result.title || ''} ${result.snippet || ''} ${result.url || ''}`.toLowerCase();
+  const places = [where, area].join(' ').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4);
+  const kinds = String(what).toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4 && !STOP.has(w)).map(stem).filter((w) => w.length >= 4);
+  return places.some((p) => text.includes(p)) || kinds.some((k) => text.includes(k));
 }
 
 async function fromWeb({ searchProvider, what, where, area, note }) {
@@ -226,7 +237,7 @@ async function fromWeb({ searchProvider, what, where, area, note }) {
   for (const q of queries) {
     try { out.push(...(await searchProvider.search(q, { count: 10 }))); } catch { /* one query failing is fine */ }
   }
-  return out.map((r) => webLead(r, where)).filter(Boolean);
+  return out.filter((r) => relevant(r, { what, where, area })).map((r) => webLead(r, where)).filter(Boolean);
 }
 
-module.exports = { SKIP_HOSTS, findArea, filtersFor, overpass, fromOsm, fromGoogle, fromWeb, osmLead, webLead, websiteOf, OVERPASS, UA };
+module.exports = { relevant, SKIP_HOSTS, findArea, filtersFor, overpass, fromOsm, fromGoogle, fromWeb, osmLead, webLead, websiteOf, OVERPASS, UA };

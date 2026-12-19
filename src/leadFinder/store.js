@@ -7,7 +7,8 @@
  *
  *   Lead   = { id, ownerId, searchId, name, category, address, city, phone, email, website,
  *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt,
- *              readStatus, readAt, facts, score, reasons }   (the last five from the browsing agent)
+ *              readStatus, readAt, facts, score, reasons,   (from the browsing agent, stage 2a)
+ *              businessId, sources, aiLine, aiLineAt }      (stage 2b: our own business list)
  *   Search = { id, what, where, area, note, found, added, already, sources, createdAt }
  */
 const path = require('path');
@@ -17,7 +18,7 @@ const docstore = require('../db/docstore');
 const MAX_LEADS = 2000;
 const MAX_SEARCHES = 200;
 const STATUSES = ['new', 'contacted', 'interested', 'not_interested'];
-const DEFAULT_SETTINGS = { dailyLimit: 20, about: '' };
+const DEFAULT_SETTINGS = { dailyLimit: 20, about: '', linkedinFromSearch: false };
 
 const safe = (id) => {
   const s = String(id || '').replace(/[^A-Za-z0-9_.-]/g, '_');
@@ -50,6 +51,10 @@ function saveSearch(dataDir, userId, search, leads, now = Date.now()) {
     rating: l.rating == null ? null : l.rating, ratingCount: l.ratingCount == null ? null : l.ratingCount,
     lat: l.lat == null ? null : l.lat, lon: l.lon == null ? null : l.lon,
     source: l.source, sourceRef: l.sourceRef || '', status: 'new', createdAt: now, updatedAt: now,
+    // Stage 2b: the business in our own list, and anything already known about it.
+    ...(l.businessId ? { businessId: l.businessId } : {}),
+    ...(Array.isArray(l.sources) ? { sources: l.sources.slice(0, 6) } : {}),
+    ...Object.fromEntries(['facts', 'readStatus', 'readAt', 'score', 'reasons', 'aiLine', 'aiLineAt'].filter((k) => l[k] !== undefined && l[k] !== null).map((k) => [k, l[k]])),
   }));
   doc.searches.push(s);
   doc.leads.push(...saved);
@@ -84,10 +89,15 @@ function countSearch(dataDir, userId, now = Date.now()) {
 const settingsFile = (dataDir) => path.join(dataDir, 'lead-finder', 'settings.json');
 function getSettings(dataDir) {
   const s = docstore.readJson(dataDir, settingsFile(dataDir), null) || {};
-  return { ...DEFAULT_SETTINGS, ...(Number.isInteger(s.dailyLimit) ? { dailyLimit: s.dailyLimit } : {}), ...(typeof s.about === 'string' ? { about: s.about } : {}) };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(Number.isInteger(s.dailyLimit) ? { dailyLimit: s.dailyLimit } : {}),
+    ...(typeof s.about === 'string' ? { about: s.about } : {}),
+    ...(typeof s.linkedinFromSearch === 'boolean' ? { linkedinFromSearch: s.linkedinFromSearch } : {}),
+  };
 }
 /** What the browsing agent may change on a lead (stage 2a). Anything else in `patch` is ignored. */
-const AGENT_FIELDS = ['website', 'phone', 'email', 'address', 'facts', 'score', 'reasons', 'readStatus', 'readAt'];
+const AGENT_FIELDS = ['website', 'phone', 'email', 'address', 'facts', 'score', 'reasons', 'readStatus', 'readAt', 'aiLine', 'aiLineAt', 'businessId'];
 function updateLead(dataDir, userId, leadId, patch, now = Date.now()) {
   const doc = read(dataDir, userId);
   const lead = doc.leads.find((l) => l.id === leadId);
@@ -110,6 +120,10 @@ function saveSettings(dataDir, body) {
   if (body && body.about !== undefined) {
     if (typeof body.about !== 'string') return { error: 'The note must be text.' };
     next.about = body.about.trim().slice(0, 2000);
+  }
+  if (body && body.linkedinFromSearch !== undefined) {
+    if (typeof body.linkedinFromSearch !== 'boolean') return { error: 'The LinkedIn switch must be on or off.' };
+    next.linkedinFromSearch = body.linkedinFromSearch;
   }
   docstore.writeJson(dataDir, settingsFile(dataDir), next);
   return { settings: next };

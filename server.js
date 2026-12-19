@@ -1349,6 +1349,7 @@ async function initStorage() {
     // Customer Executive tables: created, or repaired from the older design.
     await require('./src/customerExecutive/schema').ensureAll();
     await require('./src/salesHealth/store').ensureSchema();
+    await require('./src/leadFinder/businesses').ensureSchema();
     await require('./src/reliability/events').ensureSchema();
     const a = await authStore.migrateToPostgres(DATA_DIR);
     const b = await inboxStore.migrateToPostgres(DATA_DIR);
@@ -1357,6 +1358,12 @@ async function initStorage() {
     console.log(`  Documents: ${docs.documents} in Postgres${docs.imported ? ` (imported ${docs.imported} from files)` : ''}`);
     console.log(`  DB       : PostgreSQL (accounts${a.migrated ? `, imported ${a.migrated}` : ''}${b.migrated ? `, inbox messages imported ${b.migrated}` : ''})`);
   }
+  // Lead finder stage 2b, once (after the documents are loaded): move earlier leads' businesses
+  // into our own business list.
+  Promise.resolve(require('./src/auth/store').listUsers(DATA_DIR))
+    .then((users) => require('./src/leadFinder/migrate').moveSavedLeads(DATA_DIR, users.map((u) => u.id)))
+    .then((r) => { if (r && r.done) console.log(`[lead-finder] moved ${r.leads} saved leads into the business list`); })
+    .catch((err) => console.error('[lead-finder] moving saved leads failed:', err.message));
   // The three built-in AI employees must always exist (Inbox, Tasks, Chief of
   // Staff, Executive check-ins and Automations all rely on them). Idempotent.
   try {

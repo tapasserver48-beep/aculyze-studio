@@ -81,8 +81,12 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
   help, Lead Scout AI employee, visit map, watch and alert, results). Waiting for the owner's OK
 - [x] Stage 2a: the browsing agent (safe browser, reader, AI helper with proof, score with
   reasons); built and checked 19 Dec
-- [ ] Stage 2b: the business index tables, the move of saved leads into them, the AI line, LinkedIn
-  links and the "Find on LinkedIn" button, the LinkedIn-from-search switch (off)
+- [x] Stage 2b: our own business list (lf_businesses), the move of saved leads into it, the AI line,
+  "Find on LinkedIn", the LinkedIn-from-search switch (off); built and checked 19 Dec
+- [ ] Owner: the free web search returns junk; a Google Custom Search key (`GOOGLE_SEARCH_KEY`,
+  `GOOGLE_SEARCH_CX` on Render) would let Lead finder find missing websites again
+- [ ] Admin: write the "what we sell" note in Lead finder settings (the AI line uses it)
+- [ ] Stage 3: one home for all leads (statuses, ownership, territories, do-not-contact, CSV)
 - [ ] Someone at the company: confirm TRAI DND and DPDP Act rules before real use
 - [ ] Manager: look at the plan; "what we sell" note (an admin writes it in the page's settings);
   daily limit (default 20 searches a person)

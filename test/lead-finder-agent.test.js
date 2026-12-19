@@ -172,7 +172,7 @@ function siteTransport(pages, log = []) {
     assert.deepStrictEqual(owners.map((o) => [o.name, o.role]), [['Meena Raghavan', 'Proprietor'], ['Arun Raghavan', 'Managing Director']]);
     assert.ok(owners[0].proof.includes('Meena Raghavan'));
     assert.deepStrictEqual(reader.ownersIn('Founded by Mr. K. Senthil Kumar in 1985', 'X').map((o) => o.name), ['K. Senthil Kumar']);
-    assert.deepStrictEqual(reader.ownersIn('Loom World, Partner\nOur Team - Director\nMessage From Chairman\nSaudamini Handlooms, Director\nKumaran Mills - Managing Director', 'Loom World'), [], 'business names are not people');
+    assert.deepStrictEqual(reader.ownersIn('Loom World, Partner\nOur Team - Director\nMessage From Chairman\nSaudamini Handlooms, Director\nKumaran Mills - Managing Director\nOwned by Beamer Food since 2019', 'Loom World'), [], 'business names are not people');
   });
 
   await test('the reader picks contact, about, team, branches and careers pages of the same site only', () => {

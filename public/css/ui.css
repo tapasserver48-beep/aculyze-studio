@@ -1401,3 +1401,11 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-why ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .lf-why li { display: flex; justify-content: space-between; gap: var(--space-3); color: var(--text-sub); }
 .lf-pts { flex: none; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+/* Lead finder stage 2b: AI line, LinkedIn */
+.lf-ai-line { margin: 4px 0 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--text-sm); color: var(--text); line-height: 1.45; }
+.lf-ai-line .lf-tag { flex: none; color: var(--accent-ink); background: var(--accent-soft); }
+.lf-li-search { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.lf-li-search a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--accent); text-decoration: none; }
+.lf-li-find { margin-top: 0; }
+.lf-check > span:first-child { display: flex; align-items: center; gap: 8px; }
+.lf-check input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; }

@@ -108,6 +108,14 @@ const searchProvider = {
     assert.deepStrictEqual(m[1].sources, ['osm', 'web'], 'same website = same business');
   });
 
+  await test('web results about something else, and plain page titles, are not leads', () => {
+    const q = { what: 'textile shops', where: 'Coimbatore', area: '' };
+    assert.strictEqual(sources.relevant({ title: 'UP CM Kamal Yojana Online Form 2026', url: 'https://cmkamalyojana.in/' }, q), false);
+    assert.strictEqual(sources.relevant({ title: 'Ganga Textiles | Wholesale fabrics', url: 'https://gangatextiles.co.in/' }, q), true);
+    assert.strictEqual(sources.relevant({ title: 'Loom World - Home', url: 'https://loomworld.in/', snippet: 'Fabric store in Coimbatore' }, q), true);
+    assert.strictEqual(sources.webLead({ title: 'Home', url: 'https://x.in/' }, 'C'), null);
+  });
+
   await test('directories, social sites and "top 10" pages are not leads', () => {
     assert.strictEqual(sources.webLead({ title: 'Textile shops - Justdial', url: 'https://www.justdial.com/x' }, 'C'), null);
     assert.strictEqual(sources.webLead({ title: 'Kovai Silks', url: 'https://facebook.com/kovai' }, 'C'), null);
@@ -222,7 +230,7 @@ const searchProvider = {
     assert.strictEqual((await call('PUT', '/api/leads/settings', boss, { dailyLimit: 99 })).status, 403);
     assert.strictEqual((await call('PUT', '/api/leads/settings', admin, { dailyLimit: 0 })).status, 400);
     const ok = await call('PUT', '/api/leads/settings', admin, { dailyLimit: 3, about: '  We sell billing software to shops.  ', role: 'founder', evil: 1 });
-    assert.deepStrictEqual(ok.body, { dailyLimit: 3, about: 'We sell billing software to shops.' });
+    assert.deepStrictEqual(ok.body, { dailyLimit: 3, about: 'We sell billing software to shops.', linkedinFromSearch: false });
     const s = (await call('GET', '/api/leads/settings', asha)).body;
     assert.deepStrictEqual([s.dailyLimit, s.usedToday, s.canEdit, s.sources], [3, 2, false, { google: false, map: true, web: true, websites: true, ai: false }]);
     assert.strictEqual((await call('GET', '/api/leads/settings', admin)).body.canEdit, true);
@@ -257,10 +265,12 @@ const searchProvider = {
   await test('with a Google Places key: phones, websites and ratings, joined with the map', async () => {
     calls.length = 0;
     const s = await search(admin, { what: 'textile shops', where: 'Coimbatore', area: 'RS Puram' }, '/api/leads-g');
-    assert.deepStrictEqual(s.events.filter((e) => e.event === 'progress' && e.data.step !== 'read').map((e) => e.data.step), ['google', 'map', 'web', 'compare']);
-    const g = s.result.leads.find((l) => l.name === 'Sri Lakshmi Textiles Pvt Ltd');
-    assert.deepStrictEqual([g.source, g.rating, g.ratingCount, g.phone, g.website], ['google', 4.4, 210, '098430 11111', 'https://srilakshmitex.com']);
-    assert.ok(!s.result.leads.some((l) => l.name === 'Sri Lakshmi Textiles'), 'the map copy was joined into the Google one');
+    assert.deepStrictEqual(s.events.filter((e) => e.event === 'progress' && !['read', 'ours', 'ai'].includes(e.data.step)).map((e) => e.data.step), ['google', 'map', 'web', 'compare']);
+    // Our own list already knew Sri Lakshmi Textiles (from the map); Google's facts join into it.
+    const g = s.result.leads.find((l) => l.rating === 4.4);
+    assert.deepStrictEqual([g.ratingCount, g.website], [210, 'https://srilakshmitex.com']);
+    assert.ok(['index', 'google', 'osm'].every((x) => g.sources.includes(x)), JSON.stringify(g.sources));
+    assert.strictEqual(s.result.leads.filter((l) => /sri lakshmi/i.test(l.name)).length, 1, 'one record, not three');
     const gc = calls.find((c) => c.url.includes('places.googleapis.com'));
     assert.strictEqual(gc.key, 'test-key');
     assert.match(JSON.parse(gc.body).textQuery, /^textile shops in RS Puram, Coimbatore$/);

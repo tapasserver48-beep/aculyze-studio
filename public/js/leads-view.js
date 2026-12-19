@@ -9,7 +9,7 @@
 import { leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
-const SOURCE = { google: 'Google', osm: 'Map', web: 'Web' };
+const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data' };
 const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox' };
 const SOCIAL = { linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', x: 'X' };
 const READ_NOTE = {
@@ -31,6 +31,13 @@ export function initLeadsView({ toast }) {
   const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
   const link = (href, icon, label, external = false) => `<a href="${esc(href)}"${external ? ' target="_blank" rel="noopener"' : ''}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span>${esc(label)}</a>`;
 
+  /** Opens LinkedIn's own search in the employee's browser, under their own account. */
+  function linkedinSearchUrl(l) {
+    const owner = l.facts && l.facts.owner && l.facts.owner.name;
+    const words = owner ? `${owner} ${l.name}` : `${l.name} ${l.city || ''}`.trim();
+    return `https://www.linkedin.com/search/results/${owner ? 'people' : 'companies'}/?keywords=${encodeURIComponent(words)}`;
+  }
+
   function scoreBadge(l) {
     if (l.score == null) return '';
     const level = l.score >= 60 ? 'is-high' : l.score >= 35 ? 'is-mid' : 'is-low';
@@ -40,6 +47,7 @@ export function initLeadsView({ toast }) {
   function details(l) {
     const f = l.facts;
     const parts = [];
+    if (l.aiLine) parts.push(`<p class="lf-ai-line"><span class="lf-tag">AI</span><span>${esc(l.aiLine)}</span></p>`);
     if (f && f.owner) {
       const src = safeUrl(f.owner.source);
       parts.push(`<p class="lf-owner"><span class="material-symbols-outlined" aria-hidden="true">person</span><span><strong>${esc(f.owner.name)}</strong>${f.owner.role ? `, ${esc(f.owner.role)}` : ''}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">source</a>` : ''}${f.owner.ai ? ' <span class="lf-tag">read by AI</span>' : ''}</span></p>`);
@@ -58,7 +66,11 @@ export function initLeadsView({ toast }) {
       if (chips.length) parts.push(`<p class="lf-chips">${chips.map((c) => `<span class="lf-tag">${esc(c)}</span>`).join('')}</p>`);
       const socials = Object.entries(f.socials || {}).filter(([, u]) => safeUrl(u));
       if (socials.length) parts.push(`<p class="lf-contact lf-socials">${socials.map(([k, u]) => link(u, 'link', SOCIAL[k] || k, true)).join('')}</p>`);
+      for (const s of (f.linkedinSearch || []).filter((x) => safeUrl(x.url))) {
+        parts.push(`<p class="lf-meta lf-li-search">${link(s.url, 'link', s.kind === 'person' ? 'LinkedIn person' : 'LinkedIn page', true)} <span>${esc(s.title)}</span> <span class="lf-tag">from search results, not checked</span></p>`);
+      }
     }
+    parts.push(`<p class="lf-contact lf-li-find">${link(linkedinSearchUrl(l), 'person_search', 'Find on LinkedIn', true)}</p>`);
     if (READ_NOTE[l.readStatus]) parts.push(`<p class="lf-meta">${esc(READ_NOTE[l.readStatus])}</p>`);
     if (l.reasons && l.reasons.length) {
       parts.push(`<details class="lf-why"><summary>Why ${esc(String(l.score))}?</summary><ul>${l.reasons.map((r) => `<li><span>${esc(r.text)}</span><span class="lf-pts">${r.points ? `+${esc(String(r.points))}` : '0'}</span></li>`).join('')}</ul></details>`);
@@ -116,6 +128,7 @@ export function initLeadsView({ toast }) {
       const f = $('lfSettingsForm');
       f.dailyLimit.value = s.dailyLimit;
       f.about.value = s.about || '';
+      f.linkedinFromSearch.checked = !!s.linkedinFromSearch;
     }
   }
 
@@ -241,7 +254,7 @@ export function initLeadsView({ toast }) {
     e.preventDefault();
     const f = e.currentTarget;
     try {
-      await leadsSaveSettings({ dailyLimit: Number(f.dailyLimit.value), about: f.about.value });
+      await leadsSaveSettings({ dailyLimit: Number(f.dailyLimit.value), about: f.about.value, linkedinFromSearch: f.linkedinFromSearch.checked });
       toast('Lead finder settings saved', 'success');
       await loadSettings();
     } catch (err) { toast(err.message || 'The settings could not be saved', 'error'); }

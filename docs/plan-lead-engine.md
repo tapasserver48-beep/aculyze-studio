@@ -3,6 +3,13 @@
 Status: **approved by the owner** on 19 Dec 2026 ("commit and push the plan and start stage 2").
 Stage 2a (the browsing agent) built 19 Dec: on a real search (textile shops, Coimbatore), leads
 with a phone number went from 4 of 25 to 14 of 25; 7 got a WhatsApp link and 2 an owner's name.
+Stage 2b (our own business list) built 19 Dec: every search adds what it finds; the next search
+starts from the list (also when the map servers are busy) and does not read a website again
+within 30 days; one AI line per lead; "Find on LinkedIn"; the LinkedIn-from-search switch (off).
+Found on 19 Dec: the free web search returns junk (adult sites, pages about "0.0.0.0") for
+business searches. Lead finder now drops web results that aren't about the search, but web
+search can't find missing websites until a Google Custom Search key is set
+(`GOOGLE_SEARCH_KEY`, `GOOGLE_SEARCH_CX`).
 It replaces stages 2 to 4 of
 [plan-lead-finder.md](plan-lead-finder.md). Stage 1 of that plan (search, Leads list, page in
 Sales) is live (`42e002a`) and stays.
@@ -51,8 +58,10 @@ It belongs to us, and the same business is never stored twice.
      It respects `robots.txt`, reads slowly, opens only public addresses, and keeps the source
      page for every fact.
   4. Open government data (free): company master data published by the government (company
-     name, type, registered address, date started), if a usable dataset exists. To be checked
-     in stage 2.
+     name, type, registered address, date started). **Checked 19 Dec 2026:** the RoC-wise Company
+     Master Data on data.gov.in exists and is updated monthly, but covers only registered
+     companies (Pvt Ltd, LLP), not the sole owners most local shops are, and needs a free
+     data.gov.in key. Left for later; the owner decides if it is worth it.
   5. Google Places (optional, already built): switches on with `GOOGLE_PLACES_KEY`.
 - **Same business from many sources = one record.** Name, phone and website are matched, and
   each fact keeps its source and date.
@@ -359,8 +368,7 @@ are sent as `JSON.stringify(...)`, and every table gets pg-mem tests.
 
 | Table | What |
 |---|---|
-| `lf_businesses` | The index: one row a business (name, kind, address, lat/lon, phones, emails, website, socials, owner, signals, score, sources, last read) |
-| `lf_facts` | Each fact with its source page and date (for "why" and for checks) |
+| `lf_businesses` | The index: one row a business (name, kind, address, lat/lon, phones, emails, website, socials, owner, signals, score, sources, last read). **Built in 2b.** Each fact keeps its source page and date inside the row's `data` (JSONB), so no separate facts table is needed |
 | `lf_leads` | A business given to a person: owner, status, territory, next step, dates |
 | `lf_activity` | Calls, visits, notes and step results (who, when, result) |
 | `lf_territories` | Person → areas and kinds of business |

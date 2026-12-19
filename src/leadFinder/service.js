@@ -6,6 +6,7 @@ const store = require('./store');
 const sources = require('./sources');
 const crm = require('../customerInbox/crm');
 const pg = require('../db/pg');
+const businesses = require('./businesses');
 
 const MAX_RESULTS = 25;
 
@@ -28,13 +29,13 @@ function merge(lists) {
     const keys = keysOf(lead);
     const hit = keys.map((k) => index.get(k)).find(Boolean);
     if (hit) {
-      for (const f of ['category', 'address', 'phone', 'email', 'website', 'lat', 'lon']) if (!hit[f] && lead[f]) hit[f] = lead[f];
+      for (const f of ['category', 'address', 'city', 'phone', 'email', 'website', 'lat', 'lon', 'businessId']) if (!hit[f] && lead[f]) hit[f] = lead[f];
       if (hit.rating == null && lead.rating != null) { hit.rating = lead.rating; hit.ratingCount = lead.ratingCount; }
-      hit.sources = [...new Set([...(hit.sources || [hit.source]), lead.source])];
+      hit.sources = [...new Set([...(hit.sources || [hit.source]), ...(lead.sources || [lead.source])])];
       for (const k of keysOf(hit)) index.set(k, hit);
       continue;
     }
-    const copy = { ...lead, sources: [lead.source] };
+    const copy = { ...lead, sources: lead.sources ? [...lead.sources] : [lead.source] };
     out.push(copy);
     for (const k of keys) index.set(k, copy);
   }
@@ -42,7 +43,7 @@ function merge(lists) {
 }
 
 /** Most useful first: a phone number, then a website, then an address. */
-const usefulness = (l) => (l.phone ? 4 : 0) + (l.website ? 2 : 0) + (l.address ? 1 : 0) + (l.rating != null ? 0.5 : 0) + (l.sources.length > 1 ? 0.5 : 0);
+const usefulness = (l) => (l.score != null ? l.score / 25 : 0) + (l.phone ? 4 : 0) + (l.website ? 2 : 0) + (l.address ? 1 : 0) + (l.rating != null ? 0.5 : 0) + (l.sources.length > 1 ? 0.5 : 0);
 
 /** Names, phones and emails of Customer Inbox contacts, for "Already have". */
 async function contactKeys(dataDir) {
@@ -66,6 +67,19 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', sea
   const counts = {};
   const key = env.GOOGLE_PLACES_KEY;
 
+  // Our own list first (stage 2b): businesses found before for this kind and town, with what we
+  // already know about them. It still works when the free map servers are busy.
+  try {
+    // Found only on the web before? It must still be about this search (older junk stays out).
+    const known = (await businesses.findForSearch(dataDir, { what, where }))
+      .filter((b) => (b.sources || []).some((s) => s !== 'web') || sources.relevant({ title: b.name, url: b.website, snippet: b.category }, { what, where, area }));
+    if (known.length) {
+      onProgress({ step: 'ours', message: `Found ${known.length} in our own list…` });
+      lists.push(known.map(({ id, kinds, createdAt, updatedAt, ...b }) => ({ ...b, businessId: id, source: 'index', sources: ['index', ...(b.sources || [])] })));
+      counts.index = known.length;
+    }
+  } catch (err) { notes.push('Our own list could not be read this time.'); }
+
   if (key) {
     onProgress({ step: 'google', message: 'Asking Google Places…' });
     try { const g = await sources.fromGoogle({ dataDir, what, where, area, note, key, fetchImpl, now }); lists.push(g); counts.google = g.length; }
@@ -85,12 +99,26 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', sea
   lists.push(web); counts.web = web.length;
 
   const merged = merge(lists);
+  const town = String(where).split(',')[0].trim();
+  for (const l of merged) if (!l.city) l.city = town;
   if (!merged.length) {
     const e = new Error(notes.length ? `No businesses found. ${notes.join(' ')}` : 'No businesses found. Try other words, for example "clothes shops" instead of "textile showrooms", or a bigger area.');
     e.empty = true;
     throw e;
   }
   onProgress({ step: 'compare', message: `Found ${merged.length}. Checking which ones you already have…` });
+  // Everything found goes into our own list, so the next search starts with it.
+  try {
+    const saved = await businesses.upsertMany(dataDir, merged, { what, now });
+    saved.forEach((b, i) => {
+      const l = merged[i];
+      l.businessId = b.id;
+      // What we already know about this business comes with it (a newer reading wins).
+      if (b.readAt && (!l.readAt || b.readAt > l.readAt)) for (const f of ['facts', 'readStatus', 'readAt', 'score', 'reasons']) if (b[f] !== undefined) l[f] = b[f];
+      if (b.aiLine && !l.aiLine) { l.aiLine = b.aiLine; l.aiLineAt = b.aiLineAt; }
+      for (const f of ['phone', 'email', 'website', 'address']) if (!l[f] && b[f]) l[f] = b[f];
+    });
+  } catch (err) { notes.push('Our own list could not be updated this time.'); }
   const mine = new Set(store.leadsOf(dataDir, user.id).flatMap(keysOf));
   const contacts = await contactKeys(dataDir);
   const ranked = merged.sort((a, b) => usefulness(b) - usefulness(a));

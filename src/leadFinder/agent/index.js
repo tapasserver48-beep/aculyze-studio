@@ -52,6 +52,29 @@ async function findWebsite({ searchProvider, name, city }) {
 
 const cacheFile = (dataDir, host) => path.join(dataDir, 'lead-finder', 'sites', `${crypto.createHash('sha1').update(host).digest('hex').slice(0, 20)}.json`);
 
+/**
+ * LinkedIn from search results (admin switch, off by default): one web search, and only what the
+ * search engine itself shows (link, name, title) for LinkedIn company or people pages that carry
+ * the business's own name. linkedin.com itself is never opened.
+ */
+async function linkedinFromSearch({ searchProvider, name, city }) {
+  if (!searchProvider || !name) return [];
+  let results = [];
+  try { results = await searchProvider.search(`"${name}" ${city || ''} linkedin`.trim(), { count: 8 }); } catch { return []; }
+  const special = words(name).filter((w) => w.length >= 3 && !GENERIC.has(w));
+  if (!special.length) return [];
+  const out = [];
+  for (const r of results || []) {
+    const m = String(r.url || '').match(/^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/(company|in)\/[^/?#]+/i);
+    if (!m) continue;
+    const title = String(r.title || '').replace(/\s+/g, ' ').trim();
+    if (!special.every((w) => title.toLowerCase().includes(w))) continue;
+    out.push({ url: m[0].replace(/^https:\/\/[a-z]{2,3}\./i, 'https://www.'), kind: m[2].toLowerCase() === 'in' ? 'person' : 'company', title: title.slice(0, 160), note: 'from search results, not checked' });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
 /** Reads a website. Returns { status: 'read'|'blocked'|'robots'|'unreachable', website, facts }. */
 async function readSite({ browser, website, name, llm = null, aiBudget = { left: 0 }, signal }) {
   const home = await browser.get(website);
@@ -114,13 +137,27 @@ async function readSite({ browser, website, name, llm = null, aiBudget = { left:
  * Reads the websites of `leads` (3 at a time) and saves what it finds through `save(id, patch)`.
  * `onLead(updatedLead, done, total)` is called as each one finishes. Stops early when `isStopped()`.
  */
-async function enrichLeads({ dataDir, leads, browser, searchProvider, llm = null, save, onLead = () => {}, isStopped = () => false, concurrency = 3, now = () => Date.now(), signal }) {
+async function enrichLeads({ dataDir, leads, browser, searchProvider, llm = null, save, onLead = () => {}, isStopped = () => false, concurrency = 3, now = () => Date.now(), signal, linkedin = false }) {
   const aiBudget = { left: llm ? MAX_AI_PER_RUN : 0 };
   let lookups = MAX_LOOKUPS_PER_RUN;
+  let linkedinLookups = linkedin ? MAX_LOOKUPS_PER_RUN : 0;
   let next = 0, done = 0;
   const total = leads.length;
 
   async function one(lead) {
+    // Read in the last 30 days (our own list knew it): score it again, no web requests.
+    if (lead.readAt && lead.readStatus && lead.readStatus !== 'not_read' && now() - lead.readAt < SITE_CACHE_MS) {
+      const patch = {};
+      const f0 = lead.facts || null;
+      if (linkedinLookups > 0 && !(f0 && (f0.linkedinSearch || (f0.socials && f0.socials.linkedin)))) {
+        linkedinLookups--;
+        const found = await linkedinFromSearch({ searchProvider, name: lead.name, city: lead.city });
+        if (found.length) patch.facts = { ...(f0 || {}), linkedinSearch: found };
+      }
+      const { score, reasons } = scoreLead({ ...lead, ...patch });
+      Object.assign(patch, { score, reasons });
+      return (await save(lead.id, patch)) || { ...lead, ...patch };
+    }
     let website = lead.website || '';
     let looked = false;
     if (!website && lookups > 0 && searchProvider) { lookups--; looked = true; website = await findWebsite({ searchProvider, name: lead.name, city: lead.city }); }
@@ -135,7 +172,12 @@ async function enrichLeads({ dataDir, leads, browser, searchProvider, llm = null
         if (host && result.status !== 'unreachable') docstore.writeJson(dataDir, cacheFile(dataDir, host), { at: now(), result });
       }
     }
-    const f = result.facts;
+    let f = result.facts;
+    if (linkedinLookups > 0 && !(f && f.socials && f.socials.linkedin)) {
+      linkedinLookups--;
+      const found = await linkedinFromSearch({ searchProvider, name: lead.name, city: lead.city });
+      if (found.length) f = { ...(f || {}), linkedinSearch: found };
+    }
     const patch = { readStatus: result.status, readAt: now(), facts: f };
     if (result.website) patch.website = result.website;
     if (!lead.phone && f) patch.phone = (f.phones[0] && f.phones[0].value) || (f.whatsapp[0] && f.whatsapp[0].value) || '';
@@ -145,14 +187,14 @@ async function enrichLeads({ dataDir, leads, browser, searchProvider, llm = null
     const { score, reasons } = scoreLead(merged);
     patch.score = score;
     patch.reasons = reasons;
-    return save(lead.id, patch) || { ...merged, score, reasons };
+    return (await save(lead.id, patch)) || { ...merged, score, reasons };
   }
 
   async function worker() {
     while (next < total && !isStopped()) {
       const lead = leads[next++];
       let updated;
-      try { updated = await one(lead); } catch { updated = save(lead.id, { readStatus: 'unreachable', readAt: now() }) || lead; }
+      try { updated = await one(lead); } catch { updated = (await Promise.resolve(save(lead.id, { readStatus: 'unreachable', readAt: now() })).catch(() => null)) || lead; }
       done++;
       onLead(updated, done, total);
     }
@@ -161,4 +203,4 @@ async function enrichLeads({ dataDir, leads, browser, searchProvider, llm = null
   return { done, total };
 }
 
-module.exports = { enrichLeads, readSite, findWebsite, belongsTo };
+module.exports = { enrichLeads, readSite, findWebsite, belongsTo, linkedinFromSearch };
