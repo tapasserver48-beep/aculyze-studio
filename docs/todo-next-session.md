@@ -55,23 +55,28 @@ the LMS. The card shows only after the LMS links are set up again on the live si
 - Month numbers show ₹0 for everyone in December: expected. The team is not using the app for
   real sales yet; it goes to them for production in January 2027.
 
-## Now: Phase 06 stage 2, clean-up
+## Done: Phase 06 stage 2, clean-up
 
 - [x] Part 1: removed 14 unused files, about 26 MB (live, `2858fdf`)
 - [ ] Part 2: split `aculyze-studio.js` into one file per area, in 3 parts (2a, 2b, 2c):
   [plan-split-studio-js.md](plan-split-studio-js.md)
   - [x] 2a: core, settings, sign-in, Admin, Apps, old sales dashboard (live, `8487c9a`)
   - [x] 2b: Sales Agent, Inbox, channels (live, `2b5a586`)
-  - [x] 2c: the Zara panel (built 19 Dec); `aculyze-studio.js` is now about 650 lines
+  - [x] 2c: the Zara panel (live, `d7c779e`); `aculyze-studio.js` is now about 650 lines
+- Stage 2 is done.
 
-## After stage 2: the Lead finder
+## Now: the Lead finder
 
-The manager's idea, interview done 19 Dec: [plan-lead-finder.md](plan-lead-finder.md) (draft).
+The manager's idea, interview done 19 Dec: [plan-lead-finder.md](plan-lead-finder.md). The owner
+said to start building on 19 Dec; the manager can still change the open points (defaults below).
 Find local businesses with OpenStreetMap, free web search and AI reading their websites; a Leads
 list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after the clean-up.
 
-- [ ] Manager's OK on the plan, and the open points at its end ("what we sell" note, daily limit)
-- [ ] Coverage test on 3 real searches before stage 1
+- [ ] Stage 1: search (OpenStreetMap + web search), Leads list, duplicates marked, page in Sales
+- [ ] Stage 2: reading websites and the AI fit score
+- [ ] Stage 3: actions (status, Sales Outreach, pipeline, CSV)
+- [ ] Manager: look at the plan; "what we sell" note (an admin writes it in the page's settings);
+  daily limit (default 20 searches a person)
 
 ## Also next: waiting for the manager
 

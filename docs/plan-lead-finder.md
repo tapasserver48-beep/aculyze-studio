@@ -1,7 +1,7 @@
 # Spec: Lead finder
 
-Status: **draft**, waiting for the owner's and the manager's OK. Interview with the owner on
-19 Dec 2026. Nothing is built yet.
+Status: **approved by the owner** on 19 Dec 2026 ("move the Lead finder to development"); the
+manager can still change the open points. Stage 1 in progress.
 Phase / stage: new page in Sales. Built **after** Phase 06 stage 2 (clean-up), as the owner chose.
 
 ## Why
