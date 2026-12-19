@@ -1,6 +1,6 @@
 # Spec: split the big page file (Phase 06 stage 2, part 2)
 
-Status: **draft**, waiting for the owner's OK. Written 19 Dec 2026.
+Status: **approved** 19 Dec 2026. Part 2a built 19 Dec 2026.
 Phase / stage: Phase 06 stage 2 (clean-up), part 2. Part 1 (removing 14 unused files) is live
 (`2858fdf`).
 
@@ -81,6 +81,31 @@ Three parts, each with its own approval, push and live check:
 | 2a | `core.js`, then the quieter areas: sales dashboard, Apps, Admin, Settings, sign-in | checks pass, owner approves, live |
 | 2b | The messaging areas: Sales Agent, Inbox, channels | same |
 | 2c | The Zara panel (the biggest and busiest area, so it goes last, when the method is proven) | same |
+
+## How part 2a was done (for 2b and 2c)
+
+- A small script read the file with a JavaScript parser (acorn) and moved whole top-level
+  statements by line range, so no code was retyped. Declarations got `export` in front; the
+  statements that do work at start-up went, in order, into `startX()` functions, and
+  `aculyze-studio.js` calls each one where its code used to be.
+- `aculyze-studio.js` went from 8,237 to about 5,000 lines. New files: `core.js` 425,
+  `settings.js` 564, `auth.js` 462, `admin.js` 535, `apps.js` 619, `sales-dashboard.js` 770.
+- **Shared values** the moved files needed from the entry (state, els, inboxState, chatState,
+  salesState, VIEW_META, aiDraft, aiEls, and the conversation caches with their small helpers)
+  moved into `core.js`. For now `core.js` also holds the Zara conversation caches and thread
+  helpers that were at the top of the file; they move to `zara.js` in part 2c.
+- **Functions still in the entry** (toast, setView, showAppConfirm, the inbox helpers …) are
+  reached through forwarding stubs in `core.js`; the entry registers the real ones with
+  `registerStudioHooks({...})` as its first statement. A moved file never imports the entry.
+- **Page objects** made at the end of the entry (homeView, customersView, memorySettingsView,
+  salesHealthView) are read as `views.homeView` and so on; the entry fills `views` right after
+  making them. This is the only change to the moved code besides `export`.
+- None of the 12 values that get reassigned is written from another file (checked by the script).
+- Checks: 150 page captures (3 roles, computer light and phone dark, 25 pages) gave the same
+  text before and after, apart from times; screenshots differ only by those times. The same
+  real actions (sign in and out, Admin role and Reports to, permissions, Settings, theme, Apps,
+  Store dialog, daily tasks, old sales dashboard, Zara panel on a phone) gave identical results
+  on the old and the new code. No script errors.
 
 ## Open points
 

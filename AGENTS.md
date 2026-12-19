@@ -66,7 +66,9 @@ src/
   integrations/           Google (Gmail, Calendar) tokens, encrypted
 public/
   index.html              every page is a <section class="agent-view"> in this one file
-  js/aculyze-studio.js    navigation and page switching
+  js/aculyze-studio.js    starts the page: page switching, Zara, Inbox, channels (being split up)
+  js/studio/              parts moved out of it: core.js (shared state, page elements, stubs),
+                          settings.js, auth.js, admin.js, apps.js, sales-dashboard.js
   js/<page>-view.js       one script per page (tasks-view.js, my-day-view.js, chief-view.js, ...)
   css/ui.css              current design system: put NEW styles here
   css/theme-aurora.css    Aurora theme tokens (light and dark)
@@ -141,8 +143,12 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
 - Calm Aurora theme: indigo primary, a colour for each AI employee (`--agent-*`), solid work screens.
 - No text smaller than 12 px. Must work on a phone and in dark mode.
 - New styles go in `public/css/ui.css`, using the existing tokens.
+- Files in `public/js/studio/` must never import `aculyze-studio.js` (the page loads it with
+  `?v=`, so an import without it would start a second copy of the app). They reach its
+  functions through the stubs in `studio/core.js`. `test/frontend-imports.test.js` checks that
+  every imported name exists.
 - **When any file in `public/` changes:** raise the `?v=` number in `public/index.html` (now
-  `20261231a`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v22`).
+  `20261231b`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v23`).
   Otherwise users keep the old files.
 
 ### Model code
@@ -192,7 +198,7 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `core-workflows.md` | Draft: what each AI employee must do reliably |
 | `plan-tasks-redesign.md` | Tasks redesign (done): a good example of a plan |
 | `plan-morning-plan.md` | Morning plan for employees and managers (all 4 stages live) |
-| `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (draft) |
+| `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (part 2a built) |
 | `plan-lead-finder.md` | Lead finder page: find local businesses (draft, after Phase 06 stage 2) |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |
