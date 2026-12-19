@@ -1787,3 +1787,50 @@ export async function healthRemoveHoliday(date) { return authRequest(sh(`/holida
 export async function healthAddLeave(leave) { return authRequest(sh('/leave'), { method: 'POST', body: leave }); }
 export async function healthRemoveLeave(id) { return authRequest(sh(`/leave/${enc(id)}`), { method: 'DELETE' }); }
 export async function healthSaveSettings(settings) { return authRequest(sh('/admin/settings'), { method: 'PUT', body: settings }); }
+
+/* ---------------- Lead finder ---------------- */
+/** Run a search (streamed): onProgress({step, message}). Resolves with { search, leads, already, area, notes }. */
+export async function leadsSearch(body, { signal, onProgress } = {}) {
+  let res;
+  try {
+    res = await fetch('/api/leads/search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      credentials: 'include', body: JSON.stringify(body), signal,
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw new Error('Could not reach the server.');
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `The search failed (HTTP ${res.status}).`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let result = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const raw of events) {
+      const lines = raw.split('\n');
+      const type = (lines.find((l) => l.startsWith('event:')) || '').slice(6).trim();
+      const payload = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+      if (!payload) continue;
+      let data;
+      try { data = JSON.parse(payload); } catch { continue; }
+      if (type === 'progress' && onProgress) onProgress(data);
+      else if (type === 'result') result = data;
+      else if (type === 'error') throw new Error(data.error || 'The search failed.');
+    }
+  }
+  if (!result) throw new Error('The search ended without a result.');
+  return result;
+}
+export const leadsList = ({ scope = 'mine', searchId = '' } = {}) => agentJson(`/api/leads?scope=${encodeURIComponent(scope)}${searchId ? `&searchId=${encodeURIComponent(searchId)}` : ''}`);
+export const leadsSearches = () => agentJson('/api/leads/searches');
+export const leadsSettings = () => agentJson('/api/leads/settings');
+export const leadsSaveSettings = (patch) => agentJson('/api/leads/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });

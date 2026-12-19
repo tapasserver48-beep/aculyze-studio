@@ -316,8 +316,10 @@ export const els = {
   viewControls: document.getElementById('view-controls'),
   viewDeck: document.getElementById('view-deck'),
   navHealth: document.getElementById('navHealth'),
+  navLeads: document.getElementById('navLeads'),
   navZara: document.getElementById('navZara'),
   viewHealth: document.getElementById('view-health'),
+  viewLeads: document.getElementById('view-leads'),
   copilot: document.getElementById('copilot'),
   zaraConversations: document.getElementById('zaraConversations'),
   workspaceTitle: document.getElementById('workspaceTitle'),
@@ -383,7 +385,7 @@ export const els = {
 };
 
 /* ---------- View/agent switching ---------- */
-export const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true, sdr: true, data: true, meetings: true, controls: true, deck: true, health: true };
+export const VIEW_META = { home: true, inbox: true, zara: true, sales: true, apps: true, store: true, command: true, settings: true, admin: true, tasks: true, chief: true, executive: true, automations: true, customer: true, research: true, sdr: true, data: true, meetings: true, controls: true, deck: true, health: true, leads: true };
 
 /* ==========================================================================
    AI DRAFTS A MESSAGE ON YOUR BEHALF — instruction → preview → you confirm

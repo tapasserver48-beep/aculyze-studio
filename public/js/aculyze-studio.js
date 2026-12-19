@@ -29,6 +29,7 @@ import { initMeetingsView } from './meetings-view.js';
 import { initControlsView } from './controls-view.js';
 import { initDeckView } from './deck-view.js';
 import { initSalesHealthView } from './sales-health-view.js';
+import { initLeadsView } from './leads-view.js';
 import { initCustomersView } from './customers-view.js';
 import { initMemorySettings } from './memory-view.js';
 import { createMascot } from './mascot.js';
@@ -221,6 +222,7 @@ els.navMeetings?.addEventListener('click', () => setView('meetings'));
 els.navControls?.addEventListener('click', () => setView('controls'));
 els.navDeck?.addEventListener('click', () => setView('deck'));
 els.navHealth?.addEventListener('click', () => setView('health'));
+els.navLeads?.addEventListener('click', () => setView('leads'));
 els.navZara?.addEventListener('click', () => setView('zara'));
 els.navAutomations?.addEventListener('click', () => setView('automations'));
 
@@ -261,7 +263,7 @@ function setView(view) {
 
   // Keep sidebar active highlight in sync with the current view
   document.body.dataset.view = next; // the aurora image shows on Home only
-  const navMap = { zara: els.navZara, home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr, data: els.navData, meetings: els.navMeetings, controls: els.navControls, deck: els.navDeck, health: els.navHealth };
+  const navMap = { zara: els.navZara, home: els.navHome, inbox: els.navInbox, sales: els.agentSales, apps: els.navApps, store: els.navStore, command: els.navCommand, settings: els.navSettings, admin: els.navAdmin, tasks: els.navTasks, chief: els.navChief, executive: els.navExecutive, automations: els.navAutomations, customer: els.navCustomer, research: els.navResearch, sdr: els.navSdr, data: els.navData, meetings: els.navMeetings, controls: els.navControls, deck: els.navDeck, health: els.navHealth, leads: els.navLeads };
   Object.entries(navMap).forEach(([key, el]) => {
     if (!el) return;
     const isActive = key === next;
@@ -307,6 +309,8 @@ function setView(view) {
   if (typeof controlsView !== 'undefined' && controlsView) { if (next === 'controls') controlsView.onOpen(); else controlsView.onClose(); }
   els.viewHealth?.classList.toggle('active', next === 'health');
   if (next === 'health' && typeof salesHealthView !== 'undefined' && salesHealthView) salesHealthView.onOpen();
+  els.viewLeads?.classList.toggle('active', next === 'leads');
+  if (next === 'leads' && typeof leadsView !== 'undefined' && leadsView) leadsView.onOpen();
   els.viewDeck?.classList.toggle('active', next === 'deck');
   if (next === 'deck' && typeof deckView !== 'undefined' && deckView) deckView.onOpen();
 
@@ -524,6 +528,10 @@ function setView(view) {
     showConversationList();
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Sales Health';
   }
+  else if (next === 'leads') {
+    showConversationList();
+    if (els.workspaceTitle) els.workspaceTitle.textContent = 'Lead finder';
+  }
   else if (next === 'deck') {
     showConversationList();
     if (els.workspaceTitle) els.workspaceTitle.textContent = 'Deck Designer';
@@ -627,6 +635,7 @@ var sdrView = initSdrView({ toast, confirm: showAppConfirm });
 var dataView = initDataView({ toast });
 var deckView = initDeckView({ toast, confirm: showAppConfirm });
 var salesHealthView = initSalesHealthView({ toast, confirm: showAppConfirm });
+var leadsView = initLeadsView({ toast });
 var customersView = initCustomersView({ toast });
 customersView.setAllowed(!!(authState.user && authState.user.pages && authState.user.pages.customer));
 var meetingsView = initMeetingsView({ toast, confirm: showAppConfirm });

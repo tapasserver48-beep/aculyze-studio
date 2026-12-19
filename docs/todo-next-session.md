@@ -72,7 +72,10 @@ said to start building on 19 Dec; the manager can still change the open points (
 Find local businesses with OpenStreetMap, free web search and AI reading their websites; a Leads
 list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after the clean-up.
 
-- [ ] Stage 1: search (OpenStreetMap + web search), Leads list, duplicates marked, page in Sales
+- [x] Stage 1: search (OpenStreetMap + web search), Leads list, duplicates marked, page in Sales
+  (built and checked 19 Dec; Google Places switches on by itself when `GOOGLE_PLACES_KEY` is set on Render)
+- [ ] Owner and manager: answer the 4 questions in [research-sellbird.md](research-sellbird.md)
+  (which buying signals, calls or email first, a manager stage 4, India's calling and data rules)
 - [ ] Stage 2: reading websites and the AI fit score
 - [ ] Stage 3: actions (status, Sales Outreach, pipeline, CSV)
 - [ ] Manager: look at the plan; "what we sell" note (an admin writes it in the page's settings);

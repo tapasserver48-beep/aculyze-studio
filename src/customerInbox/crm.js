@@ -413,8 +413,13 @@ async function listWorkspaceContacts(dataDir, workspaceId) {
   return readItems(dataDir, 'crm_contacts').filter((c) => c.workspace_id === workspaceId);
 }
 
+/** Every contact's name, email and phone, in all workspaces (files only; the Lead finder's "Already have"). */
+async function listAllContacts(dataDir) {
+  return readItems(dataDir, 'crm_contacts').map((c) => ({ name: c.name, email: c.email, phone: c.phone }));
+}
+
 module.exports = {
-  setWaOptIn, listWorkspaceContacts,
+  setWaOptIn, listWorkspaceContacts, listAllContacts,
   TAG_COLORS, normEmail, normPhone, cleanContactFields,
   getContact, getContactsByIds, listContacts, findContact, createContact, updateContact, resolveContact, deleteContact, mergeContacts,
   listTags, getTag, createTag, deleteTag, addTag, removeTag, tagsForContacts, tagsForContact, contactIdsWithTag,

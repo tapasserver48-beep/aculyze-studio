@@ -62,6 +62,7 @@ src/
   customerExecutive/      website chatbot, knowledge, BM25 retrieval
   customerInbox/, whatsapp/, broadcasts/, deals/   messaging and pipeline
   research/, sdr/, data/, meetings/, deck/, documents/, memory/   AI employee features
+  leadFinder/             Lead finder: sources.js (OpenStreetMap, web, Google Places), store, service, routes
   services/ai/            provider.js, nvidia.js, lmstudio.js, router.js, usage.js, structured.js
   integrations/           Google (Gmail, Calendar) tokens, encrypted
 public/
@@ -151,7 +152,7 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   functions through the stubs in `studio/core.js`. `test/frontend-imports.test.js` checks that
   every imported name exists.
 - **When any file in `public/` changes:** raise the `?v=` number in `public/index.html` (now
-  `20261231d`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v25`).
+  `20261231e`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v26`).
   Otherwise users keep the old files.
 
 ### Model code
@@ -183,6 +184,10 @@ live (stage 4 = `76169d7`). Employees get their calls target, follow-ups, month 
 tasks at 09:30 (Inbox and email), managers get a team plan at 09:45, and Tasks › My day has a "Today's sales"
 card (`GET /api/sales-health/me/today`).
 
+**Lead finder** ([docs/plan-lead-finder.md](docs/plan-lead-finder.md)): stage 1 built (page in
+Sales, `/api/leads`). Stages 2 and 3 wait on the owner's answers in
+[docs/research-sellbird.md](docs/research-sellbird.md).
+
 Giving work to AI employees (Tasks, Ask, Automations) is for managers, admins and founders only;
 the server enforces it.
 
@@ -202,7 +207,8 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `plan-tasks-redesign.md` | Tasks redesign (done): a good example of a plan |
 | `plan-morning-plan.md` | Morning plan for employees and managers (all 4 stages live) |
 | `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (done) |
-| `plan-lead-finder.md` | Lead finder page: find local businesses (draft, after Phase 06 stage 2) |
+| `plan-lead-finder.md` | Lead finder page: find local businesses (stage 1 built) |
+| `research-sellbird.md` | Research on Sellbird (AGPL: ideas only, no code) and suggested Lead finder stages 2 to 4 |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |
 

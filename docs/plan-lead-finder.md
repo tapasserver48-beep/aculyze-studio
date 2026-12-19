@@ -1,7 +1,9 @@
 # Spec: Lead finder
 
 Status: **approved by the owner** on 19 Dec 2026 ("move the Lead finder to development"); the
-manager can still change the open points. Stage 1 in progress.
+manager can still change the open points. Stage 1 built (search, Leads list, page in Sales).
+Research on Sellbird, a similar open-source tool, and suggested changes to stages 2 to 4:
+[research-sellbird.md](research-sellbird.md).
 Phase / stage: new page in Sales. Built **after** Phase 06 stage 2 (clean-up), as the owner chose.
 
 ## Why
@@ -54,8 +56,8 @@ Today the Sales Development Rep researches **one** company you already know. The
   other social sites. Only what a company publishes about itself on its own website.
 - No copying from sites whose rules forbid it (Google Maps, JustDial, IndiaMART, LinkedIn).
 - No sending of emails or WhatsApp messages by itself. A person always decides.
-- No paid service (Apify, Google Places) in the first version. The code keeps "where leads come
-  from" in one place, so a paid source can be added later without rebuilding the page.
+- No paid service runs unless a key is added: Google Places is built in but stays off until
+  `GOOGLE_PLACES_KEY` is set (owner's decision after the coverage test). No Apify.
 - No companies outside one search area per search (no "all of India" searches).
 
 ## Decisions from the owner
@@ -76,15 +78,31 @@ Today the Sales Development Rep researches **one** company you already know. The
 Note: ratings and reviews were asked for, but free sources don't have them (see "What it does
 NOT do"). The owner or manager can decide later to add Google Places for them.
 
+**Coverage test, 19 Dec 2026** (OpenStreetMap, before building):
+
+| Search | Businesses found | With phone | With website |
+|---|---|---|---|
+| Textile shops, Coimbatore | 135 | 4 (3%) | 8 (6%) |
+| Clinics, Kochi | 200 | 13 (7%) | 11 (6%) |
+| Schools, Chennai | the free server timed out | | |
+
+OpenStreetMap knows many names and places but few phone numbers, and its free servers are often
+busy (the main one refused, one mirror failed). **Owner's decision, 19 Dec 2026: free now, Google
+later.** Stage 1 uses OpenStreetMap (with backup servers) and web search, and also includes a
+Google Places source that switches on by itself when `GOOGLE_PLACES_KEY` is set on Render. With
+the key, leads also get phone numbers, websites and ratings for most businesses.
+
 ## Data
 
-- Postgres table `lead_searches`: id, owner_id, what, where_text, area_note, status (running,
-  done, failed), found_count, created_at.
-- Postgres table `leads`: id, owner_id, search_id, name, category, address, city, phone, email,
-  website, description, contact_name, contact_role, contact_source_url, score (good, maybe,
-  poor), score_reason, status (new, contacted, interested, not_interested), source
-  (osm, web), source_ref (the OpenStreetMap id or the page address), sent_to (JSONB: outreach id,
-  deal id), created_at, updated_at.
+- As built in stage 1: one docstore document per person, `lead-finder/leads/<userId>.json`
+  `{ leads: [...], searches: [...] }` (like Sales Outreach), at most 2,000 leads and 200 searches
+  each. This goes to Postgres through the docstore on Render. A lead has: id, ownerId, searchId,
+  name, category, address, city, phone, email, website, rating, ratingCount, lat, lon, source
+  (google, osm, web), sourceRef, status, createdAt, updatedAt; stages 2 and 3 add the
+  description, contact name and role, score and links to Outreach and deals. If lists grow
+  large, this can move to its own tables without changing the page.
+- Search results from OpenStreetMap and Google are cached for 7 days
+  (`lead-finder/cache/<hash>.json`), and the daily count is in `lead-finder/usage.json`.
 - The "what we sell" note and the limits go in the docstore (`lead-finder/settings.json`).
 - With no `DATABASE_URL` (local), the same data goes through the docstore, as other stores do.
 - Updates use a whitelist of columns (status only, from the page). JSONB as `JSON.stringify`.
@@ -136,17 +154,17 @@ NOT do"). The owner or manager can decide later to add Google Places for them.
 
 ## Acceptance checks
 
-- [ ] A search for a kind of business in a city returns up to 25 leads, saved to the list
-- [ ] A business already in my list or in Customer Inbox shows "Already have" and is not added again
+- [x] A search for a kind of business in a city returns up to 25 leads, saved to the list
+- [x] A business already in my list or in Customer Inbox shows "Already have" and is not added again
 - [ ] An email or a contact name is kept only if it is on the company's own website; the source page is saved
-- [ ] An employee sees only their own leads; a manager also their direct team's; an admin everyone's
+- [x] An employee sees only their own leads; a manager also their direct team's; an admin everyone's
 - [ ] An employee cannot change or delete someone else's lead (server refuses)
 - [ ] Status changes accept only the status field (whitelist)
-- [ ] The daily search limit is enforced on the server
+- [x] The daily search limit is enforced on the server
 - [ ] Send to Sales Outreach and Add to the pipeline create the right records and remember them on the lead
 - [ ] CSV export contains only the leads that person can see
-- [ ] No real outside service is called in tests (fake map, fake search, fake websites)
-- [ ] Works on pg-mem (Postgres) as well as files
+- [x] No real outside service is called in tests (fake map, fake search, fake websites)
+- [x] Works on pg-mem (Postgres) as well as files
 
 ## Stages
 

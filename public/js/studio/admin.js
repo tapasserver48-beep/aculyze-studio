@@ -56,7 +56,7 @@ export const ADMIN_PAGE_LABELS = {
   apps: 'Apps', store: 'Store', command: 'Command Centre', settings: 'Settings', admin: 'Admin',
   health: 'Sales Health', tasks: 'Tasks', chief: 'Chief of Staff', executive: 'Executive Agent', automations: 'Automations',
   customer: 'Customer Executive', research: 'Research Analyst', sdr: 'Sales Outreach', data: 'Data Analyst', meetings: 'Meeting Prep',
-  controls: 'Agent Controls', deck: 'Deck Designer',
+  controls: 'Agent Controls', deck: 'Deck Designer', leads: 'Lead finder',
 };
 
 export function adminShowError(el, msg) {
@@ -459,6 +459,7 @@ export const NAV_PAGE_EL = {
   controls: () => els.navControls,
   deck: () => els.navDeck,
   health: () => els.navHealth,
+  leads: () => els.navLeads,
 };
 
 export function applyNavGating() {
