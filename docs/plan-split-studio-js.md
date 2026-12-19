@@ -1,6 +1,6 @@
 # Spec: split the big page file (Phase 06 stage 2, part 2)
 
-Status: **approved** 19 Dec 2026. Part 2a live 19 Dec 2026 (`8487c9a`); part 2b built 19 Dec 2026.
+Status: **approved** 19 Dec 2026. Part 2a live 19 Dec 2026 (`8487c9a`), part 2b live (`2b5a586`), part 2c built 19 Dec 2026.
 Phase / stage: Phase 06 stage 2 (clean-up), part 2. Part 1 (removing 14 unused files) is live
 (`2858fdf`).
 
@@ -121,6 +121,23 @@ Three parts, each with its own approval, push and live check:
   for the Inbox (people list, a thread, sending, the bell, search) and channels (list, open, post,
   members, a new channel). A fresh capture of the old code and the new code, 150 pages, matched
   apart from server timing (automatic Inbox notes, AI token counts, AI wording of advice).
+
+## How part 2c was done
+
+- The Zara panel moved to `zara.js` (1,535 lines) with two start functions.
+- The small helpers every area uses (`toast`, `showAppConfirm`, `timeAgo`, `generateConversationId`,
+  `truncate`, `toMillis`, `updateCenterWorkspace`), the Zara and Sales Agent system prompts and
+  the wide-screen check moved into `core.js`, so they are real functions there, not stubs.
+- Only three stubs are left (`setView`, `setInboxFocus`, `openAnyTask`), for functions that belong
+  to page switching in `aculyze-studio.js`.
+- The Zara conversation caches and thread helpers stay in `core.js`: the shared `state` is built
+  from them when the page loads, and `core.js` must not import any other studio file.
+- `aculyze-studio.js` is now about 650 lines (from 8,237): the sidebar, opening and closing the
+  Zara panel, page switching (`setView`) and starting the page scripts.
+- Checks: the real actions, now also for Zara (send a message, the answer, the input clears, the
+  conversation list, New chat, typing enables Send), gave identical results on the old and the
+  new code. 145 of 150 page captures were identical; the other 5 differ only in AI token counts
+  and the AI's wording of one advice title.
 
 ## Open points
 

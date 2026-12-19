@@ -403,29 +403,156 @@ export const aiEls = {
   btn: document.getElementById('inboxAi'),
 };
 
+/* ---------- Moved here in part 2c: the Zara and Sales Agent system prompts, the wide-screen check for
+   the Zara panel, and small helpers every area uses: ids, times ("5 min ago"), pop-up messages
+   (toast) and the confirm box. ---------- */
+export const SYSTEM_PROMPTS = {
+  sales: `You are the Sales Agent of Aculyze Studio, a business-intelligence assistant powered by Aculyze LMS. Answer sales/customer/lead/performance questions using ONLY Aculyze LMS data. Never invent revenue, customer, lead, employee, or conversion statistics. If not available in the business data, say exactly: "I don't have that information in the available Aculyze business data." Be concise, professional, helpful.`,
+  zara: `You are Zara, Aculyze's AI copilot. Answer clearly and helpfully. Questions that need current facts are researched on the web separately, so in THIS reply you have no web access: never claim to have searched, never invent sources, links or facts. If the person needs up-to-date or source-backed information, answer from general knowledge with a note that it may be out of date, and suggest switching on Web (the globe button) or asking "search the web for …". Be clear about where information came from.`,
+};
+export const wideZaraMq = window.matchMedia('(min-width: 769px)');
+
+/* ---------- Helper functions ---------- */
+export function generateConversationId() {
+  return `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+export function truncate(str, maxLen) {
+  if (!str) return '';
+  return str.length > maxLen ? str.slice(0, maxLen - 1) + '…' : str;
+}
+/* updatedAt may be an epoch number or an ISO string — normalise to millis */
+export function toMillis(ts) {
+  if (typeof ts === 'number') return ts;
+  const t = Date.parse(ts);
+  return Number.isNaN(t) ? 0 : t;
+}
+export function timeAgo(timestamp) {
+  if (!timestamp) return 'Just now';
+  const diff = Date.now() - toMillis(timestamp);
+  const minute = 60 * 1000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (diff < minute) return 'Just now';
+  if (diff < hour) return `${Math.floor(diff / minute)} min ago`;
+  if (diff < day) return `${Math.floor(diff / hour)} hr ago`;
+  const days = Math.floor(diff / day);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+/* ---------- Center workspace state ---------- */
+export function updateCenterWorkspace() {
+  if (state.activeView !== 'zara') return;
+  
+  // Center shows Zara workspace, not conversation messages
+  if (els.workspaceTitle) {
+    if (state.selectedConversationId) {
+      const conv = state.conversationCache.find((c) => c.id === state.selectedConversationId);
+      els.workspaceTitle.textContent = conv ? conv.title : 'Zara Gen AI';
+    } else {
+      els.workspaceTitle.textContent = 'Zara Gen AI';
+    }
+  }
+}
+
+/* ---------- Toast notifications ---------- */
+export function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  const root = document.getElementById('toastRoot');
+  if (root) {
+    root.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => el.remove(), 300);
+    }, 2600);
+  }
+}
+
+/* ---------- Send Zara message ---------- */
+/* ---------- Connected apps: confirm modal + chat tool steps ---------- */
+export let appConfirmDone = null;
+
+/** Promise-based confirm dialog for write actions (send email, etc.). */
+export function showAppConfirm({ title, detail, preview, okLabel = 'Confirm', cancelLabel = 'Cancel' }) {
+  let modal = document.getElementById('appConfirmModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'appConfirmModal';
+    modal.className = 'utility-overlay';
+    modal.innerHTML = `
+      <section class="utility-dialog" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle">
+        <header>
+          <div><h2 id="appConfirmTitle">Confirm</h2></div>
+          <button class="icon-btn ghost" id="appConfirmClose" type="button" aria-label="Close">×</button>
+        </header>
+        <div class="utility-content">
+          <p id="appConfirmDetail" class="utility-status-line"></p>
+          <div id="appConfirmPreview"></div>
+          <div class="utility-actions">
+            <button class="utility-secondary" id="appConfirmCancel" type="button">Cancel</button>
+            <button class="utility-primary" id="appConfirmOk" type="button">Confirm</button>
+          </div>
+        </div>
+      </section>`;
+    document.body.appendChild(modal);
+  }
+  if (appConfirmDone) appConfirmDone(false); // a pending confirm loses to a new one
+
+  modal.querySelector('#appConfirmTitle').textContent = title || 'Confirm';
+  const detailEl = modal.querySelector('#appConfirmDetail');
+  detailEl.textContent = detail || '';
+  detailEl.hidden = !detail;
+
+  const pv = modal.querySelector('#appConfirmPreview');
+  pv.innerHTML = '';
+  (preview || []).forEach((row) => {
+    const el = document.createElement('div');
+    el.className = 'settings-row';
+    const l = document.createElement('strong');
+    l.textContent = row.label;
+    const v = document.createElement('span');
+    v.textContent = row.value;
+    v.style.whiteSpace = 'pre-wrap';
+    v.style.overflowWrap = 'anywhere';
+    el.append(l, v);
+    pv.appendChild(el);
+  });
+
+  modal.querySelector('#appConfirmOk').textContent = okLabel;
+  modal.querySelector('#appConfirmCancel').textContent = cancelLabel || 'Cancel';
+  modal.hidden = false;
+  setTimeout(() => modal.querySelector('#appConfirmOk').focus(), 60);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      modal.hidden = true;
+      document.removeEventListener('keydown', onKey, true);
+      if (appConfirmDone === finish) appConfirmDone = null;
+      resolve(val);
+    };
+    appConfirmDone = finish;
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    modal.querySelector('#appConfirmOk').onclick = () => finish(true);
+    modal.querySelector('#appConfirmCancel').onclick = () => finish(false);
+    modal.querySelector('#appConfirmClose').onclick = () => finish(false);
+    modal.onclick = (e) => { if (e.target === modal) finish(false); };
+  });
+}
+
 /* ---------- Page objects made in aculyze-studio.js, for the files in studio/ ---------- */
 export const views = {};
 
 /* ---------- Forwarding stubs: these functions still live in aculyze-studio.js ---------- */
 const hooks = {};
 export function registerStudioHooks(fns) { Object.assign(hooks, fns); }
-export function answerActionsHtml(...args) { return hooks.answerActionsHtml(...args); }
-export function attachAnswerActions(...args) { return hooks.attachAnswerActions(...args); }
-export function autoGrowTextarea(...args) { return hooks.autoGrowTextarea(...args); }
-export function chatStartHtml(...args) { return hooks.chatStartHtml(...args); }
-export function conversationMatches(...args) { return hooks.conversationMatches(...args); }
-export function escHtml(...args) { return hooks.escHtml(...args); }
-export function generateConversationId(...args) { return hooks.generateConversationId(...args); }
 export function openAnyTask(...args) { return hooks.openAnyTask(...args); }
-export function plainPreview(...args) { return hooks.plainPreview(...args); }
-export function removeThinking(...args) { return hooks.removeThinking(...args); }
-export function renderMessageBody(...args) { return hooks.renderMessageBody(...args); }
-export function setChatTime(...args) { return hooks.setChatTime(...args); }
 export function setInboxFocus(...args) { return hooks.setInboxFocus(...args); }
-export function setListEmpty(...args) { return hooks.setListEmpty(...args); }
 export function setView(...args) { return hooks.setView(...args); }
-export function showAppConfirm(...args) { return hooks.showAppConfirm(...args); }
-export function showConversationList(...args) { return hooks.showConversationList(...args); }
-export function showThinking(...args) { return hooks.showThinking(...args); }
-export function timeAgo(...args) { return hooks.timeAgo(...args); }
-export function toast(...args) { return hooks.toast(...args); }

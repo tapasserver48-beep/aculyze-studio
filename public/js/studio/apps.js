@@ -6,7 +6,8 @@
  * the same point as before.
  */
 import { executeIntegration, integrationConnect, integrationDetail, integrationDisconnect, integrationTest, listIntegrations } from '../api.js';
-import { escHtml, showAppConfirm, toast } from './core.js';
+import { showAppConfirm, toast } from './core.js';
+import { escHtml } from './zara.js';
 
 /* ---------- Apps marketplace (uses existing /api/integrations) ---------- */
 export const appsState = { categories: [], apps: [], selectedId: null, query: '', activeCategory: 'all' };

@@ -11,7 +11,8 @@ import { renderMarkdown } from '../markdown.js';
 import { agentKey } from '../work-ui.js';
 import { authState } from './auth.js';
 import { chatUnsubscribe, closeChannelDetail, refreshChannels, renderChannelList, sendChannelMessage, sendTyping, setInboxMode } from './channels.js';
-import { aiDraft, aiEls, autoGrowTextarea, chatState, els, inboxState, openAnyTask, setView, showAppConfirm, state, timeAgo, toast, views } from './core.js';
+import { aiDraft, aiEls, chatState, els, inboxState, openAnyTask, setView, showAppConfirm, state, timeAgo, toast, views } from './core.js';
+import { autoGrowTextarea } from './zara.js';
 import { esc } from './sales-dashboard.js';
 
 /* ---------- Inbox rendering ----------

@@ -7,7 +7,8 @@
  */
 import { salesChat } from '../api.js';
 import { renderMarkdown } from '../markdown.js';
-import { answerActionsHtml, attachAnswerActions, autoGrowTextarea, autoTitleConversation, chatOnScreen, chatStartHtml, conversationMatches, els, generateConversationId, plainPreview, removeThinking, renderMessageBody, salesState, saveSalesConversationCache, setChatTime, setListEmpty, showConversationList, showThinking, state, timeAgo, toast } from './core.js';
+import { autoTitleConversation, chatOnScreen, els, generateConversationId, salesState, saveSalesConversationCache, state, timeAgo, toast } from './core.js';
+import { answerActionsHtml, attachAnswerActions, autoGrowTextarea, chatStartHtml, conversationMatches, plainPreview, removeThinking, renderMessageBody, setChatTime, setListEmpty, showConversationList, showThinking } from './zara.js';
 import { esc } from './sales-dashboard.js';
 
 /* ========================================================================

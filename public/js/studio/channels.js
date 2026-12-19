@@ -9,7 +9,8 @@ import { chatAddMember, chatChannel, chatChannels, chatCreateChannel, chatDepart
 import { renderMarkdown } from '../markdown.js';
 import { uid } from '../store.js';
 import { authState } from './auth.js';
-import { autoGrowTextarea, chatState, els, inboxState, setInboxFocus, state, timeAgo, toast, views } from './core.js';
+import { chatState, els, inboxState, setInboxFocus, state, timeAgo, toast, views } from './core.js';
+import { autoGrowTextarea } from './zara.js';
 import { closeAiDraft, filterInboxRows, renderInboxList, renderPendingAttachments, stopVoiceRecording, voiceRecorder } from './inbox.js';
 import { esc } from './sales-dashboard.js';
 

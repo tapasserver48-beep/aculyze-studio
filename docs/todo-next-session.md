@@ -61,8 +61,8 @@ the LMS. The card shows only after the LMS links are set up again on the live si
 - [ ] Part 2: split `aculyze-studio.js` into one file per area, in 3 parts (2a, 2b, 2c):
   [plan-split-studio-js.md](plan-split-studio-js.md)
   - [x] 2a: core, settings, sign-in, Admin, Apps, old sales dashboard (live, `8487c9a`)
-  - [x] 2b: Sales Agent, Inbox, channels (built 19 Dec)
-  - [ ] 2c: the Zara panel
+  - [x] 2b: Sales Agent, Inbox, channels (live, `2b5a586`)
+  - [x] 2c: the Zara panel (built 19 Dec); `aculyze-studio.js` is now about 650 lines
 
 ## After stage 2: the Lead finder
 

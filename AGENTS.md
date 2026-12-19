@@ -66,10 +66,12 @@ src/
   integrations/           Google (Gmail, Calendar) tokens, encrypted
 public/
   index.html              every page is a <section class="agent-view"> in this one file
-  js/aculyze-studio.js    starts the page: page switching and the Zara panel (Zara moves out in 2c)
-  js/studio/              parts moved out of it: core.js (shared state, page elements, stubs),
-                          settings.js, auth.js, admin.js, apps.js, sales-dashboard.js,
-                          sales-agent.js, inbox.js, channels.js
+  js/aculyze-studio.js    starts the page: sidebar, Zara panel open/close, page switching (setView),
+                          starts every page script (about 650 lines)
+  js/studio/              one file per area of the page: core.js (shared state, page elements,
+                          toast, confirm box, helpers), zara.js, inbox.js, channels.js,
+                          sales-agent.js, settings.js, auth.js, admin.js, apps.js,
+                          sales-dashboard.js
   js/<page>-view.js       one script per page (tasks-view.js, my-day-view.js, chief-view.js, ...)
   css/ui.css              current design system: put NEW styles here
   css/theme-aurora.css    Aurora theme tokens (light and dark)
@@ -149,7 +151,7 @@ TZ=UTC npm test                # run once in UTC too: CI runs in UTC
   functions through the stubs in `studio/core.js`. `test/frontend-imports.test.js` checks that
   every imported name exists.
 - **When any file in `public/` changes:** raise the `?v=` number in `public/index.html` (now
-  `20261231c`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v24`).
+  `20261231d`; format date plus letter) and the cache name in `public/sw.js` (now `aculyze-v25`).
   Otherwise users keep the old files.
 
 ### Model code
@@ -199,7 +201,7 @@ passwords, sign-out doesn't end the 7-day session cookie.
 | `core-workflows.md` | Draft: what each AI employee must do reliably |
 | `plan-tasks-redesign.md` | Tasks redesign (done): a good example of a plan |
 | `plan-morning-plan.md` | Morning plan for employees and managers (all 4 stages live) |
-| `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (parts 2a and 2b built) |
+| `plan-split-studio-js.md` | Phase 06 stage 2 part 2: split `aculyze-studio.js` into `public/js/studio/` (done) |
 | `plan-lead-finder.md` | Lead finder page: find local businesses (draft, after Phase 06 stage 2) |
 | `phase-*.md` | Older specs for each phase |
 | `spec-template.md` | Template for new specs (see section 8) |
