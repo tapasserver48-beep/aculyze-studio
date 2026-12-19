@@ -114,7 +114,7 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
       dailyLimit: s.dailyLimit, usedToday: store.usedToday(dataDir, req.user.id), about: s.about,
       linkedinFromSearch: s.linkedinFromSearch,
       canEdit: LEADERS.includes(req.user.role),
-      sources: { google: !!env.GOOGLE_PLACES_KEY, map: true, web: !!searchProvider, websites: true, ai: !!llm },
+      sources: { google: !!env.GOOGLE_PLACES_KEY, govt: !!env.DATA_GOV_IN_KEY, map: true, web: !!searchProvider, websites: true, ai: !!llm },
     });
   });
 

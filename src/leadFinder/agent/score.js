@@ -26,6 +26,9 @@ function scoreLead(lead, year = new Date().getFullYear()) {
   if (rating && rating.value >= 4 && rating.count >= 20) { score += 20; reasons.push({ points: 20, text: `Busy and well reviewed (${rating.value}★, ${rating.count} reviews)` }); }
   else if (rating && (rating.count >= 5 || rating.value >= 3.5)) { score += 10; reasons.push({ points: 10, text: `Some reviews (${rating.value}★, ${rating.count || 0})` }); }
 
+  // Stage 2c: shown in "Why", no points (the weights are the owner's).
+  if (lead.registry && lead.registry.cin) reasons.push({ points: 0, text: `Registered company${lead.registry.since ? ` since ${lead.registry.since.slice(0, 4)}` : ''}` });
+
   return { score: Math.min(100, score), reasons };
 }
 

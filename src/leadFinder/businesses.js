@@ -67,6 +67,7 @@ const keysOf = (b) => ({ name: nameKey(b.name), city: cityKey(b.city), phone: ph
 function join(b, found, kind, now) {
   for (const f of FIELDS) if ((b[f] == null || b[f] === '') && found[f] != null && found[f] !== '') b[f] = found[f];
   b.sources = [...new Set([...(b.sources || []), ...(found.sources || (found.source ? [found.source] : []))])].filter((s) => s !== 'index');
+  if (found.registry && (!b.registry || !b.registry.cin)) b.registry = found.registry; // the government register (stage 2c)
   if (kind) b.kinds = [...new Set([...(b.kinds || []), kind])].slice(-20);
   if (found.readAt && (!b.readAt || found.readAt >= b.readAt)) for (const f of FACT_FIELDS) if (found[f] !== undefined) b[f] = found[f];
   if (found.aiLine && found.aiLineAt && (!b.aiLineAt || found.aiLineAt >= b.aiLineAt)) { b.aiLine = found.aiLine; b.aiLineAt = found.aiLineAt; }

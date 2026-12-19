@@ -9,7 +9,7 @@
 import { leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
-const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data' };
+const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register' };
 const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox' };
 const SOCIAL = { linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', x: 'X' };
 const READ_NOTE = {
@@ -38,6 +38,12 @@ export function initLeadsView({ toast }) {
     return `https://www.linkedin.com/search/results/${owner ? 'people' : 'companies'}/?keywords=${encodeURIComponent(words)}`;
   }
 
+  /** "Registered company since 2021 · paid-up ₹1 lakh · CIN U17…" from the government register. */
+  function registryText(r) {
+    const lakh = (n) => (n >= 1e7 ? `₹${+(n / 1e7).toFixed(1)} crore` : `₹${+(n / 1e5).toFixed(n < 1e5 ? 2 : 1)} lakh`);
+    return [`Registered company${r.since ? ` since ${r.since.slice(0, 4)}` : ''}`, r.paidUp ? `paid-up ${lakh(r.paidUp)}` : '', `CIN ${r.cin}`].filter(Boolean).join(' · ');
+  }
+
   function scoreBadge(l) {
     if (l.score == null) return '';
     const level = l.score >= 60 ? 'is-high' : l.score >= 35 ? 'is-mid' : 'is-low';
@@ -48,6 +54,7 @@ export function initLeadsView({ toast }) {
     const f = l.facts;
     const parts = [];
     if (l.aiLine) parts.push(`<p class="lf-ai-line"><span class="lf-tag">AI</span><span>${esc(l.aiLine)}</span></p>`);
+    if (l.registry && l.registry.cin) parts.push(`<p class="lf-meta lf-registry"><span class="material-symbols-outlined" aria-hidden="true">verified</span><span>${esc(registryText(l.registry))}</span></p>`);
     if (f && f.owner) {
       const src = safeUrl(f.owner.source);
       parts.push(`<p class="lf-owner"><span class="material-symbols-outlined" aria-hidden="true">person</span><span><strong>${esc(f.owner.name)}</strong>${f.owner.role ? `, ${esc(f.owner.role)}` : ''}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">source</a>` : ''}${f.owner.ai ? ' <span class="lf-tag">read by AI</span>' : ''}</span></p>`);
@@ -119,9 +126,9 @@ export function initLeadsView({ toast }) {
     if (!s) return;
     $('lfUsage').textContent = `${s.usedToday} of ${s.dailyLimit} searches used today`;
     $('lfRun').disabled = state.running || s.usedToday >= s.dailyLimit;
-    $('lfSummary').textContent = s.sources.google
-      ? "Find local businesses to call. Uses Google Places, the map and the web, then reads each business's own website for phone, WhatsApp and owner."
-      : "Find local businesses to call. Uses the free map and web search, then reads each business's own website for phone, WhatsApp and owner.";
+    const used = [s.sources.google && 'Google Places', s.sources.govt && 'the government company list', s.sources.google ? 'the map' : 'the free map', 'web search'].filter(Boolean);
+    $('lfSummary').textContent = `Find local businesses to call. Uses ${used.slice(0, -1).join(', ')} and ${used[used.length - 1]}, then reads each business's own website for phone, WhatsApp and owner.`;
+    $('lfCreditGovt').hidden = !s.sources.govt;
     const box = $('lfSettings');
     box.hidden = !s.canEdit;
     if (s.canEdit) {

@@ -9,6 +9,7 @@
  *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt,
  *              readStatus, readAt, facts, score, reasons,   (from the browsing agent, stage 2a)
  *              businessId, sources, aiLine, aiLineAt }      (stage 2b: our own business list)
+ *              registry: { cin, since, paidUp, authorised, kind, roc, type }  (stage 2c: govt register)
  *   Search = { id, what, where, area, note, found, added, already, sources, createdAt }
  */
 const path = require('path');
@@ -54,7 +55,7 @@ function saveSearch(dataDir, userId, search, leads, now = Date.now()) {
     // Stage 2b: the business in our own list, and anything already known about it.
     ...(l.businessId ? { businessId: l.businessId } : {}),
     ...(Array.isArray(l.sources) ? { sources: l.sources.slice(0, 6) } : {}),
-    ...Object.fromEntries(['facts', 'readStatus', 'readAt', 'score', 'reasons', 'aiLine', 'aiLineAt'].filter((k) => l[k] !== undefined && l[k] !== null).map((k) => [k, l[k]])),
+    ...Object.fromEntries(['facts', 'readStatus', 'readAt', 'score', 'reasons', 'aiLine', 'aiLineAt', 'registry'].filter((k) => l[k] !== undefined && l[k] !== null).map((k) => [k, l[k]])),
   }));
   doc.searches.push(s);
   doc.leads.push(...saved);

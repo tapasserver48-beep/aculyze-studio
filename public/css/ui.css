@@ -1391,6 +1391,8 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-owner { margin: 4px 0 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
 .lf-owner .material-symbols-outlined { font-size: 18px; color: var(--text-sub); }
 .lf-owner a { color: var(--accent); }
+.lf-registry { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+.lf-registry .material-symbols-outlined { font-size: 18px; color: var(--success); }
 .lf-about { margin: 2px 0 0; font-size: var(--text-sm); color: var(--text-sub); line-height: 1.45; }
 .lf-chips { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .lf-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: var(--text-xs); font-weight: 600; color: var(--text-sub); background: var(--surface-2); border: 1px solid var(--border); }

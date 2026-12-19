@@ -83,6 +83,9 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
   reasons); built and checked 19 Dec
 - [x] Stage 2b: our own business list (lf_businesses), the move of saved leads into it, the AI line,
   "Find on LinkedIn", the LinkedIn-from-search switch (off); built and checked 19 Dec
+- [x] Stage 2c: the government company register (data.gov.in) as a source; built and checked 19 Dec
+- [ ] Owner: get a free data.gov.in API key (sign up at data.gov.in, "My Account" › API key) and add
+  `DATA_GOV_IN_KEY` on Render; until then the register is not asked
 - [ ] Owner: the free web search returns junk; a Google Custom Search key (`GOOGLE_SEARCH_KEY`,
   `GOOGLE_SEARCH_CX` on Render) would let Lead finder find missing websites again
 - [ ] Admin: write the "what we sell" note in Lead finder settings (the AI line uses it)

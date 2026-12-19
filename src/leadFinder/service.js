@@ -7,6 +7,7 @@ const sources = require('./sources');
 const crm = require('../customerInbox/crm');
 const pg = require('../db/pg');
 const businesses = require('./businesses');
+const govt = require('./govt');
 
 const MAX_RESULTS = 25;
 
@@ -29,7 +30,7 @@ function merge(lists) {
     const keys = keysOf(lead);
     const hit = keys.map((k) => index.get(k)).find(Boolean);
     if (hit) {
-      for (const f of ['category', 'address', 'city', 'phone', 'email', 'website', 'lat', 'lon', 'businessId']) if (!hit[f] && lead[f]) hit[f] = lead[f];
+      for (const f of ['category', 'address', 'city', 'phone', 'email', 'website', 'lat', 'lon', 'businessId', 'registry']) if (!hit[f] && lead[f]) hit[f] = lead[f];
       if (hit.rating == null && lead.rating != null) { hit.rating = lead.rating; hit.ratingCount = lead.ratingCount; }
       hit.sources = [...new Set([...(hit.sources || [hit.source]), ...(lead.sources || [lead.source])])];
       for (const k of keysOf(hit)) index.set(k, hit);
@@ -43,7 +44,7 @@ function merge(lists) {
 }
 
 /** Most useful first: a phone number, then a website, then an address. */
-const usefulness = (l) => (l.score != null ? l.score / 25 : 0) + (l.phone ? 4 : 0) + (l.website ? 2 : 0) + (l.address ? 1 : 0) + (l.rating != null ? 0.5 : 0) + (l.sources.length > 1 ? 0.5 : 0);
+const usefulness = (l) => (l.score != null ? l.score / 25 : 0) + (l.phone ? 4 : 0) + (l.website ? 2 : 0) + (l.address ? 1 : 0) + (l.rating != null ? 0.5 : 0) + (l.sources.length > 1 ? 0.5 : 0) + (l.registry ? 0.5 : 0);
 
 /** Names, phones and emails of Customer Inbox contacts, for "Already have". */
 async function contactKeys(dataDir) {
@@ -94,6 +95,18 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', sea
     if (!err.busy && /not found on the map|too big an area/.test(err.message)) throw err; // a wrong place: tell the person
     notes.push(err.message);
   }
+  // The government company register (stage 2c), only with a data.gov.in key.
+  if (env.DATA_GOV_IN_KEY) {
+    onProgress({ step: 'govt', message: 'Checking the government company list…' });
+    try {
+      // The state comes from the place's full name; the place lookup works (and is cached) even
+      // when the map's business list is busy.
+      const areaName = mapArea ? mapArea.name : await sources.findArea({ dataDir, where, area, fetchImpl, now }).then((a) => a.name, () => '');
+      const g = await govt.fromGovt({ dataDir, what, where, area, areaName, key: env.DATA_GOV_IN_KEY, fetchImpl, now });
+      if (g.leads.length) { lists.push(g.leads); counts.govt = g.leads.length; }
+      if (g.note) notes.push(g.note);
+    } catch (err) { notes.push('The government company list could not be read this time.'); }
+  }
   onProgress({ step: 'web', message: 'Searching the web for company websites…' });
   const web = await sources.fromWeb({ searchProvider, what, where, area, note });
   lists.push(web); counts.web = web.length;
@@ -116,7 +129,7 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', sea
       // What we already know about this business comes with it (a newer reading wins).
       if (b.readAt && (!l.readAt || b.readAt > l.readAt)) for (const f of ['facts', 'readStatus', 'readAt', 'score', 'reasons']) if (b[f] !== undefined) l[f] = b[f];
       if (b.aiLine && !l.aiLine) { l.aiLine = b.aiLine; l.aiLineAt = b.aiLineAt; }
-      for (const f of ['phone', 'email', 'website', 'address']) if (!l[f] && b[f]) l[f] = b[f];
+      for (const f of ['phone', 'email', 'website', 'address', 'registry']) if (!l[f] && b[f]) l[f] = b[f];
     });
   } catch (err) { notes.push('Our own list could not be updated this time.'); }
   const mine = new Set(store.leadsOf(dataDir, user.id).flatMap(keysOf));

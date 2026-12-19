@@ -10,6 +10,8 @@ Found on 19 Dec: the free web search returns junk (adult sites, pages about "0.0
 business searches. Lead finder now drops web results that aren't about the search, but web
 search can't find missing websites until a Google Custom Search key is set
 (`GOOGLE_SEARCH_KEY`, `GOOGLE_SEARCH_CX`).
+Stage 2c (the government company register) built 19 Dec at the owner's request: see source 4
+below. On by itself when `DATA_GOV_IN_KEY` is set on Render (a free key from data.gov.in).
 It replaces stages 2 to 4 of
 [plan-lead-finder.md](plan-lead-finder.md). Stage 1 of that plan (search, Leads list, page in
 Sales) is live (`42e002a`) and stays.
@@ -61,7 +63,24 @@ It belongs to us, and the same business is never stored twice.
      name, type, registered address, date started). **Checked 19 Dec 2026:** the RoC-wise Company
      Master Data on data.gov.in exists and is updated monthly, but covers only registered
      companies (Pvt Ltd, LLP), not the sole owners most local shops are, and needs a free
-     data.gov.in key. Left for later; the owner decides if it is worth it.
+     data.gov.in key. **Built as stage 2c** (owner asked, 19 Dec), `src/leadFinder/govt.js`:
+     - Switches on with `DATA_GOV_IN_KEY`. The public sample key gives only 10 records a call
+       and is soon rate-limited, so it is not used.
+     - The kind of business is turned into the register's "type of work" (for example
+       "Textile shops" = "Manufacturing (Textiles)"); kinds with no match are not asked.
+     - The state comes from what was typed ("Town, State") or the map's place name, written as
+       the register writes it ("orissa", "jammu & kashmir", "pondicherry").
+     - It asks for active companies of that state and type of work, newest first, 4 pages of 500
+       at most. The register can't search inside an address, so we keep those whose registered
+       address names the town (also its other name: Tiruppur/Tirupur, Bengaluru/Bangalore).
+       The newest companies (the last few months) have no address yet and are left out.
+     - Each lead keeps a `registry` record: CIN, registration date, paid-up and authorised
+       capital, type of work, RoC office. The card shows "Registered company since 2021 ·
+       paid-up ₹1 lakh · CIN …". "Why" lists it with 0 points (the score weights are the
+       owner's). The browsing agent then looks for its website and phone.
+     - Only the state, the type of work and the key are sent. Answers are cached 7 days.
+       Credit on the page: data.gov.in, Ministry of Corporate Affairs (Open Government Data
+       licence).
   5. Google Places (optional, already built): switches on with `GOOGLE_PLACES_KEY`.
 - **Same business from many sources = one record.** Name, phone and website are matched, and
   each fact keeps its source and date.
@@ -407,6 +426,7 @@ list are for admins and founders; anyone can add a business to do-not-contact.
 | 1 | Search, Leads list, page in Sales | | **live** |
 | 2a | **The browsing agent:** Finder (website lookup), safe Browser, Reader rules, AI helper with proof, live progress; facts, score and reasons shown on each lead | W1 steps 2 and 3, W9 | large |
 | 2b | **The business index:** tables, merge of sources, a move of the stage 1 leads into the tables, the AI line, LinkedIn links and the "Find on LinkedIn" button, the LinkedIn-from-search switch (off), a check of open government data | W1 step 1, W9 | large |
+| 2c | **Government company register** (data.gov.in RoC Company Master Data) as a source, with `DATA_GOV_IN_KEY` | W1 step 1 | small |
 | 3 | **One home for all leads:** chatbot and Inbox leads join, statuses, ownership, territories, giving out leads, back to the pool, do-not-contact, delete, CSV, Send to Sales Outreach, Add to the pipeline | W1 steps 4 to 7, W4, W9 | large |
 | 4 | **Help on every call:** the call brief, one-tap call results, follow-up tasks on My day, follow-up steps (call, WhatsApp template, email) with approval | W2 | medium |
 | 5 | **Lead Scout:** the new AI employee, nightly hunts per territory, "Today's 10 best calls" in the 09:30 plan and on My day, big background hunts, the manager's daily view | W5 (daily), W6, W7 | large |
