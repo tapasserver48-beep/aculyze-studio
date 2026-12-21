@@ -89,7 +89,7 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
 - [ ] Owner: the free web search returns junk; a Google Custom Search key (`GOOGLE_SEARCH_KEY`,
   `GOOGLE_SEARCH_CX` on Render) would let Lead finder find missing websites again
 - [ ] Admin: write the "what we sell" note in Lead finder settings (the AI line uses it)
-- [x] Stage 3a: working on leads (statuses, note and next call, one owner, move, delete,
+- [x] Stage 3a (live, `5749808`): working on leads (statuses, note and next call, one owner, move, delete,
   do-not-contact, activity log, CSV); built and checked 19 Dec
 - [ ] Stage 3b: territories, giving out leads, the team pool, use it or lose it
 - [ ] Stage 3c: chatbot and Inbox leads join the list; Send to Sales Outreach; Add to the pipeline
