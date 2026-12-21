@@ -1849,3 +1849,6 @@ export const leadsDncRemove = (id) => agentJson(`/api/leads/dnc/${encodeURICompo
 export const leadsSearches = () => agentJson('/api/leads/searches');
 export const leadsSettings = () => agentJson('/api/leads/settings');
 export const leadsSaveSettings = (patch) => agentJson('/api/leads/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+/* Stage 3b: territories (managers and admins only; the server checks). */
+export const leadsTerritories = () => agentJson('/api/leads/territories');
+export const leadsSaveTerritory = (userId, areas, kinds) => agentJson('/api/leads/territories', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, areas, kinds }) });

@@ -6,6 +6,8 @@
  *   lead-finder/settings.json        { dailyLimit, about }                    set by admins
  *   lead-finder/dnc.json             { entries: [Dnc] }    company do-not-contact list (stage 3a)
  *   lead-finder/activity.json        { entries: [Act] }    who changed what (stage 3a)
+ *   lead-finder/territories.json     { byUser: { <userId>: { areas, kinds, updatedAt } } }
+ *                                    who covers which cities and kinds of business (stage 3b)
  *
  *   Lead   = { id, ownerId, searchId, name, category, address, city, phone, email, website,
  *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt,
@@ -243,5 +245,61 @@ function logActivity(dataDir, entry, now = Date.now()) {
 }
 const activityOf = (dataDir, leadId) => listActivity(dataDir).filter((e) => e.leadId === leadId).sort((a, b) => b.at - a.at);
 
+/* ---------- stage 3b: territories (plan: docs/plan-lead-engine.md, W4 rules 1 to 3) ---------- */
+const terrFile = (dataDir) => path.join(dataDir, 'lead-finder', 'territories.json');
+const MAX_TERR = 12;      // areas or kinds per person
+const MAX_TERR_LEN = 60;  // one area or kind
+
+function getTerritories(dataDir) {
+  const doc = docstore.readJson(dataDir, terrFile(dataDir), null) || {};
+  const byUser = doc.byUser && typeof doc.byUser === 'object' && !Array.isArray(doc.byUser) ? doc.byUser : {};
+  return { byUser };
+}
+
+/** One list of areas or kinds: trimmed, empty dropped, no repeats, capped. Returns [list, error]. */
+function cleanWords(list) {
+  if (!Array.isArray(list)) return [null, 'Areas and kinds must be a list of words.'];
+  const out = [];
+  for (const raw of list) {
+    const v = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, MAX_TERR_LEN);
+    if (!v) continue;
+    if (!out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v);
+    if (out.length > MAX_TERR) return [null, `Use at most ${MAX_TERR} entries.`];
+  }
+  return [out, null];
+}
+
+/**
+ * Saves one person's areas and kinds of business. A whitelist: only those two fields of `body`
+ * are read; anything else is ignored. Returns { territory } or { error }.
+ */
+function saveTerritory(dataDir, userId, body, now = Date.now()) {
+  if (!userId) return { error: 'Choose a person.' };
+  if (body.areas === undefined && body.kinds === undefined) return { error: 'Send areas or kinds.' };
+  const { byUser } = getTerritories(dataDir);
+  const cur = byUser[userId] || { areas: [], kinds: [] };
+  let areas = cur.areas, kinds = cur.kinds;
+  if (body.areas !== undefined) {
+    const [list, err] = cleanWords(body.areas);
+    if (err) return { error: err };
+    areas = list;
+  }
+  if (body.kinds !== undefined) {
+    const [list, err] = cleanWords(body.kinds);
+    if (err) return { error: err };
+    kinds = list;
+  }
+  const territory = { areas, kinds, updatedAt: now };
+  byUser[userId] = territory;
+  docstore.writeJson(dataDir, terrFile(dataDir), { byUser });
+  return { territory };
+}
+
+/** How many leads a person still has to work (status new or called). Fair share counts these. */
+function countOpen(dataDir, userId) {
+  return leadsOf(dataDir, userId).filter((l) => l.status === 'new' || l.status === 'called').length;
+}
+
 module.exports = { updateWork, moveLead, deleteLead, listDnc, addDnc, removeDnc, logActivity, activityOf, listActivity,
+  getTerritories, saveTerritory, countOpen,
   saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };

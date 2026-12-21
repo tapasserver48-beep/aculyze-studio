@@ -12,10 +12,12 @@ search can't find missing websites until a Google Custom Search key is set
 (`GOOGLE_SEARCH_KEY`, `GOOGLE_SEARCH_CX`).
 Stage 3 is built in three parts (19 Dec): **3a** working on leads (statuses, note and next call,
 one owner, moving, delete, do-not-contact, activity log, CSV), built 19 Dec; **3b** territories,
-giving out, the team pool, use it or lose it; **3c** chatbot and Inbox leads, Send to Sales
-Outreach, Add to the pipeline. 3a keeps each person's leads in their own saved list (a lead has
+giving out, the team pool, use it or lose it — the owner answered the open questions on
+21 Dec 2026 (see "Stage 3b: giving out" below), build starts; **3c** chatbot and Inbox leads,
+Send to Sales Outreach, Add to the pipeline. 3a keeps each person's leads in their own saved list (a lead has
 one owner there; moving takes it out of one list and into the other); the `lf_leads` table can
-come with 3b if the pool needs it. The do-not-contact list and the activity log are company
+come with 3b if the pool needs it — decided 21 Dec: **not needed**, the pool is a company
+document like the do-not-contact list. The do-not-contact list and the activity log are company
 documents (`lead-finder/dnc.json`, `lead-finder/activity.json`) instead of `lf_dnc`/`lf_activity`.
 Stage 2c (the government company register) built 19 Dec at the owner's request: see source 4
 below. On by itself when `DATA_GOV_IN_KEY` is set on Render (a free key from data.gov.in).
@@ -386,6 +388,14 @@ The owner asked for LinkedIn. What we can and can't do:
 | Reach by | Phone call first | 19 Dec 2026 |
 | India's rules | Safe defaults now (public facts only, do-not-contact list, delete); confirmed before real use | 19 Dec 2026 |
 | Ask Zara | Not chosen for now | 19 Dec 2026 |
+| Hand-searched leads | The person who searched keeps them (W1 step 4) | 21 Dec 2026 |
+| Manager/admin search | Own list first, then one "Give to team" button distributes by territory and fair share | 21 Dec 2026 |
+| Team pool | Anyone on the team can take; the manager can also hand out (W4.3) | 21 Dec 2026 |
+| Daily cap | 25 new leads a person a day (W4.4) | 21 Dec 2026 |
+| Cap reached | Extra leads wait in the pool until tomorrow | 21 Dec 2026 |
+| Use it or lose it | 7 days no action → pool; the manager gets an Inbox alert and a line in the 09:45 team plan | 21 Dec 2026 |
+| 90-day rest | 90 days after "not interested" or "lost", the lead rests, then returns to the pool | 21 Dec 2026 |
+| Rule W4.7 (Inbox/pipeline) | Built in 3b: a business already in the pipeline or Inbox is not given out again | 21 Dec 2026 |
 
 ## Data
 
@@ -444,7 +454,85 @@ list are for admins and founders; anyone can add a business to do-not-contact.
 | 7 | **Watch and alert, and find more like my best** | W6 step 3, W8 | medium |
 | 8 | **Results:** the funnel per person, source and kind; where to hunt next; the tie-in to the ROI dashboard | W5 (Friday) | medium |
 
-## Acceptance checks (main ones; each stage adds its own)
+## Stage 3b: giving out — decided 21 Dec 2026 (owner interview)
+
+Built in three parts, each tested before the next: **3b-1 territories**, **3b-2 pool and
+giving out**, **3b-3 recycling**. Answers from the owner are in the decisions table above.
+
+### How a lead is given out (the order)
+
+1. **Own search** (hand search): the searcher keeps the leads, as today, up to their daily cap
+   of **25 new leads a day** (India time). Leads past the cap wait in the pool until tomorrow.
+2. **"Give to team"** (managers and admins, only on their own search results): each lead is
+   matched to a **territory**; ties go to the person with the **fewest open leads** (open =
+   status new or called); no match or the cap is full → the **team pool**.
+3. **Team pool**: anyone on the team can take a lead (cap checked); the manager can hand one
+   out to any person on their team. Every take and hand-out is written to the activity log.
+4. **W4.7 and the do-not-contact list**: at every give-out (distribute, take, hand-out,
+   nightly re-give) a lead whose phone matches an open pipeline deal's contact, or an Inbox
+   conversation's contact, is **skipped** ("already exists"); a business on the do-not-contact
+   list is never given out. A person's own hand-search results are not affected.
+5. **Use it or lose it**: a lead with status new or called and **no action for 7 days** goes
+   back to the pool at night; the owner's manager gets **one Inbox digest alert** and the
+   **09:45 team plan** gets a line with the count.
+6. **90-day rest**: status lost or not-interested for **90 days** → back to the pool; when it
+   is given out again its status starts at "new".
+
+### Storage (documents through the docstore, as in 3a; no new tables)
+
+| File | What |
+|---|---|
+| `lead-finder/territories.json` | `{ byUser: { <userId>: { areas: [], kinds: [] } } }` — cities/areas and optional kinds of business per person |
+| `lead-finder/pool.json` | `{ entries: [Lead + { poolReason, poolAt }] }` — leads with no owner |
+| `lead-finder/recycle.json` | `{ lastRun: "YYYY-MM-DD" }` — the nightly job's marker |
+
+New fields on a lead: `givenAt` (when it was given to this person; the daily cap counts
+today's, in `APP_TIMEZONE`), `lastActionAt` (any status, note, next-call or activity change),
+`statusAt` (when the status last changed; the 90-day rest counts from it).
+
+### API
+
+| Route | Who | What |
+|---|---|---|
+| `GET /api/leads/territories` | manager (own team), admin | Areas and kinds per person |
+| `PUT /api/leads/territories` | manager (own team), admin | Set areas and kinds for one person (whitelisted fields) |
+| `GET /api/leads/pool` | any team member | The unowned leads |
+| `POST /api/leads/pool/:id/take` | team member, under the cap | Take a lead from the pool |
+| `POST /api/leads/pool/:id/assign` | manager, admin | Hand a pool lead to a person on the team |
+| `POST /api/leads/distribute` | manager, admin | "Give to team": distribute one search's results by territory |
+
+### UI (Lead finder page, `public/js/leads-view.js`)
+
+- **Pool** section with Take (team) and Assign (managers) buttons.
+- **Team and territories** panel (managers and admins): areas and kinds per person, and
+  "12 of 25 today" per person.
+- **Give to team** button on search results (managers and admins), with a summary:
+  "8 to 3 people, 2 to the pool, 1 already in the pipeline".
+
+### Nightly job and the team plan
+
+- `startRecycle(dataDir)`: once a day (after 00:15 India time) it returns untouched leads
+  (7 days) and rested leads (90 days) to the pool, writes the activity log, and sends one
+  Inbox digest per manager who is affected. Same interval-check pattern as the reliability
+  alerts. Never touches do-not-contact businesses.
+- The 09:45 team plan (`src/salesHealth/morning.js`) gains one line: "N leads had no action
+  in 7 days and went back to the pool last night".
+
+### Tests (`test/lead-finder-giveout.test.js`, files and pg-mem like the other lead tests)
+
+Territories set/get and permissions (employee 403, manager own team only, admin anyone);
+territory match (city, kinds, empty kinds); fair share on a tie; the cap of 25 with a fake
+clock and the reset next day; pool see/take/assign with cap and team checks; distribute with
+territory, tie, cap, no-match and W4.7 skips; do-not-contact never given out; the 7-day
+recycle with the digest alert; the 90-day rest and the reset to "new"; activity log entries
+for take, hand-out and recycle; the team plan line.
+
+### Not in 3b
+
+Lead Scout and nightly hunts (stage 5), call brief and follow-up steps (stage 4), chatbot and
+Inbox leads joining the list and Send to Outreach (3c), the low-territory warning (stage 5),
+the map (stage 6), results and funnel (stage 8).
+
 
 - The same business found by two sources, or twice, is one record, with both sources listed.
 - The website reader never opens a local or private address and follows `robots.txt`.

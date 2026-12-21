@@ -12,7 +12,7 @@
  */
 import {
   leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings, leadsCsvUrl, leadsUpdate, leadsMove,
-  leadsDelete, leadsDoNotContact, leadsActivity, leadsDncList, leadsDncRemove,
+  leadsDelete, leadsDoNotContact, leadsActivity, leadsDncList, leadsDncRemove, leadsTerritories, leadsSaveTerritory,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
@@ -191,6 +191,38 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   async function loadSettings() {
     try { state.settings = await leadsSettings(); showUsage(); } catch { /* the list still works */ }
   }
+
+  /* ---------- stage 3b: team and territories (managers and admins; the server checks) ---------- */
+
+  function renderTeam(people) {
+    $('lfTeamList').innerHTML = people.map((p) => `<li data-id="${esc(p.id)}">
+      <span class="lf-team-who"><strong>${esc(p.name)}</strong><span class="lf-meta">${p.open} open lead${p.open === 1 ? '' : 's'}</span></span>
+      <label class="ex-field">Cities and areas <input name="areas" type="text" maxlength="300" value="${esc(p.areas.join(', '))}" placeholder="Coimbatore, Tiruppur" autocomplete="off"></label>
+      <label class="ex-field">Kinds of business <input name="kinds" type="text" maxlength="300" value="${esc(p.kinds.join(', '))}" placeholder="Optional — textile shops, printers" autocomplete="off"></label>
+      <button type="button" class="utility-secondary" data-act="saveTerr">Save</button>
+    </li>`).join('');
+  }
+
+  async function loadTeam() {
+    try {
+      const { people } = await leadsTerritories();
+      renderTeam(people || []);
+      $('lfTeam').hidden = false;
+    } catch { $('lfTeam').hidden = true; } // employees are refused by the server
+  }
+
+  $('lfTeamList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act="saveTerr"]');
+    if (!b) return;
+    const li = b.closest('li');
+    const words = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
+    b.disabled = true;
+    try {
+      await leadsSaveTerritory(li.dataset.id, words(li.querySelector('[name="areas"]').value), words(li.querySelector('[name="kinds"]').value));
+      toast('Territory saved', 'success');
+      await loadTeam();
+    } catch (err) { toast(err.message || 'The territory could not be saved', 'error'); b.disabled = false; }
+  });
 
   async function loadSearches() {
     try {
@@ -409,7 +441,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
 
   async function onOpen() {
     if (state.running) return;
-    await Promise.all([loadSettings(), loadSearches()]);
+    await Promise.all([loadSettings(), loadSearches(), loadTeam()]);
     await loadLeads();
   }
 

@@ -20,6 +20,11 @@
  *   POST   /:id/dnc    { reason? }                  company do-not-contact list; the lead is removed
  *   GET    /:id/activity                            who changed what
  *   GET    /dnc, DELETE /dnc/:id                    admins and founders only
+ *
+ * Stage 3b (plan: docs/plan-lead-engine.md, W4 rules 1 to 3): territories.
+ *   GET  /territories                          managers (their own team) and admins: areas, kinds
+ *                                              and open-lead count per person
+ *   PUT  /territories  { userId, areas?, kinds? }  a whitelist; managers their own team, admins all
  */
 const express = require('express');
 const { requirePage } = require('../auth/authorize');
@@ -190,6 +195,36 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
     if (r.error) return res.status(400).json({ error: r.error });
     res.json(r.settings);
   });
+
+  /* ---------- stage 3b: territories (plan: docs/plan-lead-engine.md, W4 rules 1 to 3) ---------- */
+
+  router.get('/territories', wrap(async (req, res) => {
+    const r = await reach(req.user);
+    if (!r.access.all && !r.access.manager) return res.status(403).json({ error: 'Only managers, admins and founders can see territories.' });
+    const { byUser } = store.getTerritories(dataDir);
+    res.json({
+      people: r.ids.map((id) => ({
+        id, name: r.nameOf.get(id) || '',
+        areas: (byUser[id] && byUser[id].areas) || [],
+        kinds: (byUser[id] && byUser[id].kinds) || [],
+        open: store.countOpen(dataDir, id),
+      })),
+    });
+  }));
+
+  router.put('/territories', wrap(async (req, res) => {
+    const r = await reach(req.user);
+    if (!r.access.all && !r.access.manager) return res.status(403).json({ error: 'Only managers, admins and founders can change territories.' });
+    const b = req.body || {};
+    if (b.areas === undefined && b.kinds === undefined) return res.status(400).json({ error: 'Send areas or kinds.' });
+    const who = String(b.userId || '');
+    if (!who || !r.ids.includes(who)) {
+      return res.status(403).json({ error: r.access.all ? 'Choose a person.' : 'You can set territories only for yourself and the people in your team.' });
+    }
+    const out = store.saveTerritory(dataDir, who, b);
+    if (out.error) return res.status(400).json({ error: out.error });
+    res.json({ territory: { userId: who, ...out.territory } });
+  }));
 
   /* ---------- one lead (stage 3a) ---------- */
   const NOT_FOUND = { error: 'That lead was not found, or it is not yours to change.' };
