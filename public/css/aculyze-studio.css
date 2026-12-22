@@ -2947,8 +2947,9 @@ body.is-unauthenticated .foppy-wrap { display: none !important; }
 }
 .dm-thread .msg.user { justify-content: flex-end; }
 .dm-thread .msg.agent { justify-content: flex-start; }
-/* Grouped runs read as one block: 3px between bubbles, 8px between people. */
-.dm-thread .msg.msg-grouped { margin-top: -5px; }
+/* Grouped runs stay a little tighter than new senders, but keep a clear gap
+   (6px, not 3px) — the owner saw same-sender messages as touching. */
+.dm-thread .msg.msg-grouped { margin-top: -2px; }
 
 /* ---- bubbles ---- */
 /* These two restate the older `.inbox-messages .msg.*` bubble rules (same
