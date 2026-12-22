@@ -1,0 +1,162 @@
+# Plan: daily work management (tasks, calls, follow-ups, targets)
+
+Status: **draft — implementing**
+Previous: Stage 0 approved — now building
+Phase / stage: next after Lead engine 3b (owner said: plan it, 22 Dec 2026)
+Builds on: [task-workflow.md](task-workflow.md) (how tasks work today), [plan-morning-plan.md](plan-morning-plan.md),
+[plan-tasks-redesign.md](plan-tasks-redesign.md), [plan-lead-engine.md](plan-lead-engine.md)
+
+## What already exists (don't rebuild)**
+
+The LMS/ Sales Health sync already reads these read-only endpoints:
+- `GET /sales`, `/sales/summary` — all sales proposals with amount, status, date
+- `GET /leads` — leads with owner, stage, status, lost flag
+- `GET /employees` — people with `lms_id`, `name`, `email`, `role`, `manager_id`
+- `GET /activity/daily` — calls, connected calls, follow-ups, apps, leads, proposals, sales, sales_value
+
+The `sales_health_*` tables store this in Postgres (or docstore). Targets (`calls_day: 30`, etc.) are already
+configurable per person via `PUT /api/sales-health/targets/:key`.
+
+What is **NOT** in the synced data:
+- Contact details (phone numbers, addresses, emails) — those are in the separate Lead Management app.
+- Notes or history on leads.
+- Any per-person task data (tasks live in the Studio tasks table, not LMS).
+
+The plan **reuses** this — no new tables for calls/follow-ups, no new sync. The integration
+is **read-only** (read from LMS + read from Studio tasks, write only target-log for a specific task).
+
+Daily work is split across places: tasks on My day, calls and follow-ups in Sales
+Health, targets in Sales Health settings, and assignment in the task drawer. The
+manager assigns a task but **cannot see what got done today**, and **cannot assign
+calls or follow-ups** the way they assign tasks. The owner wants one clean daily
+loop: assign → work → see completion.
+
+## Who uses it
+
+| Role | What they need |
+|---|---|
+| Employee | One "today" list: my tasks **with a number to hit** (e.g. "call 30"), Start/Done, and my calls/follow-ups/target progress next to them |
+| Manager | Assign daily work with a target to each person; see inside **My team** who did what today (assigned / done / missed) |
+| Admin / Founder | Set the company default target; per-person overrides; same views as a manager |
+
+## What it does
+
+1. **A task can carry a daily target.** A manager creates a task like "Call leads in
+   Coimbatore" with `target: 30 calls`. The person's My day shows it as
+   **"Call leads in Coimbatore — 12 of 30"** with a progress bar.
+2. **Progress can be logged in one tap** from My day ("+1", or "log 5") — and the
+   real call count from Sales Health fills it in automatically when it matches
+   (no double counting: the higher of the two wins, per day).
+3. **Company default + per-person override** for the daily call target — reuses the
+   Sales Health target system that already exists (`calls_day`, admin default,
+   `PUT /targets/:key` per person). The task target, when set, **overrides** the
+   default for that person that day.
+4. **My team shows today's completion**: for each direct report — assigned today /
+   done / missed (still open past today), plus their calls and follow-ups against
+   target. Click a person to open their list.
+5. **Manager morning plan (09:45) gets a task line**: "✅ Tasks: 18 done of 25
+   assigned today · 3 late" for the team — the gap found in the workflow map.
+6. **Employee morning plan (09:30) already has the task line**; it now also shows
+   the daily target: "📞 Calls: target 30 today (12 done)".
+
+## What it does NOT do
+
+- No new page — everything lands on existing screens (My day, My team, task drawer).
+- No change to the six statuses or who may do what (rules in task-workflow.md stay).
+- No automatic nudging or reminders (still human-driven, by design).
+- No change to LMS sync, scores or the monthly report maths.
+- No per-minute tracking — a target is counted once a day.
+
+## Decisions from the owner
+
+| Question | Answer | Date |
+|---|---|---|
+| What is wrong today? | Completion not visible; cannot assign calls/follow-ups | 22 Dec 2026 |
+| How does the manager assign daily work? | As tasks **with a target** ("call 30 leads") on the person's My day | 22 Dec 2026 |
+| Who sets the daily call target? | Company default + per-person override (already exists in Sales Health — reuse) | 22 Dec 2026 |
+| Where does the manager see completion? | Inside **My team** (no new page) | 22 Dec 2026 |
+
+## Data
+
+- **Task gains two optional fields** (same task table, additive):
+  - `target_count` INTEGER NULL — the number to hit (e.g. 30).
+  - `target_unit` TEXT NULL — a short word: `calls`, `follow-ups`, `leads`, `visits`.
+  - Progress stays in the existing `progress` (0–100) field, derived:
+    `progress = min(100, round(done / target_count * 100))`.
+- **A new small table `task_target_logs`** (one row per task per day):
+  `(id, task_id, day TEXT 'YYYY-MM-DD', count INTEGER, source TEXT 'manual'|'sales', created_at)`
+  — so "12 of 30" can be counted per day and the Sales Health number can be merged
+  without double counting. JSONB not needed. pg-mem test required.
+- No plain files under `data/`.
+- Targets (calls/day) stay where they are: Sales Health `targetHistory`
+  (company default + per-person override). Nothing new there.
+
+## API
+
+| Method and path | Who may call it | What it returns or refuses |
+|---|---|---|
+| `POST /api/tasks` (with `targetCount`, `targetUnit`) | manager+ assigning to team/self; employee to self | creates a task with a target; refuses `targetCount` on an AI task or ≤ 0 |
+| `PATCH /api/tasks/:id` (may include target fields) | as today (owner/manager) | updates target; refuses change once today's log exists (target is for today's work) |
+| `POST /api/tasks/:id/target-log` `{ count, day? }` | the assignee, or their manager | adds/sets today's count; returns `{ count, progress }` |
+| `GET /api/tasks/today?team=1` | manager+ with `team=1`; anyone without | per person: assigned today, done, missed, plus each target task's `{ count, targetCount }` |
+| `GET /api/sales-health/me/today` (extended) | self | adds `tasks: { assigned, done, target }` when a target task exists |
+
+## Screens
+
+- **My day**: a target task shows the unit and progress — "Call leads in Coimbatore · **12 of 30**" with a thin progress bar and a **+1** button (and "log 5" in the drawer). Grouping (Late/Today/…) unchanged.
+- **Task drawer**: when the task has a target, the header shows "Target: 30 calls · 12 today". Managers can edit the target while the task has no log yet.
+- **My team**: each person's card gains a **today strip**: `Today: 4 of 6 done · calls 12/30 · 2 follow-ups left`. Overdue-today items are red. Click opens that person's filtered list (existing behaviour).
+- **Task drawer → new "Today" tab** for managers on a target task: the day's log (manual entries + the merged Sales Health count).
+- Phone: all of it stacks; no text under 12 px; light and dark both checked.
+
+## Permissions
+
+- Server re-checks everything: assigning rules unchanged (`src/tasks/access.js`);
+  a target task can only be created/edited by the same people who can re-plan it.
+- The target-log endpoint refuses anyone but the assignee or their manager
+  (`assigned_to_id` / `managerId`), on the server.
+- `GET /api/tasks/today?team=1` refuses employees (403) — completion view is
+  manager+, checked server-side, not just hidden in UI.
+
+## Acceptance checks (tests first: `test/task-targets.test.js`)
+
+- [ ] Given a manager assigns "call 30" to Asha, when Asha opens My day, then the task shows target 30 and progress 0.
+- [ ] Given Asha logs 12, when she opens My day, then it shows "12 of 30" and progress 40.
+- [ ] Given Sales Health already counted 15 calls today, when the log is merged, then the count is 15 (higher wins), not 27.
+- [ ] Given the day changes, then the count resets to 0 for the new day (old rows kept).
+- [ ] An employee cannot call `GET /api/tasks/today?team=1` (403).
+- [ ] An employee cannot log progress on someone else's task (403).
+- [ ] A target cannot be set on an AI task (400).
+- [ ] The 09:45 manager plan contains `✅ Tasks: N done of M assigned today` when there are target tasks.
+- [ ] Works on pg-mem (Postgres) as well as files.
+
+## Stage 1
+
+| 1 | **Gap fixes** (no new features): stale role table cleaned to one source of truth; dead AI-task client code removed; Chief plan status `executing`/`completed` set; 09:45 manager plan gets the task line | tests pass, browser check, approved, live |
+
+Changes:
+1. `src/auth/roles.js` — removed unused `canCreate`/`canDelete` fields; added comment clarifying `canAssign` is for role assignment, not task assignment.
+2. `public/js/api.js` — removed dead AI-task endpoints that used `X-AI-Employee-Id` header; now properly calls the server's task endpoints.
+3. `src/salesHealth/morning.js` — added task counts to `personLine` and `teamPlan` for managers' 09:45 morning plan.
+4. `src/salesHealth/service.js` — pre-computes task counts and attaches them to each team member.
+
+Note: The Employee 09:30 plan already had a task line (via `taskCounts`). This change extends it to the Manager 09:45 plan.
+
+## Stages 2–5 (pending)
+
+| Stage | What | Done when |
+|---|---|---|
+| 2 | **Target on a task**: fields + target-log table, My day "12 of 30" with +1, drawer target header | tests pass (both storages), browser check, approved, live |
+| 3 | **Sales Health merge**: automatic fill from the day's call count, higher-wins rule, day rollover | tests pass, browser check, approved, live |
+| 4 | **My team today strip** + `GET /api/tasks/today` (server-checked) | tests pass, browser check, approved, live |
+| 5 | **Morning lines**: 09:30 employee line adds "(N done)", 09:45 manager line added | tests pass, approved, live |
+
+Each stage: built → tested → approved by the owner → pushed → checked live, before
+the next one starts (AGENTS.md section 8).
+
+## Open points
+
+1. **Manager:** is "+1 / log 5" enough, or should the person type any number? (Plan assumes +1 and a small "log N" box.)
+2. **Manager:** when a target task is done (100%), should My day mark it **Done automatically**, or does the person still tap Done? (Plan assumes: it stays open until they tap Done — a 100% target is not always a finished job.)
+3. **Owner:** should the today strip show on the **Company** tab too, or My team only?
+4. **Owner:** stage order — gap fixes first (stage 1) as agreed, then 2→5. Confirm.

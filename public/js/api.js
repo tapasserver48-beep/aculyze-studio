@@ -1027,7 +1027,7 @@ export async function tasksActivity(taskId) {
 
 // ============ AI TASK OPERATIONS ============
 
-/** List tasks assigned to an AI employee (requires X-AI-Employee-Id header via API call options). */
+/** List tasks assigned to an AI employee — uses the employee's session, not header. */
 export async function tasksListAi(filters = {}, aiEmployeeId) {
   const params = new URLSearchParams();
   if (filters.status) params.set('status', filters.status);
@@ -1035,79 +1035,38 @@ export async function tasksListAi(filters = {}, aiEmployeeId) {
   if (filters.limit) params.set('limit', String(filters.limit));
   if (filters.offset) params.set('offset', String(filters.offset));
   const qs = params.toString();
-  const res = await fetch(`/api/tasks/ai${qs ? `?${qs}` : ''}`, {
-    headers: { 'X-AI-Employee-Id': aiEmployeeId }
-  });
-  return res.json();
+  // AI tasks are queried via /api/tasks with the employee's session
+  return authRequest(`/api/tasks${qs ? `?${qs}` : ''}`);
 }
 
-/** Get AI employee's own task (requires X-AI-Employee-Id header). */
+/** Get AI employee's own task — uses the employee's session. */
 export async function tasksGetAi(taskId, aiEmployeeId) {
-  const res = await fetch(`/api/tasks/ai/${taskId}`, {
-    headers: { 'X-AI-Employee-Id': aiEmployeeId }
-  });
-  return res.json();
+  return authRequest(`/api/tasks/${taskId}`);
 }
 
-/** AI employee acknowledges a task (requires X-AI-Employee-Id header). */
+/** AI employee acknowledges a task — uses the employee's session. */
 export async function tasksAcknowledge(taskId, aiEmployeeId) {
-  const res = await fetch(`/api/tasks/${taskId}/acknowledge`, {
-    method: 'PATCH',
-    headers: { 'X-AI-Employee-Id': aiEmployeeId }
-  });
-  return res.json();
+  return authRequest(`/api/tasks/${taskId}/acknowledge`, { method: 'PATCH' });
 }
 
-/** AI employee updates task progress (requires X-AI-Employee-Id header). */
+/** AI employee updates task progress — uses the employee's session. */
 export async function tasksUpdateProgress(taskId, progress, description, aiEmployeeId) {
-  const res = await fetch(`/api/tasks/${taskId}/progress`, {
-    method: 'PATCH',
-    headers: { 
-      'X-AI-Employee-Id': aiEmployeeId,
-      'Content-Type': 'application/json' 
-    },
-    body: JSON.stringify({ progress, description })
-  });
-  return res.json();
+  return authRequest(`/api/tasks/${taskId}/progress`, { method: 'PATCH', body: { progress, description } });
 }
 
-/** AI employee changes task status (requires X-AI-Employee-Id header). */
+/** AI employee changes task status — uses the employee's session. */
 export async function tasksChangeStatus(taskId, status, pendingReason, aiEmployeeId) {
-  const res = await fetch(`/api/tasks/${taskId}/status`, {
-    method: 'PATCH',
-    headers: { 
-      'X-AI-Employee-Id': aiEmployeeId,
-      'Content-Type': 'application/json' 
-    },
-    body: JSON.stringify({ status, pendingReason })
-  });
-  return res.json();
+  return authRequest(`/api/tasks/${taskId}/status`, { method: 'PATCH', body: { status, pendingReason } });
 }
 
-/** AI employee reports a blocker (requires X-AI-Employee-Id header). */
+/** AI employee reports a blocker — uses the employee's session. */
 export async function tasksReportBlocker(taskId, reason, description, aiEmployeeId) {
-  const res = await fetch(`/api/tasks/${taskId}/blocker`, {
-    method: 'PATCH',
-    headers: { 
-      'X-AI-Employee-Id': aiEmployeeId,
-      'Content-Type': 'application/json' 
-    },
-    body: JSON.stringify({ reason, description })
-  });
-  return res.json();
+  return authRequest(`/api/tasks/${taskId}/blocker`, { method: 'PATCH', body: { reason, description } });
 }
 
-/** AI employee adds a comment to a task (requires X-AI-Employee-Id header). */
+/** AI employee adds a comment to a task — uses the employee's session. */
 export async function tasksAddAiComment(taskId, content, aiEmployeeId) {
-  const res = await fetch(`/api/tasks/${taskId}/comments/ai`, {
-    method: 'POST',
-    headers: { 
-      'X-AI-Employee-Id': aiEmployeeId,
-      'Content-Type': 'application/json' 
-    },
-    body: JSON.stringify({ content })
-  });
-  return res.json();
+  return authRequest(`/api/tasks/${taskId}/comments/ai`, { method: 'POST', body: { content } });
 }
 
 // ============ AGENT EXECUTION (Secure Human-to-AI Request Flow) ============

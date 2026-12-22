@@ -861,13 +861,13 @@ async function runAlerts(dataDir, now = Date.now()) {
   // The morning plan (docs/plan-morning-plan.md): every working day, even when nothing is late.
   // Each person's numbers for today are worked out once, for their own plan and their manager's.
   const day = new Map();
+  const tz = sync.zone(dataDir);
   if (due.includes('morning') || due.includes('teamMorning')) {
     const monthRows = new Map((await evaluateAll(dataDir, b, 'month')).rows.map((r) => [r.person.lms_id, r]));
     for (const r of board) day.set(r.person.lms_id, { ...todayNumbers(b, r, monthRows.get(r.person.lms_id)), away: away(r.person.lms_id) });
   }
   if (due.includes('morning')) {
     const currency = b.status.currency || 'INR';
-    const tz = sync.zone(dataDir);
     for (const r of board) {
       const user = b.userOf.get(r.person.lms_id);
       if (!user || (user.pages && user.pages.health === false) || away(r.person.lms_id)) continue;
@@ -880,12 +880,35 @@ async function runAlerts(dataDir, now = Date.now()) {
     }
   }
   if (due.includes('teamMorning')) {
+    // Pre-compute task counts for everyone we'll need in the team plan
+    const teamUserMap = new Map();
     for (const lead of b.users.filter(isLead)) {
       if ((lead.pages && lead.pages.health === false) || away(b.lmsOf.get(String(lead.id)))) continue;
       const whole = isAdmin(lead);
       const ids = whole ? new Set(board.map((r) => r.person.lms_id)) : teamOf(b, lead);
-      const team = board.filter((r) => ids.has(r.person.lms_id)).map((r) => ({ ...day.get(r.person.lms_id), managerOf: managerName(b, r.person) }))
-        .sort((x, y) => x.name.localeCompare(y.name));
+      for (const r of board.filter((br) => ids.has(br.person.lms_id))) {
+        const user = b.userOf.get(r.person.lms_id);
+        if (!teamUserMap.has(user?.id)) teamUserMap.set(user?.id, user);
+      }
+    }
+    const taskCountsMap = new Map();
+    for (const user of teamUserMap.values()) {
+      if (user) {
+        const tc = await taskCounts(dataDir, user.id, b.today, tz).catch(() => null);
+        if (tc) taskCountsMap.set(user.id, tc);
+      }
+    }
+
+    for (const lead of b.users.filter(isLead)) {
+      if ((lead.pages && lead.pages.health === false) || away(b.lmsOf.get(String(lead.id)))) continue;
+      const whole = isAdmin(lead);
+      const ids = whole ? new Set(board.map((r) => r.person.lms_id)) : teamOf(b, lead);
+      const team = board.filter((r) => ids.has(r.person.lms_id)).map((r) => {
+        const p = { ...day.get(r.person.lms_id), managerOf: managerName(b, r.person) };
+        const user = b.userOf.get(r.person.lms_id);
+        if (user) p.tasks = taskCountsMap.get(user.id) || null;
+        return p;
+      }).sort((x, y) => x.name.localeCompare(y.name));
       if (!team.length) continue;
       const groups = whole ? groupByManager(team) : [{ name: null, people: team }];
       add('team-morning', lead, morning.teamPlan({ dateLabel: prettyDate(b.today), scope: whole ? 'whole company' : 'your team', groups }));

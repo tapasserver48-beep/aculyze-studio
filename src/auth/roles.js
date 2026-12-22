@@ -2,10 +2,13 @@
  * Role-based access control for employee hierarchy.
  *
  * Roles:
- * - founder: CEO level, full access, can create any role
- * - admin: System admin, full user management, can create admin/manager/employee
- * - manager: Team lead, can only see and manage employees, can create employees
+ * - founder: CEO level, full access, can assign all roles
+ * - admin: System admin, full user management, can assign all roles
+ * - manager: Team lead, can only see/manage their team, can assign employees
  * - employee: Normal user, inbox only, sales agent hidden
+ *
+ * Note: The `canAssign` field is for role assignment (Admin page "Reports to"),
+ * not for task assignment. Task assignment rules are defined in src/tasks/access.js.
  */
 
 const ROLES = {
@@ -13,8 +16,6 @@ const ROLES = {
     level: 0,
     label: 'Founder',
     description: 'CEO - Full system access',
-    canCreate: true,
-    canDelete: true,
     canAssign: ['founder', 'admin', 'manager', 'employee'],
     routes: '/' // All routes
   },
@@ -22,8 +23,6 @@ const ROLES = {
     level: 1,
     label: 'Admin',
     description: 'System Administrator',
-    canCreate: true,
-    canDelete: true,
     canAssign: ['admin', 'manager', 'employee'],
     routes: '/' // All routes
   },
@@ -31,8 +30,6 @@ const ROLES = {
     level: 2,
     label: 'Manager',
     description: 'Team Manager',
-    canCreate: true,
-    canDelete: false,
     canAssign: ['employee'],
     routes: ['/apps', '/inbox', '/settings']
   },
@@ -40,8 +37,6 @@ const ROLES = {
     level: 3,
     label: 'Employee',
     description: 'Standard user',
-    canCreate: false,
-    canDelete: false,
     canAssign: [],
     routes: ['/inbox']
   }

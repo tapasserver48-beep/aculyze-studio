@@ -64,6 +64,12 @@ function personLine(p) {
   if (p.dueToday) fu.push(`${fmt(p.dueToday)} due today`);
   bits.push(fu.length ? fu.join(', ') : 'no follow-ups due');
   if (p.month && p.month.percent != null) bits.push(`month ${p.month.percent}%`);
+  if (p.tasks) {
+    const tk = [];
+    if (p.tasks.dueToday) tk.push(`${plural(p.tasks.dueToday, 'task')} due today`);
+    if (p.tasks.late) tk.push(`${fmt(p.tasks.late)} late`);
+    if (tk.length) bits.push(`tasks ${tk.join(', ')}`);
+  }
   return `${p.name}: ${bits.join(' · ')}`;
 }
 
@@ -73,7 +79,7 @@ function personLine(p) {
  * @param {string} p.dateLabel
  * @param {string} p.scope   "your team" or "whole company"
  * @param {Array<{name:string|null, people:Array}>} p.groups  name null = one team, no heading.
- *   Each person: { name, callTarget, overdue, dueToday, month: {percent, duePercent}|null, behind, away }
+ *   Each person: { name, callTarget, overdue, dueToday, month: {percent, duePercent}|null, behind, away, tasks: {dueToday, late}|null }
  */
 function teamPlan({ dateLabel, scope, groups }) {
   const all = groups.flatMap((g) => g.people);
@@ -85,6 +91,12 @@ function teamPlan({ dateLabel, scope, groups }) {
   const totals = [];
   if (calls) totals.push(`📞 ${plural(calls, 'call')} planned`);
   totals.push(`⏰ ${plural(sum((p) => p.overdue), 'follow-up')} overdue, ${fmt(sum((p) => p.dueToday))} due today`);
+  // Task totals: sum of dueToday and late across the team
+  const taskDueToday = sum((p) => p.tasks ? p.tasks.dueToday : 0);
+  const taskLate = sum((p) => p.tasks ? p.tasks.late : 0);
+  if (taskDueToday || taskLate) {
+    totals.push(`Tasks: ${taskDueToday} due today, ${taskLate} late`);
+  }
   out.push(`- ${totals.join(' · ')}`);
   // Furthest behind first: their share of what was expected by today.
   const gap = (p) => (p.month.duePercent ? p.month.percent / p.month.duePercent : p.month.percent);
