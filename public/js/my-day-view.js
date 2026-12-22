@@ -69,7 +69,7 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
     return shortDate(due);
   }
 
-  function rowHtml(t, now) {
+  function rowHtml(t, now, progress = null) {
     const me = (getUser() || {}).id;
     const meta = [];
     if (t.priority === 'urgent' || t.priority === 'high') meta.push(`<span class="md-pri md-pri-${t.priority}">${PRIORITY_LABEL[t.priority]}</span>`);
@@ -81,7 +81,18 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
     }
     if (t.assigned_by_id && t.assigned_by_id !== me) meta.push(`<span>From ${esc(personName(t.assigned_by_id))}</span>`);
     
+
     // Stage 2: Target display for tasks with targets
+    if (t.target_count && t.assigned_to_type === 'human' && t.assigned_to_id === me && progress) {
+      if (progress.target && progress.target > 0) {
+        const pct = Math.min(100, Math.round((progress.achieved / progress.target) * 100));
+        meta.push(`<span class="md-target">${progress.achieved} <span class="md-of">of ${progress.target}</span> ${progress.unit}</span>`);
+        if (!meta.find(m => m.includes('md-status'))) {
+          meta.push(`<span class="md-meter is-target" aria-hidden="true"><span style="width:${pct}%"></span></span>`);
+        }
+      }
+    }
+        // Stage 2: Target button for human assignee
     const targetBtn = t.target_count && t.assigned_to_type === 'human' && t.assigned_to_id === me
       ? `<button type="button" class="utility-secondary md-btn md-target" data-md-target="${esc(t.id)}" ${busy.has(t.id) ? 'disabled' : ''}>
            <span class="material-symbols-outlined" aria-hidden="true">add</span>
@@ -106,6 +117,14 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
       || (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2)
       || Number(a.created_at || 0) - Number(b.created_at || 0));
     const groups = GROUPS.map((g) => ({ ...g, items: sorted.filter((t) => dayGroup(t, now) === g.key) })).filter((g) => g.items.length);
+    
+    // Load target progress for tasks with targets
+    const targetProgress = new Map();
+    for (const t of sorted) {
+      if (t.target_count && t.assigned_to_type === 'human' && t.assigned_to_id === (getUser() || {}).id) {
+        tasksTargetProgress(t.id).then(p => targetProgress.set(t.id, p.progress)).catch(() => {});
+      }
+    }
     const done = all.filter((t) => t.status === 'completed' && Number(t.completed_at || 0) > now - 7 * DAY)
       .sort((a, b) => Number(b.completed_at) - Number(a.completed_at));
 

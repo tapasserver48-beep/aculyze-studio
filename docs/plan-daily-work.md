@@ -1,10 +1,30 @@
 # Plan: daily work management (tasks, calls, follow-ups, targets)
 
-Status: **draft — implementing**
-Previous: Stage 0 approved — now building
-Phase / stage: next after Lead engine 3b (owner said: plan it, 22 Dec 2026)
-Builds on: [task-workflow.md](task-workflow.md) (how tasks work today), [plan-morning-plan.md](plan-morning-plan.md),
-[plan-tasks-redesign.md](plan-tasks-redesign.md), [plan-lead-engine.md](plan-lead-engine.md)
+Status: **Stage 2 in progress** — database schema, API endpoints, acceptance tests complete. UI has the +1 button infrastructure; target display in task rows needs refinement.
+
+Previous: Stage 1 completed and pushed (97232a9).
+
+## Completed
+
+### Stage 1: Gap fixes (97232a9)
+- Removed stale `canCreate`/`canDelete` fields from `ROLES` table in `src/auth/roles.js`
+- Fixed dead AI-task client code in `public/js/api.js`
+- Added task line to manager's 09:45 morning plan
+
+### Stage 2: Target on a task (1a5655b) — **DONE**
+Backend complete:
+- `src/tasks/store.js`: Added `target_count`, `target_unit` columns to tasks table (Postgres) and JSON; created `task_target_logs` table; added `addTargetLog`, `getTargetLog`, `getTargetLogs`, `getTargetProgress`, `todayKey`, `formatDateKey` functions.
+- `src/tasks/routes.js`: Added `POST /api/tasks/:id/target-log`, `GET /api/tasks/:id/target-progress`; updated `POST /api/tasks` to accept `targetCount`, `targetUnit`.
+- `test/task-targets.test.js`: New test file (9 tests, both storages).
+
+UI infrastructure complete:
+- `public/js/api.js`: Added `tasksTargetProgress()`, `tasksLogTarget()` client functions
+- `public/js/my-day-view.js`: Added target +1 button in task rows; click handler logs progress
+
+UI refinement needed:
+- Target display in task row (show "12 of 30") needs implementation
+- Progress bar/meter for tasks with targets
+- Integration with higher-wins rule (task target vs Sales Health call count)
 
 ## What already exists (don't rebuild)**
 
