@@ -8,6 +8,8 @@
  *   lead-finder/activity.json        { entries: [Act] }    who changed what (stage 3a)
  *   lead-finder/territories.json     { byUser: { <userId>: { areas, kinds, updatedAt } } }
  *                                    who covers which cities and kinds of business (stage 3b)
+ *   lead-finder/pool.json            { entries: [Lead + { poolReason, poolAt }] } leads with no
+ *                                    owner, waiting for the team (stage 3b-2)
  *
  *   Lead   = { id, ownerId, searchId, name, category, address, city, phone, email, website,
  *              rating, ratingCount, lat, lon, source, sourceRef, status, createdAt, updatedAt,
@@ -15,10 +17,12 @@
  *              businessId, sources, aiLine, aiLineAt }      (stage 2b: our own business list)
  *              registry: { cin, since, paidUp, authorised, kind, roc, type }  (stage 2c: govt register)
  *              note, nextAt, movedAt                    (stage 3a: work on the lead)
- *   Search = { id, what, where, area, note, found, added, already, sources, createdAt }
+ *              givenAt, lastActionAt, statusAt          (stage 3b-2: the daily cap, recycling)
+ *              poolReason, poolAt                       (only while it waits in the pool)
+ *   Search = { id, what, where, area, note, found, added, pooled, already, sources, createdAt }
  *   Dnc    = { id, name, city, phone, website, businessId, reason, by, byName, at }
  *   Act    = { id, at, by, byName, leadId, leadName, action, from, to, note }
- *            action: status | note | move | delete | dnc
+ *            action: status | note | move | delete | dnc | take | assign | give | pool
  */
 const path = require('path');
 const crypto = require('crypto');
@@ -32,6 +36,10 @@ const OLD_STATUS = { contacted: 'called' };
 const MAX_DNC = 5000;
 const MAX_ACTIVITY = 5000;
 const DEFAULT_SETTINGS = { dailyLimit: 20, about: '', linkedinFromSearch: false };
+// Stage 3b-2 (owner decision): a person gets at most 25 new leads a day, India time.
+const DAILY_CAP = 25;
+const MAX_POOL = 1000;
+const POOL_REASONS = ['search', 'cap', 'no-territory', 'recycle'];
 
 const safe = (id) => {
   const s = String(id || '').replace(/[^A-Za-z0-9_.-]/g, '_');
@@ -48,19 +56,10 @@ function read(dataDir, userId) {
 }
 function write(dataDir, userId, doc) { docstore.writeJson(dataDir, fileFor(dataDir, userId), doc); }
 
-/** Saves one search and its new leads. Oldest leads and searches drop off past the limits. */
-function saveSearch(dataDir, userId, search, leads, now = Date.now()) {
-  const doc = read(dataDir, userId);
-  const searchId = `ls-${crypto.randomUUID().slice(0, 10)}`;
-  const s = {
-    id: searchId,
-    what: String(search.what || '').slice(0, 80), where: String(search.where || '').slice(0, 80),
-    area: String(search.area || '').slice(0, 80), note: String(search.note || '').slice(0, 200),
-    found: Number(search.found) || 0, added: leads.length, already: Number(search.already) || 0,
-    sources: search.sources || {}, createdAt: now,
-  };
-  const saved = leads.map((l) => ({
-    id: `lead-${crypto.randomUUID().slice(0, 10)}`, ownerId: userId, searchId,
+/** One lead as it is saved from a search (shared by the person's list and the pool). */
+function leadFields(l, searchId, ownerId, now) {
+  return {
+    id: `lead-${crypto.randomUUID().slice(0, 10)}`, ownerId, searchId,
     name: l.name, category: l.category || '', address: l.address || '', city: l.city || '',
     phone: l.phone || '', email: l.email || '', website: l.website || '',
     rating: l.rating == null ? null : l.rating, ratingCount: l.ratingCount == null ? null : l.ratingCount,
@@ -70,13 +69,42 @@ function saveSearch(dataDir, userId, search, leads, now = Date.now()) {
     ...(l.businessId ? { businessId: l.businessId } : {}),
     ...(Array.isArray(l.sources) ? { sources: l.sources.slice(0, 6) } : {}),
     ...Object.fromEntries(['facts', 'readStatus', 'readAt', 'score', 'reasons', 'aiLine', 'aiLineAt', 'registry'].filter((k) => l[k] !== undefined && l[k] !== null).map((k) => [k, l[k]])),
+  };
+}
+
+/**
+ * Saves one search and its new leads. Oldest leads and searches drop off past the limits.
+ *
+ * Stage 3b-2: a person keeps at most DAILY_CAP new leads a day (India time); anything past
+ * that waits in the team pool with the same searchId, until somebody can take it.
+ * Returns { search, leads, pooled }.
+ */
+function saveSearch(dataDir, userId, search, leads, now = Date.now()) {
+  const room = Math.max(0, DAILY_CAP - countGivenToday(dataDir, userId, now));
+  const mine = leads.slice(0, room);
+  const pooled = leads.slice(room);
+  const doc = read(dataDir, userId);
+  const searchId = `ls-${crypto.randomUUID().slice(0, 10)}`;
+  const s = {
+    id: searchId,
+    what: String(search.what || '').slice(0, 80), where: String(search.where || '').slice(0, 80),
+    area: String(search.area || '').slice(0, 80), note: String(search.note || '').slice(0, 200),
+    found: Number(search.found) || 0, added: mine.length, pooled: pooled.length, already: Number(search.already) || 0,
+    sources: search.sources || {}, createdAt: now,
+  };
+  const saved = mine.map((l) => ({
+    ...leadFields(l, searchId, userId, now),
+    // Stage 3b-2: when this person got it (the daily cap counts today's), when they last worked
+    // on it (the 7-day rule) and when the status last changed (the 90-day rest counts from it).
+    givenAt: now, lastActionAt: now, statusAt: now,
   }));
   doc.searches.push(s);
   doc.leads.push(...saved);
   doc.searches = doc.searches.slice(-MAX_SEARCHES);
   doc.leads = doc.leads.slice(-MAX_LEADS);
   write(dataDir, userId, doc);
-  return { search: s, leads: saved };
+  const waiting = pooled.length ? addToPool(dataDir, pooled.map((l) => ({ ...leadFields(l, searchId, userId, now), statusAt: now })), { reason: 'search', at: now }) : [];
+  return { search: s, leads: saved, pooled: waiting };
 }
 
 function leadsOf(dataDir, userId) { return read(dataDir, userId).leads; }
@@ -100,6 +128,12 @@ function countSearch(dataDir, userId, now = Date.now()) {
   return counts[userId];
 }
 
+/** How many new leads a person got today (India time) — the daily cap counts these (stage 3b-2). */
+function countGivenToday(dataDir, userId, now = Date.now()) {
+  const today = todayKey(now);
+  return read(dataDir, userId).leads.filter((l) => l.givenAt && todayKey(l.givenAt) === today).length;
+}
+
 /* ---------- settings (admins) ---------- */
 const settingsFile = (dataDir) => path.join(dataDir, 'lead-finder', 'settings.json');
 function getSettings(dataDir) {
@@ -116,11 +150,15 @@ const AGENT_FIELDS = ['website', 'phone', 'email', 'address', 'facts', 'score', 
 function updateLead(dataDir, userId, leadId, patch, now = Date.now()) {
   const doc = read(dataDir, userId);
   const lead = doc.leads.find((l) => l.id === leadId);
-  if (!lead) return null;
-  for (const k of AGENT_FIELDS) if (patch && patch[k] !== undefined) lead[k] = patch[k];
-  lead.updatedAt = now;
-  write(dataDir, userId, doc);
-  return lead;
+  if (lead) {
+    for (const k of AGENT_FIELDS) if (patch && patch[k] !== undefined) lead[k] = patch[k];
+    lead.updatedAt = now;
+    write(dataDir, userId, doc);
+    return lead;
+  }
+  // Stage 3b-2: a lead past the daily cap waits in the pool — the website reader still learns
+  // from it, and the facts travel with the lead to whoever takes it.
+  return updatePoolLead(dataDir, leadId, patch, now);
 }
 
 /** Only these fields, checked; anything else in the body is ignored. */
@@ -170,7 +208,14 @@ function updateWork(dataDir, ownerId, leadId, body, now = Date.now()) {
   }
   const changes = Object.entries(next).filter(([k, v]) => (lead[k] ?? null) !== v).map(([field, to]) => ({ field, from: lead[field] ?? null, to }));
   Object.assign(lead, next);
-  if (changes.length) { lead.updatedAt = now; write(dataDir, ownerId, doc); }
+  if (changes.length) {
+    lead.updatedAt = now;
+    // Stage 3b-2: any work on the lead restarts the 7-day "use it or lose it" clock, and a
+    // status change starts the 90-day rest clock.
+    lead.lastActionAt = now;
+    if (changes.some((c) => c.field === 'status')) lead.statusAt = now;
+    write(dataDir, ownerId, doc);
+  }
   return { lead, changes };
 }
 
@@ -182,7 +227,9 @@ function moveLead(dataDir, fromId, toId, leadId, now = Date.now()) {
   if (i < 0) return null;
   const [lead] = from.leads.splice(i, 1);
   const to = read(dataDir, toId);
-  Object.assign(lead, { ownerId: toId, movedAt: now, updatedAt: now });
+  // Stage 3b-2: a move gives it to somebody new — their daily cap counts it and their
+  // 7-day clock starts now.
+  Object.assign(lead, { ownerId: toId, movedAt: now, updatedAt: now, givenAt: now, lastActionAt: now });
   to.leads.push(lead);
   to.leads = to.leads.slice(-MAX_LEADS);
   write(dataDir, toId, to);
@@ -300,6 +347,106 @@ function countOpen(dataDir, userId) {
   return leadsOf(dataDir, userId).filter((l) => l.status === 'new' || l.status === 'called').length;
 }
 
+/* ---------- stage 3b-2: the team pool (leads with no owner) ---------- */
+const poolFile = (dataDir) => path.join(dataDir, 'lead-finder', 'pool.json');
+
+function readPool(dataDir) {
+  const doc = docstore.readJson(dataDir, poolFile(dataDir), null) || {};
+  return Array.isArray(doc.entries) ? doc.entries : [];
+}
+function writePool(dataDir, entries) {
+  docstore.writeJson(dataDir, poolFile(dataDir), { entries: entries.slice(-MAX_POOL) });
+}
+const reasonOf = (reason) => (POOL_REASONS.includes(reason) ? reason : 'search');
+
+/** The unowned leads, newest first. */
+function listPool(dataDir) {
+  return readPool(dataDir).slice().sort((a, b) => (b.poolAt || 0) - (a.poolAt || 0));
+}
+
+/** Puts ownerless leads in the pool; they wait until somebody takes or hands them out. */
+function addToPool(dataDir, leads, { reason = 'search', at = Date.now() } = {}) {
+  if (!leads.length) return [];
+  const entries = readPool(dataDir);
+  const added = leads.map((l) => ({ ...l, ownerId: null, poolReason: reasonOf(reason), poolAt: at }));
+  entries.push(...added);
+  writePool(dataDir, entries);
+  return added;
+}
+
+/** Takes a lead out of its owner's list and into the pool. Returns it, or null. */
+function poolLead(dataDir, ownerId, leadId, reason, now = Date.now()) {
+  const doc = read(dataDir, ownerId);
+  const i = doc.leads.findIndex((l) => l.id === leadId);
+  if (i < 0) return null;
+  const [lead] = doc.leads.splice(i, 1);
+  write(dataDir, ownerId, doc);
+  lead.ownerId = null;
+  lead.poolReason = reasonOf(reason);
+  lead.poolAt = now;
+  lead.updatedAt = now;
+  const entries = readPool(dataDir);
+  entries.push(lead);
+  writePool(dataDir, entries);
+  return lead;
+}
+
+/** A pool lead becomes one person's: they own it now, and their day starts. Null if it is gone. */
+function giveFromPool(dataDir, leadId, toId, now = Date.now()) {
+  const entries = readPool(dataDir);
+  const i = entries.findIndex((l) => l.id === leadId);
+  if (i < 0) return null;
+  const [lead] = entries.splice(i, 1);
+  delete lead.poolReason;
+  delete lead.poolAt;
+  Object.assign(lead, { ownerId: toId, movedAt: now, givenAt: now, lastActionAt: now, updatedAt: now });
+  writePool(dataDir, entries);
+  const doc = read(dataDir, toId);
+  doc.leads.push(lead);
+  doc.leads = doc.leads.slice(-MAX_LEADS);
+  write(dataDir, toId, doc);
+  return lead;
+}
+
+/** The same patch as updateLead, for a lead sitting in the pool (the website reader's facts). */
+function updatePoolLead(dataDir, leadId, patch, now = Date.now()) {
+  const entries = readPool(dataDir);
+  const lead = entries.find((l) => l.id === leadId);
+  if (!lead) return null;
+  for (const k of AGENT_FIELDS) if (patch && patch[k] !== undefined) lead[k] = patch[k];
+  lead.updatedAt = now;
+  writePool(dataDir, entries);
+  return lead;
+}
+
+/* ---------- stage 3b-2: territory matching (docs/plan-lead-engine.md, W4 rules 1 to 3) ---------- */
+
+/**
+ * Does this person's territory cover the lead? The areas must match the town (or the address),
+ * and the kinds of business, when the person set them, must match the lead's kind. No areas at
+ * all = covers nothing: that person only gets leads through the pool or a hand-out.
+ */
+function coversTerritory(territory, lead) {
+  const areas = territory && Array.isArray(territory.areas) ? territory.areas : [];
+  const kinds = territory && Array.isArray(territory.kinds) ? territory.kinds : [];
+  const city = String(lead.city || '').toLowerCase().trim();
+  const where = `${lead.city || ''} ${lead.address || ''}`.toLowerCase();
+  const inArea = areas.some((raw) => {
+    const a = String(raw || '').toLowerCase().trim();
+    if (!a) return false;
+    return where.includes(a) || (!!city && a.includes(city));
+  });
+  if (!inArea) return false;
+  if (!kinds.length) return true;
+  const kind = String(lead.category || '').toLowerCase().trim();
+  if (!kind) return false;
+  return kinds.some((raw) => {
+    const k = String(raw || '').toLowerCase().trim();
+    return !!k && (kind.includes(k) || k.includes(kind));
+  });
+}
+
 module.exports = { updateWork, moveLead, deleteLead, listDnc, addDnc, removeDnc, logActivity, activityOf, listActivity,
-  getTerritories, saveTerritory, countOpen,
+  getTerritories, saveTerritory, countOpen, countGivenToday, DAILY_CAP,
+  listPool, addToPool, poolLead, giveFromPool, coversTerritory,
   saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };

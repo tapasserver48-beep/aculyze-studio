@@ -22,16 +22,26 @@
  *   GET    /dnc, DELETE /dnc/:id                    admins and founders only
  *
  * Stage 3b (plan: docs/plan-lead-engine.md, W4 rules 1 to 3): territories.
- *   GET  /territories                          managers (their own team) and admins: areas, kinds
- *                                              and open-lead count per person
+ *   GET  /territories                          managers (their own team) and admins: areas, kinds,
+ *                                              open-lead count and today's new leads per person
  *   PUT  /territories  { userId, areas?, kinds? }  a whitelist; managers their own team, admins all
+ *
+ * Stage 3b-2 (same plan, W4 rules 4 to 7): the team pool and giving out. Every give-out skips a
+ * business already in the Inbox or the pipeline (W4.7) and one on the do-not-contact list.
+ *   GET  /pool                                 anyone: the unowned leads, the daily cap, who can
+ *                                              be handed one
+ *   POST /pool/:id/take                        take one for yourself (the cap is checked)
+ *   POST /pool/:id/assign  { to }              hand one out (managers and admins, their own team)
+ *   POST /distribute  { searchId }             "Give to team": your own search's leads by
+ *                                              territory; ties go to the fewest open leads
  */
 const express = require('express');
 const { requirePage } = require('../auth/authorize');
 const authStore = require('../auth/store');
 const { accessFor } = require('../tasks/access');
 const store = require('./store');
-const { runSearch } = require('./service');
+const { runSearch, ownKeys, phoneKey } = require('./service');
+const { pipelineKeys } = require('./pipeline');
 const { enrichLeads } = require('./agent');
 const { createBrowser } = require('./agent/browser');
 const { writeLines } = require('./agent/line');
@@ -76,12 +86,15 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
         if (!lead || !lead.businessId) return;
         try { await businesses.upsertMany(dataDir, [lead], { what }); } catch { /* the lead itself is saved */ }
       };
-      if (out.leads.length) {
-        const total = out.leads.length;
+      // Stage 3b-2: leads past the daily cap wait in the pool — their websites are still read,
+      // so whoever takes them gets the facts and the score.
+      const all = [...out.leads, ...(out.pooled || [])];
+      if (all.length) {
+        const total = all.length;
         const read = [];
         send('progress', { step: 'read', done: 0, total, message: `Reading websites: 0 of ${total}…` });
         await enrichLeads({
-          dataDir, leads: out.leads, searchProvider, llm, browser: createBrowser(browserOptions), linkedin: linkedinFromSearch,
+          dataDir, leads: all, searchProvider, llm, browser: createBrowser(browserOptions), linkedin: linkedinFromSearch,
           save: async (id, patch) => { const l = store.updateLead(dataDir, req.user.id, id, patch); await keep(l); return l; },
           isStopped: () => closed,
           onLead: (lead, done) => {
@@ -203,11 +216,13 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
     if (!r.access.all && !r.access.manager) return res.status(403).json({ error: 'Only managers, admins and founders can see territories.' });
     const { byUser } = store.getTerritories(dataDir);
     res.json({
+      cap: store.DAILY_CAP,
       people: r.ids.map((id) => ({
         id, name: r.nameOf.get(id) || '',
         areas: (byUser[id] && byUser[id].areas) || [],
         kinds: (byUser[id] && byUser[id].kinds) || [],
         open: store.countOpen(dataDir, id),
+        given: store.countGivenToday(dataDir, id),
       })),
     });
   }));
@@ -224,6 +239,126 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
     const out = store.saveTerritory(dataDir, who, b);
     if (out.error) return res.status(400).json({ error: out.error });
     res.json({ territory: { userId: who, ...out.territory } });
+  }));
+
+  /* ---------- stage 3b-2: the team pool and giving out ---------- */
+
+  /** At every give-out (W4.7): 'dnc' or 'pipeline' when this lead must not be given out. */
+  function giveOutSkip(lead, dncKeys, skipKeys) {
+    if (ownKeys(lead).some((k) => dncKeys.has(k))) return 'dnc';
+    if (lead.phone && skipKeys.has(phoneKey(lead.phone))) return 'pipeline';
+    return null;
+  }
+  const SKIP_MSG = {
+    dnc: 'This business is on the do-not-contact list.',
+    pipeline: 'This business is already in the Inbox or the pipeline.',
+  };
+
+  router.get('/pool', wrap(async (req, res) => {
+    const r = await reach(req.user);
+    const canAssign = r.access.all || r.access.manager;
+    res.json({
+      leads: store.listPool(dataDir),
+      cap: store.DAILY_CAP,
+      givenToday: store.countGivenToday(dataDir, req.user.id),
+      canAssign,
+      people: canAssign ? r.ids.map((id) => ({ id, name: r.nameOf.get(id) || '' })) : [],
+    });
+  }));
+
+  router.post('/pool/:id/take', wrap(async (req, res) => {
+    const id = String(req.params.id);
+    const lead = store.listPool(dataDir).find((l) => l.id === id);
+    if (!lead) return res.status(404).json({ error: 'That lead is not in the pool any more.' });
+    if (store.countGivenToday(dataDir, req.user.id) >= store.DAILY_CAP) {
+      return res.status(400).json({ error: `You already have your ${store.DAILY_CAP} new leads for today. Take more tomorrow.` });
+    }
+    const dnc = new Set(store.listDnc(dataDir).flatMap(ownKeys));
+    const skip = giveOutSkip(lead, dnc, await pipelineKeys(dataDir));
+    if (skip) return res.status(409).json({ error: SKIP_MSG[skip] });
+    const given = store.giveFromPool(dataDir, id, req.user.id);
+    if (!given) return res.status(404).json({ error: 'That lead is not in the pool any more.' });
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: given.id, leadName: given.name, action: 'take', to: req.user.name });
+    res.json({ lead: given });
+  }));
+
+  router.post('/pool/:id/assign', wrap(async (req, res) => {
+    const r = await reach(req.user);
+    if (!r.access.all && !r.access.manager) return res.status(403).json({ error: 'Only managers, admins and founders can hand out leads.' });
+    const to = String((req.body || {}).to || '');
+    if (!to || !r.ids.includes(to)) return res.status(400).json({ error: r.access.all ? 'Choose a person to hand it to.' : 'You can hand leads only to yourself and the people in your team.' });
+    const id = String(req.params.id);
+    const lead = store.listPool(dataDir).find((l) => l.id === id);
+    if (!lead) return res.status(404).json({ error: 'That lead is not in the pool any more.' });
+    if (store.countGivenToday(dataDir, to) >= store.DAILY_CAP) {
+      const who = r.nameOf.get(to) || 'That person';
+      return res.status(400).json({ error: `${who} already has their ${store.DAILY_CAP} new leads for today.` });
+    }
+    const dnc = new Set(store.listDnc(dataDir).flatMap(ownKeys));
+    const skip = giveOutSkip(lead, dnc, await pipelineKeys(dataDir));
+    if (skip) return res.status(409).json({ error: SKIP_MSG[skip] });
+    const given = store.giveFromPool(dataDir, id, to);
+    if (!given) return res.status(404).json({ error: 'That lead is not in the pool any more.' });
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: given.id, leadName: given.name, action: 'assign', to: r.nameOf.get(to) || '' });
+    res.json({ lead: { ...given, ownerName: r.nameOf.get(to) || '' } });
+  }));
+
+  /** "Give to team": one of your own searches, matched to territories (docs/plan-lead-engine.md). */
+  router.post('/distribute', wrap(async (req, res) => {
+    const r = await reach(req.user);
+    if (!r.access.all && !r.access.manager) return res.status(403).json({ error: 'Only managers, admins and founders can give leads to the team.' });
+    const searchId = String((req.body || {}).searchId || '');
+    if (!searchId) return res.status(400).json({ error: 'Choose a search to give away.' });
+    const leads = store.leadsOf(dataDir, req.user.id).filter((l) => l.searchId === searchId);
+    if (!leads.length) return res.status(400).json({ error: 'No leads from that search are in your list any more.' });
+
+    const now = Date.now();
+    const dnc = new Set(store.listDnc(dataDir).flatMap(ownKeys));
+    const skipKeys = await pipelineKeys(dataDir);
+    const { byUser } = store.getTerritories(dataDir);
+    const open = new Map(r.ids.map((id) => [id, store.countOpen(dataDir, id)]));
+    const given = new Map(r.ids.map((id) => [id, store.countGivenToday(dataDir, id)]));
+    const people = new Map(); // who received something, and how much
+    let moves = 0, kept = 0, pooled = 0, pipeline = 0, blocked = 0;
+
+    for (const lead of leads) {
+      const skip = giveOutSkip(lead, dnc, skipKeys);
+      if (skip === 'dnc') { blocked++; continue; }       // never given out; stays with the giver
+      if (skip === 'pipeline') { pipeline++; continue; }  // already exists; stays with the giver
+      // The territory it belongs to; ties go to the person with the fewest open leads.
+      const matchers = r.ids
+        .filter((id) => store.coversTerritory(byUser[id], lead))
+        .sort((a, b) => (open.get(a) - open.get(b)) || String(r.nameOf.get(a) || '').localeCompare(String(r.nameOf.get(b) || '')));
+      if (!matchers.length) {
+        store.poolLead(dataDir, req.user.id, lead.id, 'no-territory', now);
+        store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: lead.id, leadName: lead.name, action: 'pool', note: 'no territory' });
+        pooled++;
+        continue;
+      }
+      const to = matchers[0];
+      if (to === req.user.id) { kept++; continue; } // its own territory: it stays where it is
+      if (given.get(to) >= store.DAILY_CAP) {
+        store.poolLead(dataDir, req.user.id, lead.id, 'cap', now);
+        store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: lead.id, leadName: lead.name, action: 'pool', note: 'daily cap' });
+        pooled++;
+        continue;
+      }
+      store.moveLead(dataDir, req.user.id, to, lead.id, now);
+      store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: lead.id, leadName: lead.name, action: 'give', to: r.nameOf.get(to) || '' });
+      open.set(to, open.get(to) + 1);
+      open.set(req.user.id, open.get(req.user.id) - 1);
+      given.set(to, given.get(to) + 1);
+      people.set(to, (people.get(to) || 0) + 1);
+      moves++;
+    }
+
+    res.json({
+      summary: {
+        given: moves,
+        people: [...people].map(([id, count]) => ({ id, name: r.nameOf.get(id) || '', count })),
+        kept, pool: pooled, pipeline, dnc: blocked,
+      },
+    });
   }));
 
   /* ---------- one lead (stage 3a) ---------- */

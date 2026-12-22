@@ -1852,3 +1852,8 @@ export const leadsSaveSettings = (patch) => agentJson('/api/leads/settings', { m
 /* Stage 3b: territories (managers and admins only; the server checks). */
 export const leadsTerritories = () => agentJson('/api/leads/territories');
 export const leadsSaveTerritory = (userId, areas, kinds) => agentJson('/api/leads/territories', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, areas, kinds }) });
+/* Stage 3b-2: the team pool and giving out (the server checks the cap and the skips). */
+export const leadsPool = () => agentJson('/api/leads/pool');
+export const leadsPoolTake = (id) => postJson(`/api/leads/pool/${encodeURIComponent(id)}/take`, {});
+export const leadsPoolAssign = (id, to) => postJson(`/api/leads/pool/${encodeURIComponent(id)}/assign`, { to });
+export const leadsDistribute = (searchId) => postJson('/api/leads/distribute', { searchId });

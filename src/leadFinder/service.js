@@ -65,7 +65,8 @@ async function contactKeys(dataDir) {
 }
 
 /**
- * Runs one search for `user`. Returns { search, leads, already, area, notes }.
+ * Runs one search for `user`. Returns { search, leads, pooled, already, area, notes } —
+ * `leads` are the ones added to their list, `pooled` the ones past their daily cap (stage 3b-2).
  * Throws an Error with a plain message when nothing could be searched.
  */
 async function runSearch({ dataDir, user, what, where, area = '', note = '', people = [], searchProvider, fetchImpl = fetch, env = process.env, onProgress = () => {}, now = Date.now() }) {
@@ -164,7 +165,7 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', peo
   const keep = fresh.slice(0, MAX_RESULTS);
   const saved = store.saveSearch(dataDir, user.id, { what, where, area, note, found: merged.length, already: already.length, sources: counts }, keep, now);
   store.countSearch(dataDir, user.id, now);
-  return { search: saved.search, leads: saved.leads, already: already.slice(0, MAX_RESULTS), area: mapArea && mapArea.name, notes };
+  return { search: saved.search, leads: saved.leads, pooled: saved.pooled, already: already.slice(0, MAX_RESULTS), area: mapArea && mapArea.name, notes };
 }
 
-module.exports = { runSearch, merge, nameKey, keysOf, ownKeys, MAX_RESULTS };
+module.exports = { runSearch, merge, nameKey, keysOf, ownKeys, phoneKey, MAX_RESULTS };

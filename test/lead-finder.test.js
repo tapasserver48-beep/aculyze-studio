@@ -200,10 +200,14 @@ const searchProvider = {
     const r = s.result;
     assert.strictEqual(r.already.length, 25);
     assert.ok(r.already.every((l) => l.already === 'list'));
-    assert.strictEqual(r.leads.length, 10, 'the 10 not kept last time are new now');
+    // Stage 3b-2: a person keeps at most 25 new leads a day — the 10 left over wait in the pool.
+    assert.strictEqual(r.leads.length, 0, 'the daily cap of 25 is reached: nothing new is added');
+    assert.strictEqual(r.pooled.length, 10, 'the 10 not kept last time wait in the team pool now');
     assert.ok(!calls.length, 'no map or Nominatim call the second time');
     const all = (await call('GET', '/api/leads', asha)).body.leads;
     assert.strictEqual(new Set(all.map((l) => l.name)).size, all.length, 'no business twice in the list');
+    const pool = (await call('GET', '/api/leads/pool', asha)).body;
+    assert.strictEqual(pool.leads.length, 10, 'they are in the pool, waiting for the team');
   });
 
   // Stage 3a: one owner at a time. A shop someone has must be let go before another person gets it.

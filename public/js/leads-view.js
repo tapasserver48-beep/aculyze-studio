@@ -9,17 +9,26 @@
  * Stage 3a (docs/plan-lead-engine.md): one status per lead, a note and the next call, and a "More"
  * menu: move (managers and admins), do not contact, delete, history. A status filter and CSV.
  * Admins also see the company do-not-contact list. The server checks every change.
+ *
+ * Stage 3b (same plan): the Team and territories panel (managers), and stage 3b-2 — the team
+ * pool anyone can take from, "Give to team" on a search's results, and "12 of 25 today" per
+ * person. The server checks the daily cap, the territories and the skips.
  */
 import {
   leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings, leadsCsvUrl, leadsUpdate, leadsMove,
   leadsDelete, leadsDoNotContact, leadsActivity, leadsDncList, leadsDncRemove, leadsTerritories, leadsSaveTerritory,
+  leadsPool, leadsPoolTake, leadsPoolAssign, leadsDistribute,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
 const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register' };
 const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox', other: "Someone else's lead" };
 const STATUS = { new: 'New', called: 'Called', interested: 'Interested', demo: 'Demo', won: 'Won', lost: 'Lost', not_interested: 'Not interested' };
-const ACTION = { status: 'changed the status', note: 'changed the note', move: 'moved it', delete: 'deleted it', dnc: 'marked do not contact' };
+const ACTION = {
+  status: 'changed the status', note: 'changed the note', move: 'moved it', delete: 'deleted it', dnc: 'marked do not contact',
+  take: 'took it from the pool', assign: 'handed it out', give: 'gave it', pool: 'put it in the pool',
+};
+const POOL_WHY = { search: 'past the daily cap', cap: 'the receiver was at the daily cap', 'no-territory': 'no territory matched', recycle: 'no action for 7 days' };
 const SOCIAL = { linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', x: 'X' };
 const READ_NOTE = {
   blocked: "The website blocks robots, so it couldn't be read.",
@@ -32,7 +41,8 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   const $ = (id) => document.getElementById(id);
   const root = $('view-leads');
   if (!root) return { onOpen: () => {} };
-  const state = { running: false, scope: 'mine', searchId: '', status: '', settings: null, leads: [], readIds: new Set(), moveTo: [] };
+  const state = { running: false, scope: 'mine', searchId: '', status: '', settings: null, leads: [], readIds: new Set(), moveTo: [], canSeeTeam: false,
+    pool: [], cap: 25, poolGiven: 0, canAssign: false, poolPeople: [] };
   const when = (t) => new Date(t).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   /** "2026-12-22T10:00" for a datetime-local box, in this computer's time. */
   const localInput = (t) => { if (!t) return ''; const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
@@ -97,7 +107,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     return parts.join('');
   }
 
-  function card(l, { already = null, owner = false, reading = false } = {}) {
+  function card(l, { already = null, owner = false, reading = false, pool = false } = {}) {
     const bits = [];
     if (l.category) bits.push(esc(l.category));
     if (l.rating != null) bits.push(`★ ${esc(String(l.rating))}${l.ratingCount ? ` (${esc(String(l.ratingCount))})` : ''}`);
@@ -122,8 +132,19 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       ${reading ? '<p class="lf-reading">Reading the website…</p>' : already ? '' : details(l)}
       ${owner && l.ownerName ? `<p class="lf-meta">${l.movedAt ? 'Owner' : 'Found by'}: ${esc(l.ownerName)} · ${esc(relativeTime(l.createdAt))}</p>` : ''}
       ${already === 'other' && l.ownerName ? `<p class="lf-meta">${esc(l.ownerName)}'s lead</p>` : ''}
-      ${already || reading ? '' : work(l)}
+      ${pool ? poolWork(l) : already || reading ? '' : work(l)}
     </li>`;
+  }
+
+  /** Waiting in the pool: why it is here, Take, and (managers) Give to one person. */
+  function poolWork(l) {
+    return `<div class="lf-pool-work">
+        <span class="lf-meta">Waiting: ${esc(POOL_WHY[l.poolReason] || 'in the pool')} · ${esc(relativeTime(l.poolAt))}</span>
+        <span class="lf-pool-actions">
+          <button type="button" class="utility-primary" data-act="take">Take</button>
+          ${state.canAssign ? `<label class="lf-select lf-pool-to">Give to <select data-act="poolTo">${state.poolPeople.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><button type="button" class="utility-secondary" data-act="assign">Give</button>` : ''}
+        </span>
+      </div>`;
   }
 
   /** Status, note, next call and the "More" menu (stage 3a). */
@@ -196,7 +217,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
 
   function renderTeam(people) {
     $('lfTeamList').innerHTML = people.map((p) => `<li data-id="${esc(p.id)}">
-      <span class="lf-team-who"><strong>${esc(p.name)}</strong><span class="lf-meta">${p.open} open lead${p.open === 1 ? '' : 's'}</span></span>
+      <span class="lf-team-who"><strong>${esc(p.name)}</strong><span class="lf-meta">${p.given ?? 0} of ${state.cap} new today · ${p.open} open lead${p.open === 1 ? '' : 's'}</span></span>
       <label class="ex-field">Cities and areas <input name="areas" type="text" maxlength="300" value="${esc(p.areas.join(', '))}" placeholder="Coimbatore, Tiruppur" autocomplete="off"></label>
       <label class="ex-field">Kinds of business <input name="kinds" type="text" maxlength="300" value="${esc(p.kinds.join(', '))}" placeholder="Optional — textile shops, printers" autocomplete="off"></label>
       <button type="button" class="utility-secondary" data-act="saveTerr">Save</button>
@@ -205,11 +226,56 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
 
   async function loadTeam() {
     try {
-      const { people } = await leadsTerritories();
-      renderTeam(people || []);
+      const data = await leadsTerritories();
+      if (data.cap) state.cap = data.cap;
+      renderTeam(data.people || []);
       $('lfTeam').hidden = false;
     } catch { $('lfTeam').hidden = true; } // employees are refused by the server
   }
+
+  /* ---------- stage 3b-2: the team pool (anyone can take; the server checks) ---------- */
+
+  function renderPool() {
+    const leads = state.pool;
+    $('lfPoolCount').textContent = leads.length ? ` (${leads.length})` : '';
+    $('lfPoolCap').textContent = `You have ${state.poolGiven} of ${state.cap} new leads today.`;
+    $('lfPoolList').innerHTML = leads.length
+      ? leads.map((l) => card(l, { pool: true })).join('')
+      : '<li class="lf-meta lf-pool-none">Nothing waiting. Leads with no territory, past somebody\'s daily limit, or sent back at night wait here for the team.</li>';
+  }
+
+  async function loadPool() {
+    try {
+      const p = await leadsPool();
+      state.pool = p.leads || [];
+      if (p.cap) state.cap = p.cap;
+      state.poolGiven = p.givenToday || 0;
+      state.canAssign = !!p.canAssign;
+      state.poolPeople = p.people || [];
+      renderPool();
+    } catch { /* the pool stays as it was */ }
+  }
+
+  $('lfPoolList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const li = b.closest('li[data-id]');
+    if (!li) return;
+    const lead = state.pool.find((l) => l.id === li.dataset.id);
+    if (!lead) return;
+    b.disabled = true;
+    try {
+      if (b.dataset.act === 'take') {
+        await leadsPoolTake(lead.id);
+        toast(`${lead.name} is in your leads`, 'success');
+      } else {
+        const to = li.querySelector('select[data-act="poolTo"]').value;
+        const { lead: given } = await leadsPoolAssign(lead.id, to);
+        toast(`${lead.name} given to ${given.ownerName}`, 'success');
+      }
+      await Promise.all([loadPool(), loadLeads(), ...(state.canAssign ? [loadTeam()] : [])]);
+    } catch (err) { toast(err.message || 'That did not work', 'error'); b.disabled = false; }
+  });
 
   $('lfTeamList').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act="saveTerr"]');
@@ -240,22 +306,38 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       const q = { scope: state.scope, searchId: state.searchId, status: state.status };
       const { leads, canSeeTeam, moveTo } = await leadsList(q);
       $('lfScope').hidden = !canSeeTeam;
+      state.canSeeTeam = !!canSeeTeam;
       state.moveTo = moveTo || [];
       $('lfCsv').href = leadsCsvUrl(q);
       state.leads = leads;
       renderList(readingIds);
+      showGive();
     } catch (err) {
       state.leads = [];
       $('lfLeads').innerHTML = '';
       $('lfEmpty').hidden = false;
       $('lfEmpty').textContent = err.message || 'The leads could not be loaded.';
+      showGive();
     }
+  }
+
+  /** "Give to team" (stage 3b-2): on one search's own results, for managers and admins. */
+  function showGive() {
+    const can = state.scope === 'mine' && !!state.searchId && state.canSeeTeam
+      && state.leads.some((l) => l.searchId === state.searchId);
+    $('lfGive').hidden = !can;
+    $('lfGive').disabled = false;
   }
 
   function showResult(r) {
     const box = $('lfResult');
     const where = r.area ? ` (${esc(r.area.split(',').slice(0, 2).join(','))})` : '';
-    box.innerHTML = `<p class="lf-result-line"><strong>${r.leads.length} new lead${r.leads.length === 1 ? '' : 's'}</strong> added from ${esc(String(r.search.found))} found${where}.
+    const pooled = r.pooled || [];
+    const head = r.leads.length
+      ? `<strong>${r.leads.length} new lead${r.leads.length === 1 ? '' : 's'}</strong> added from ${esc(String(r.search.found))} found${where}.`
+      : `<strong>Your ${state.cap}-a-day limit is reached</strong> — nothing new was added from ${esc(String(r.search.found))} found${where}.`;
+    box.innerHTML = `<p class="lf-result-line">${head}
+        ${pooled.length ? `<strong>${pooled.length}</strong> went to the team pool for someone to take.` : ''}
         ${r.already.length ? `${r.already.length} you already have.` : ''}</p>
       <p class="lf-result-line" id="lfReadLine"></p>
       ${(r.notes || []).map((n) => `<p class="lf-note">${esc(n)}</p>`).join('')}
@@ -318,7 +400,10 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       renderList();
       const line = $('lfReadLine');
       if (line && r.leads.length) line.textContent = readSummary();
-      toast(`${r.leads.length} new lead${r.leads.length === 1 ? '' : 's'} added`, 'success');
+      const pooledN = (r.pooled || []).length;
+      if (r.leads.length) toast(`${r.leads.length} new lead${r.leads.length === 1 ? '' : 's'} added`, 'success');
+      else if (pooledN) toast(`${pooledN} lead${pooledN === 1 ? '' : 's'} went to the team pool`, 'success');
+      else toast('Nothing new found', 'success');
     } catch (error) {
       progress.hidden = true;
       err.textContent = error.message || 'The search failed.';
@@ -328,7 +413,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     } finally {
       state.running = false;
       $('lfRun').textContent = 'Find leads';
-      await loadSettings();
+      await Promise.all([loadSettings(), loadPool()]);
     }
   });
 
@@ -340,6 +425,35 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     loadLeads();
   });
   $('lfSearchFilter').addEventListener('change', (e) => { if (state.running) return; state.searchId = e.target.value; loadLeads(); });
+
+  /** "8 to 3 people, 2 to the pool, 1 already in the pipeline" (stage 3b-2). */
+  function giveLine(s) {
+    const parts = [];
+    if (s.given) parts.push(`${s.given} to ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'}`);
+    if (s.kept) parts.push(`${s.kept} stayed with you`);
+    if (s.pool) parts.push(`${s.pool} to the pool`);
+    if (s.pipeline) parts.push(`${s.pipeline} already in the pipeline`);
+    if (s.dnc) parts.push(`${s.dnc} on the do-not-contact list`);
+    return parts.join(', ') || 'nothing to give away';
+  }
+
+  $('lfGive').addEventListener('click', async () => {
+    if (!state.searchId || state.running) return;
+    const n = state.leads.filter((l) => l.searchId === state.searchId).length;
+    const ok = await confirm({
+      title: `Give ${n} lead${n === 1 ? '' : 's'} to the team?`,
+      detail: 'Each lead goes to the person whose territory it is in; a tie goes to whoever has the fewest open leads. A lead with no territory, or when somebody is at their limit of 25 new leads a day, waits in the team pool. Businesses already in the Inbox or the pipeline stay with you.',
+      okLabel: 'Give to team', cancelLabel: 'Keep them',
+    });
+    if (!ok) return;
+    $('lfGive').disabled = true;
+    try {
+      const { summary } = await leadsDistribute(state.searchId);
+      toast(`Given to the team: ${giveLine(summary)}`, 'success');
+      await Promise.all([loadLeads(), loadPool(), loadTeam()]);
+    } catch (err) { toast(err.message || 'The leads could not be given away', 'error'); }
+    finally { $('lfGive').disabled = false; showGive(); }
+  });
 
   $('lfStatusFilter').innerHTML = '<option value="">All</option>' + Object.entries(STATUS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
   $('lfStatusFilter').addEventListener('change', (e) => { if (state.running) return; state.status = e.target.value; loadLeads(); });
@@ -415,7 +529,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     ul.innerHTML = '<li class="lf-meta">Loading…</li>';
     try {
       const { entries } = await leadsActivity(l.id);
-      ul.innerHTML = entries.length ? entries.map((x) => `<li><strong>${esc(x.byName || 'Someone')}</strong> ${esc(ACTION[x.action] || x.action)}${x.action === 'status' ? `: ${esc(STATUS[x.from] || x.from || '')} → ${esc(STATUS[x.to] || x.to || '')}` : x.action === 'move' ? `: ${esc(x.from || '')} → ${esc(x.to || '')}` : ''} <span class="lf-meta">${esc(relativeTime(x.at))}</span></li>`).join('')
+      ul.innerHTML = entries.length ? entries.map((x) => `<li><strong>${esc(x.byName || 'Someone')}</strong> ${esc(ACTION[x.action] || x.action)}${x.action === 'status' ? `: ${esc(STATUS[x.from] || x.from || '')} → ${esc(STATUS[x.to] || x.to || '')}` : x.action === 'move' ? `: ${esc(x.from || '')} → ${esc(x.to || '')}` : (x.action === 'assign' || x.action === 'give') && x.to ? ` to ${esc(x.to)}` : ''} <span class="lf-meta">${esc(relativeTime(x.at))}</span></li>`).join('')
         : '<li class="lf-meta">No changes yet.</li>';
     } catch (err) { ul.innerHTML = `<li class="lf-meta">${esc(err.message || 'Could not load')}</li>`; }
   }, true);
@@ -441,7 +555,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
 
   async function onOpen() {
     if (state.running) return;
-    await Promise.all([loadSettings(), loadSearches(), loadTeam()]);
+    await Promise.all([loadSettings(), loadSearches(), loadTeam(), loadPool()]);
     await loadLeads();
   }
 
