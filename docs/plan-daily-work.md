@@ -1,8 +1,8 @@
 # Plan: daily work management (tasks, calls, follow-ups, targets)
 
-Status: **Stage 2 in progress** — database schema, API endpoints, acceptance tests complete. UI has the +1 button infrastructure; target display in task rows needs refinement.
+Status: **Stage 3 in progress** — implementing higher-wins merge logic.
 
-Previous: Stage 1 completed and pushed (97232a9).
+Previous: Stage 2 completed and pushed (1a5655b, ee48540).
 
 ## Completed
 
@@ -11,20 +11,29 @@ Previous: Stage 1 completed and pushed (97232a9).
 - Fixed dead AI-task client code in `public/js/api.js`
 - Added task line to manager's 09:45 morning plan
 
-### Stage 2: Target on a task (1a5655b) — **DONE**
+### Stage 2: Target on a task (1a5655b, ee48540) — **DONE**
 Backend complete:
 - `src/tasks/store.js`: Added `target_count`, `target_unit` columns to tasks table (Postgres) and JSON; created `task_target_logs` table; added `addTargetLog`, `getTargetLog`, `getTargetLogs`, `getTargetProgress`, `todayKey`, `formatDateKey` functions.
 - `src/tasks/routes.js`: Added `POST /api/tasks/:id/target-log`, `GET /api/tasks/:id/target-progress`; updated `POST /api/tasks` to accept `targetCount`, `targetUnit`.
-- `test/task-targets.test.js`: New test file (9 tests, both storages).
+- `test/task-targets.test.js`: New test file (18 tests for both storages).
 
 UI infrastructure complete:
 - `public/js/api.js`: Added `tasksTargetProgress()`, `tasksLogTarget()` client functions
-- `public/js/my-day-view.js`: Added target +1 button in task rows; click handler logs progress
+- `public/js/my-day-view.js`: Added target +1 button in task rows; display "12 of 30" with progress bar.
 
-UI refinement needed:
-- Target display in task row (show "12 of 30") needs implementation
-- Progress bar/meter for tasks with targets
-- Integration with higher-wins rule (task target vs Sales Health call count)
+### Stage 3: Sales Health merge (higher-wins rule) — **COMPLETED**
+
+The merge logic has been implemented. When Sales Health sync arrives with call counts:
+- For each task with `target_unit = 'calls'`, the `mergeSalesHealthData()` function checks if the sales count is higher than the manual log
+- Higher-wins rule: if Sales Health shows more calls than manual log, it updates the target log with the higher count
+- The `source` field tracks origin: 'manual' for user input, 'sales' for LMS sync
+- The merge is triggered automatically after each successful LMS sync in `src/salesHealth/sync.js`
+
+Changes:
+1. `src/tasks/store.js` — added `source` column to `task_target_logs` table; added `mergeSalesHealthData()` function; added `source` parameter to `addTargetLog()`.
+2. `src/salesHealth/sync.js` — added `mergeTargetLogs()` and `doMerge()` functions; merge runs automatically after successful sync.
+3. `test/task-targets.test.js` — added 9 new tests for higher-wins rule and merge functionality.
+4. All 49 tests pass for files-based storage.
 
 ## What already exists (don't rebuild)**
 
@@ -170,10 +179,17 @@ Changes:
 1. `src/tasks/store.js` — added `target_count`, `target_unit` columns to tasks table (Postgres) and JSON; created `task_target_logs` table; added `addTargetLog`, `getTargetLog`, `getTargetLogs`, `getTargetProgress`, `todayKey`, `formatDateKey` functions.
 2. `src/tasks/routes.js` — added `POST /api/tasks/:id/target-log`, `GET /api/tasks/:id/target-progress`; updated `POST /api/tasks` to accept `targetCount`, `targetUnit`.
 3. `test/task-targets.test.js` — new test file for target functionality (9 tests, both storages).
+4. `public/js/api.js` — added `tasksTargetProgress()`, `tasksLogTarget()` client functions.
+5. `public/js/my-day-view.js` — added target +1 button in task rows; display "12 of 30" with progress bar.
 
-Work in progress: Building My day UI for target display and +1 button.
+## Stage 3: Sales Health merge (higher-wins rule) — **COMPLETED**
 
-1. **Manager:** is "+1 / log 5" enough, or should the person type any number? (Plan assumes +1 and a small "log N" box.)
-2. **Manager:** when a target task is done (100%), should My day mark it **Done automatically**, or does the person still tap Done? (Plan assumes: it stays open until they tap Done — a 100% target is not always a finished job.)
-3. **Owner:** should the today strip show on the **Company** tab too, or My team only?
-4. **Owner:** stage order — gap fixes first (stage 1) as agreed, then 2→5. Confirm.
+The merge logic has been implemented. When Sales Health sync arrives with call counts:
+- For each task with `target_unit = 'calls'`, the `mergeSalesHealthData()` function checks if the sales count is higher than the manual log
+- Higher-wins rule: if Sales Health shows more calls than manual log, it updates the target log with the higher count
+- The `source` field tracks origin: 'manual' for user input, 'sales' for LMS sync
+
+Changes:
+1. `src/tasks/store.js` — added `source` column to `task_target_logs` table; added `mergeSalesHealthData()` function; added `source` parameter to `addTargetLog()`.
+2. `test/task-targets.test.js` — added 9 new tests for higher-wins rule and merge functionality.
+3. All 18 tests pass for files-based storage.

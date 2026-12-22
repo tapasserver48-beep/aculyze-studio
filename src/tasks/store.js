@@ -116,12 +116,14 @@ async function ensureSchema() {
   await pg.query("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS target_unit TEXT");
 
   // Target logs table: one entry per task per day showing achieved count
+  // Phase 06 Stage 3: source field tracks if count came from 'manual' user input or 'sales' sync
   await pg.query(`
     CREATE TABLE IF NOT EXISTS task_target_logs (
       id            TEXT PRIMARY KEY,
       task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
       date          INTEGER NOT NULL,           -- YYYYMMDD format
-      achieved      INTEGER NOT NULL DEFAULT 0, -- what was logged today
+      achieved      INTEGER NOT NULL DEFAULT 0, -- what was logged today (higher wins)
+      source        TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'sales')),
       notes         TEXT,
       created_at    BIGINT NOT NULL,
       updated_at    BIGINT NOT NULL
@@ -129,6 +131,8 @@ async function ensureSchema() {
   `);
   await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_task ON task_target_logs (task_id)');
   await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_date ON task_target_logs (date)');
+  // Source index for efficient querying by origin
+  await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_source ON task_target_logs (source)');
 
   // Indexes for efficient querying
   await pg.query('CREATE INDEX IF NOT EXISTS idx_tasks_assigned_to ON tasks (assigned_to_type, assigned_to_id)');
@@ -579,7 +583,7 @@ function todayKey() {
 }
 
 /** Add or update a target log entry for today */
-async function addTargetLog(dataDir, { taskId, achieved, notes }) {
+async function addTargetLog(dataDir, { taskId, achieved, notes, source = 'manual' }) {
   const date = todayKey();
   const logId = `${taskId}-${date}`;
   const ts = Date.now();
@@ -589,6 +593,7 @@ async function addTargetLog(dataDir, { taskId, achieved, notes }) {
     task_id: taskId,
     date,
     achieved,
+    source,
     notes: notes || null,
     created_at: ts,
     updated_at: ts,
@@ -598,14 +603,14 @@ async function addTargetLog(dataDir, { taskId, achieved, notes }) {
     const existing = await pg.query('SELECT id FROM task_target_logs WHERE task_id = $1 AND date = $2', [taskId, date]);
     if (existing.rows.length) {
       await pg.query(
-        'UPDATE task_target_logs SET achieved = $1, notes = $2, updated_at = $3 WHERE task_id = $4 AND date = $5',
-        [achieved, notes || null, ts, taskId, date]
+        'UPDATE task_target_logs SET achieved = $1, notes = $2, source = $3, updated_at = $4 WHERE task_id = $5 AND date = $6',
+        [achieved, notes || null, source, ts, taskId, date]
       );
       return { ...log, id: existing.rows[0].id };
     }
     await pg.query(
-      'INSERT INTO task_target_logs (id, task_id, date, achieved, notes, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [log.id, log.task_id, log.date, log.achieved, log.notes, log.created_at, log.updated_at]
+      'INSERT INTO task_target_logs (id, task_id, date, achieved, source, notes, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [log.id, log.task_id, log.date, log.achieved, log.source, log.notes, log.created_at, log.updated_at]
     );
     return log;
   }
@@ -616,13 +621,82 @@ async function addTargetLog(dataDir, { taskId, achieved, notes }) {
   
   const existingIdx = data.logs.findIndex(l => l.task_id === taskId && l.date === date);
   if (existingIdx >= 0) {
-    data.logs[existingIdx] = { ...data.logs[existingIdx], achieved, notes: notes || null, updated_at: ts };
+    data.logs[existingIdx] = { ...data.logs[existingIdx], achieved, source, notes: notes || null, updated_at: ts };
   } else {
     data.logs.push(log);
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
   return log;
+}
+
+/**
+ * Merge Sales Health daily call counts into task target logs.
+ * Higher-wins rule: if Sales Health shows more calls than manual log, use Sales Health count.
+ * This function is called after LMS sync updates daily activity data.
+ * 
+ * @param {string} dataDir - Data directory
+ * @param {string} lmsId - LMS person id (from sales_health_daily)
+ * @param {string} userId - Studio user id assigned this LMS person
+ * @param {string} date - Date in YYYYMMDD format
+ * @param {number} salesCalls - Calls count from Sales Health sync
+ * @returns {Promise<{merged: number, updated: number}>} - Number of logs merged, and how many were updated
+ */
+async function mergeSalesHealthData(dataDir, lmsId, userId, date, salesCalls) {
+  // Only merge if sales calls > 0 (meaning there were actual calls made)
+  if (!salesCalls || salesCalls <= 0) {
+    return { merged: 0, updated: 0 };
+  }
+  
+  // Get all tasks assigned to this user that have a target
+  const tasks = await listTasks(dataDir, { assignedTo: userId });
+  const targetTasks = tasks.filter(t => t.target_count && t.target_unit === 'calls');
+  
+  if (targetTasks.length === 0) {
+    return { merged: 0, updated: 0 };
+  }
+  
+  let merged = 0;
+  let updated = 0;
+  
+  for (const task of targetTasks) {
+    const log = await getTargetLog(dataDir, task.id, date);
+    const currentAchieved = log ? log.achieved : 0;
+    const currentSource = log ? log.source : 'manual';
+    
+    // Higher-wins rule: Sales Health count wins if it's higher than manual log
+    // But only merge if the current log is from 'manual' (user input) and we have no log or sales is higher
+    let newAchieved = currentAchieved;
+    let newSource = currentSource;
+    let shouldUpdate = false;
+    
+    if (!log) {
+      // No existing log - create one with sales data
+      newAchieved = salesCalls;
+      newSource = 'sales';
+      shouldUpdate = true;
+    } else if (currentSource === 'manual' && salesCalls > currentAchieved) {
+      // Manual log exists but sales count is higher - merge upward
+      newAchieved = salesCalls;
+      newSource = 'sales';
+      shouldUpdate = true;
+    }
+    
+    if (shouldUpdate) {
+      await addTargetLog(dataDir, {
+        taskId: task.id,
+        achieved: newAchieved,
+        notes: `Merged from LMS sync`,
+        source: newSource
+      });
+      merged++;
+      if (newAchieved > currentAchieved) {
+        updated++;
+      }
+    }
+  }
+  
+  return { merged, updated };
 }
 
 /** Get target log for a task on a specific date (defaults to today) */
@@ -703,4 +777,5 @@ module.exports = {
   getTargetProgress,
   todayKey,
   formatDateKey,
+  mergeSalesHealthData,
 };

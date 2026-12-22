@@ -237,5 +237,203 @@ async function test(name, fn) {
     await store.deleteTask(dataDir, task.id);
   });
 
+  // ---------- Stage 3: Sales Health merge - higher-wins rule ----------
+  
+  await test('addTargetLog defaults source to manual when not specified', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'Manual target task',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 10,
+      targetUnit: 'calls'
+    });
+    
+    const log = await store.addTargetLog(dataDir, { taskId: task.id, achieved: 5 });
+    assert.strictEqual(log.source, 'manual');
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('addTargetLog accepts explicit source parameter', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'Sales source task',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 20,
+      targetUnit: 'calls'
+    });
+    
+    const log = await store.addTargetLog(dataDir, { taskId: task.id, achieved: 8, source: 'sales' });
+    assert.strictEqual(log.source, 'sales');
+    assert.strictEqual(log.achieved, 8);
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('mergeSalesHealthData creates log when none exists and sales calls > 0', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'Merge test task',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 30,
+      targetUnit: 'calls'
+    });
+    
+    // No log exists yet, salesHealth shows 15 calls
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 15);
+    assert.strictEqual(result.merged, 1);
+    assert.strictEqual(result.updated, 1);
+    
+    // Verify the log was created with sales source
+    const log = await store.getTargetLog(dataDir, task.id);
+    assert.strictEqual(log.achieved, 15);
+    assert.strictEqual(log.source, 'sales');
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('mergeSalesHealthData does nothing when sales calls is 0 or negative', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'No merge task',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 30,
+      targetUnit: 'calls'
+    });
+    
+    // Sales shows 0 calls - nothing should merge
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 0);
+    assert.strictEqual(result.merged, 0);
+    assert.strictEqual(result.updated, 0);
+    
+    // No log should exist
+    const log = await store.getTargetLog(dataDir, task.id);
+    assert.strictEqual(log, null);
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('higher wins: sales count wins when higher than manual log', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'Higher wins test',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 30,
+      targetUnit: 'calls'
+    });
+    
+    // First, manually log 12 calls
+    await store.addTargetLog(dataDir, { taskId: task.id, achieved: 12, source: 'manual' });
+    
+    // Then, sales health shows 18 calls (higher wins)
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 18);
+    assert.strictEqual(result.merged, 1);
+    assert.strictEqual(result.updated, 1);
+    
+    // Verify the log was updated to 18 (sales wins)
+    const log = await store.getTargetLog(dataDir, task.id);
+    assert.strictEqual(log.achieved, 18);
+    assert.strictEqual(log.source, 'sales');
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('higher wins: manual log wins when higher than sales count', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'Manual wins test',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 30,
+      targetUnit: 'calls'
+    });
+    
+    // First, manually log 20 calls
+    await store.addTargetLog(dataDir, { taskId: task.id, achieved: 20, source: 'manual' });
+    
+    // Then, sales health shows only 12 calls (manual wins - higher)
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 12);
+    assert.strictEqual(result.merged, 0);
+    assert.strictEqual(result.updated, 0);
+    
+    // Verify the log stays at 20 (manual wins)
+    const log = await store.getTargetLog(dataDir, task.id);
+    assert.strictEqual(log.achieved, 20);
+    assert.strictEqual(log.source, 'manual');
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('mergeSalesHealthData handles non-call target tasks', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'Non-call task',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 10,
+      targetUnit: 'leads'  // Not 'calls' - should not merge
+    });
+    
+    // Sales health shows 15 calls, but task target is 'leads'
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 15);
+    assert.strictEqual(result.merged, 0);
+    assert.strictEqual(result.updated, 0);
+    
+    // No log should exist for non-call tasks
+    const log = await store.getTargetLog(dataDir, task.id);
+    assert.strictEqual(log, null);
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('mergeSalesHealthData handles tasks with no target', async () => {
+    const task = await store.createTask(dataDir, {
+      title: 'No target task',
+      assignedTo: employeeId,
+      assignedBy: founder.id
+      // No target specified
+    });
+    
+    // Sales health shows 10 calls, but task has no target
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 10);
+    assert.strictEqual(result.merged, 0);
+    assert.strictEqual(result.updated, 0);
+    
+    await store.deleteTask(dataDir, task.id);
+  });
+
+  await test('mergeSalesHealthData merges multiple tasks for same user', async () => {
+    const task1 = await store.createTask(dataDir, {
+      title: 'Call task 1',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 30,
+      targetUnit: 'calls'
+    });
+    
+    const task2 = await store.createTask(dataDir, {
+      title: 'Call task 2',
+      assignedTo: employeeId,
+      assignedBy: founder.id,
+      targetCount: 20,
+      targetUnit: 'calls'
+    });
+    
+    // Sales health shows 25 calls
+    const result = await store.mergeSalesHealthData(dataDir, 'lms-asha', employeeId, store.todayKey(), 25);
+    assert.strictEqual(result.merged, 2);
+    assert.strictEqual(result.updated, 2);
+    
+    // Both tasks should have log with sales count
+    const log1 = await store.getTargetLog(dataDir, task1.id);
+    assert.strictEqual(log1.achieved, 25);
+    assert.strictEqual(log1.source, 'sales');
+    
+    const log2 = await store.getTargetLog(dataDir, task2.id);
+    assert.strictEqual(log2.achieved, 25);
+    assert.strictEqual(log2.source, 'sales');
+    
+    await store.deleteTask(dataDir, task1.id);
+    await store.deleteTask(dataDir, task2.id);
+  });
+
   console.log(`\n${passed} tests passed`);
 })();

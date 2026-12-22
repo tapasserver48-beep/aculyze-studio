@@ -220,7 +220,67 @@ async function doSync(dataDir, { full = false, now = Date.now(), candidates } = 
       store.patchStatus(dataDir, { historyError: explain(err) });
     }
   }
-  return { ok: true, days, rows, people };
+  
+  // Merge Sales Health call counts into task target logs (Stage 3)
+  await mergeTargetLogs(dataDir, today, Date.now());
+  return { ok: true, days, rows, people, merged: true };
+}
+
+/**
+ * Merge Sales Health daily call counts into task target logs.
+ * This runs after a successful sync to apply the higher-wins rule.
+ * 
+ * @param {string} dataDir - Data directory
+ * @param {string} today - Today's date in YYYY-MM-DD format
+ * @param {number} now - Current timestamp
+ * @returns {Promise<{merged: number, updated: number}>} - Stats about the merge
+ */
+async function mergeTargetLogs(dataDir, today, now = Date.now()) {
+  const { mergeSalesHealthData, listTasks } = require('../tasks/store');
+  const { listLinks, listDays } = store;
+  
+  // Get all users linked to LMS people
+  const links = await listLinks(dataDir);
+  const lmsToUser = new Map(links.map(l => [l.lms_id, l.user_id]));
+  
+  // Get today's daily activity from LMS sync
+  const todayStr = today.replace(/-/g, ''); // Convert YYYY-MM-DD to YYYYMMDD
+  const days = await listDays(dataDir, today, today);
+  
+  let merged = 0;
+  let updated = 0;
+  
+  // For each LMS person with calls today, merge into their tasks
+  for (const day of days) {
+    if (!day.calls || day.calls <= 0) continue;
+    
+    const userId = lmsToUser.get(String(day.lms_id));
+    if (!userId) continue;
+    
+    // Get all tasks assigned to this user
+    const tasks = await listTasks(dataDir, { assignedTo: userId });
+    const callTasks = tasks.filter(t => t.target_unit === 'calls');
+    
+    for (const task of callTasks) {
+      if (!task.target_count) continue;
+      
+      const result = await mergeSalesHealthData(dataDir, day.lms_id, userId, todayStr, day.calls);
+      merged += result.merged;
+      updated += result.updated;
+    }
+  }
+  
+  return { merged, updated };
+}
+
+/**
+ * Public function to trigger target log merge (for testing or manual sync)
+ */
+async function doMerge(dataDir) {
+  const { localParts } = require('../executive/service');
+  const tz = store.zone(dataDir);
+  const today = localParts(Date.now(), tz).date;
+  return mergeTargetLogs(dataDir, today);
 }
 
 const running = new Map(); // dataDir → promise
