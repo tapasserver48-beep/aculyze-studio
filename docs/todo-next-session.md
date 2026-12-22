@@ -92,8 +92,10 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
 - [x] Stage 3a (live, `5749808`): working on leads (statuses, note and next call, one owner, move, delete,
   do-not-contact, activity log, CSV); built and checked 19 Dec
 - [ ] Stage 3b: giving out — 3b-1 territories live (`af70033`, 21 Dec: managers set cities and kinds
-  per person, panel on the Lead finder page); next 3b-2 the team pool and giving out leads,
-  then 3b-3 recycling (7-day no-action, 90-day rest) — plan in plan-lead-engine.md
+  per person, panel on the Lead finder page); 3b-2 pool and giving out live (`592921d`, 22 Dec:
+  25 new leads a day, Team pool with take/hand-out, "Give to team" by territory, W4.7 skips);
+  next 3b-3 recycling (7-day no-action → pool + Inbox digest + 09:45 plan line, 90-day rest)
+  — plan in plan-lead-engine.md
 - [ ] Stage 3c: chatbot and Inbox leads join the list; Send to Sales Outreach; Add to the pipeline
 - [ ] Someone at the company: confirm TRAI DND and DPDP Act rules before real use
 - [ ] Manager: look at the plan; "what we sell" note (an admin writes it in the page's settings);

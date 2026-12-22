@@ -456,8 +456,9 @@ list are for admins and founders; anyone can add a business to do-not-contact.
 
 ## Stage 3b: giving out — decided 21 Dec 2026 (owner interview)
 
-Built in three parts, each tested before the next: **3b-1 territories**, **3b-2 pool and
-giving out**, **3b-3 recycling**. Answers from the owner are in the decisions table above.
+Built in three parts, each tested before the next: **3b-1 territories** (live, `af70033`),
+**3b-2 pool and giving out** (live, `592921d`, 22 Dec), **3b-3 recycling**. Answers from the
+owner are in the decisions table above.
 
 ### How a lead is given out (the order)
 
