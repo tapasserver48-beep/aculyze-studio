@@ -142,19 +142,16 @@ Changes:
 
 Note: The Employee 09:30 plan already had a task line (via `taskCounts`). This change extends it to the Manager 09:45 plan.
 
-## Stages 2–5 (pending)
+## Stage 2
 
-| Stage | What | Done when |
-|---|---|---|
 | 2 | **Target on a task**: fields + target-log table, My day "12 of 30" with +1, drawer target header | tests pass (both storages), browser check, approved, live |
-| 3 | **Sales Health merge**: automatic fill from the day's call count, higher-wins rule, day rollover | tests pass, browser check, approved, live |
-| 4 | **My team today strip** + `GET /api/tasks/today` (server-checked) | tests pass, browser check, approved, live |
-| 5 | **Morning lines**: 09:30 employee line adds "(N done)", 09:45 manager line added | tests pass, approved, live |
 
-Each stage: built → tested → approved by the owner → pushed → checked live, before
-the next one starts (AGENTS.md section 8).
+Changes:
+1. `src/tasks/store.js` — added `target_count`, `target_unit` columns to tasks table (Postgres) and JSON; created `task_target_logs` table; added `addTargetLog`, `getTargetLog`, `getTargetLogs`, `getTargetProgress`, `todayKey`, `formatDateKey` functions.
+2. `src/tasks/routes.js` — added `POST /api/tasks/:id/target-log`, `GET /api/tasks/:id/target-progress`; updated `POST /api/tasks` to accept `targetCount`, `targetUnit`.
+3. `test/task-targets.test.js` — new test file for target functionality (9 tests, both storages).
 
-## Open points
+Work in progress: Building My day UI for target display and +1 button.
 
 1. **Manager:** is "+1 / log 5" enough, or should the person type any number? (Plan assumes +1 and a small "log N" box.)
 2. **Manager:** when a target task is done (100%), should My day mark it **Done automatically**, or does the person still tap Done? (Plan assumes: it stays open until they tap Done — a 100% target is not always a finished job.)

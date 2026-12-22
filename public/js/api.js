@@ -962,10 +962,10 @@ export async function tasksGet(id) {
 }
 
 /** Create a task. */
-export async function tasksCreate({ title, description, assignedTo, assignedBy, priority, dueDate }) {
+export async function tasksCreate({ title, description, assignedTo, assignedBy, priority, dueDate, targetCount = null, targetUnit = null }) {
   return authRequest('/api/tasks', {
     method: 'POST',
-    body: { title, description, assignedTo, assignedBy, priority, dueDate }
+    body: { title, description, assignedTo, assignedBy, priority, dueDate, targetCount, targetUnit }
   });
 }
 
@@ -1023,6 +1023,16 @@ export async function tasksComments(taskId) {
 /** Get task activity. */
 export async function tasksActivity(taskId) {
   return authRequest(`/api/tasks/${taskId}/activity`);
+}
+
+/** Get target progress for a task (target, achieved, remaining, percent) */
+export async function tasksTargetProgress(taskId) {
+  return authRequest(`/api/tasks/${taskId}/target-progress`);
+}
+
+/** Log target progress (achieved count) */
+export async function tasksLogTarget(taskId, { achieved, notes } = {}) {
+  return authRequest(`/api/tasks/${taskId}/target-log`, { method: 'POST', body: { achieved, notes } });
 }
 
 // ============ AI TASK OPERATIONS ============

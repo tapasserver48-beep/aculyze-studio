@@ -7,7 +7,7 @@
  * for people linked to the LMS; it follows each LMS sync (every 15 minutes).
  */
 import { PRIORITY_LABEL, STATUS_LABEL, PENDING_REASON_LABEL, escapeHtml as esc, isOpen, shortDate } from './work-ui.js';
-import { healthToday } from './api.js';
+import { healthToday, tasksTargetProgress, tasksLogTarget } from './api.js';
 
 const SALES_EVERY = 5 * 60 * 1000; // the card asks again at most this often while it is on screen
 
@@ -80,12 +80,21 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
       meta.push(`<span class="md-status md-status-${t.status}">${esc(label || t.status)}</span>`);
     }
     if (t.assigned_by_id && t.assigned_by_id !== me) meta.push(`<span>From ${esc(personName(t.assigned_by_id))}</span>`);
+    
+    // Stage 2: Target display for tasks with targets
+    const targetBtn = t.target_count && t.assigned_to_type === 'human' && t.assigned_to_id === me
+      ? `<button type="button" class="utility-secondary md-btn md-target" data-md-target="${esc(t.id)}" ${busy.has(t.id) ? 'disabled' : ''}>
+           <span class="material-symbols-outlined" aria-hidden="true">add</span>
+           <span class="md-target-text">+</span>
+         </button>`
+      : '';
+    
     const b = busy.has(t.id) ? 'disabled' : '';
     const start = t.status === 'todo' ? `<button type="button" class="utility-secondary md-btn" data-md-start="${esc(t.id)}" ${b}>Start</button>` : '';
     return `<li class="md-row${dayGroup(t, now) === 'late' ? ' is-late' : ''}">
       <button type="button" class="md-title" data-md-open="${esc(t.id)}">${esc(t.title || 'Untitled')}</button>
       ${meta.length ? `<p class="md-meta">${meta.join('<span aria-hidden="true"> · </span>')}</p>` : ''}
-      <div class="md-actions">${start}<button type="button" class="utility-secondary md-btn md-done" data-md-done="${esc(t.id)}" ${b} aria-label="Mark “${esc(t.title || 'Untitled')}” done"><span class="material-symbols-outlined" aria-hidden="true">check</span>Done</button></div>
+      <div class="md-actions">${targetBtn}${start}<button type="button" class="utility-secondary md-btn md-done" data-md-done="${esc(t.id)}" ${b} aria-label="Mark “${esc(t.title || 'Untitled')}” done"><span class="material-symbols-outlined" aria-hidden="true">check</span>Done</button></div>
     </li>`;
   }
 
@@ -171,6 +180,18 @@ export function initMyDayView({ getTasks, getUser, personName, openTask, update,
     }
     const undo = e.target.closest('[data-md-undo]');
     if (undo) setStatus(undo.dataset.mdUndo, 'todo', 'Back on your list', (id) => `[data-md-done="${id}"]`);
+    
+    // Stage 2: Target +1 button
+    const targetBtn = e.target.closest('[data-md-target]');
+    if (targetBtn) {
+      const taskId = targetBtn.dataset.mdTarget;
+      tasksLogTarget(taskId, { achieved: 1 }).then(() => {
+        refresh();
+        toast('Progress logged', 'success');
+      }).catch(() => {
+        toast('Could not log progress', 'error');
+      });
+    }
   });
 
   form.addEventListener('submit', async (e) => {

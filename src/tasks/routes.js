@@ -4,12 +4,14 @@
  * Human-authorized endpoints:
  *   GET  /api/tasks                       → list (with filters)
  *   GET  /api/tasks/:id                   → get one
- *   POST /api/tasks                       → create
+ *   POST /api/tasks                       → create (includes optional targetCount, targetUnit)
  *   PATCH /api/tasks/:id                  → update
  *   DELETE /api/tasks/:id                 → delete
  *   GET  /api/tasks/employee/:id          → tasks for employee
  *   GET  /api/tasks/summary               → overall stats
  *   GET  /api/tasks/reports/monthly       → monthly report (year, month, employeeId)
+ *   POST /api/tasks/:id/target-log        → log target progress (achieved count)
+ *   GET  /api/tasks/:id/target-progress   → get progress (target, achieved, remaining, percent)
  *   POST /api/tasks/:id/comments          → add comment
  *   GET  /api/tasks/:id/activity          → get activity log
  *
@@ -29,7 +31,8 @@ const express = require('express');
 const {
   listTasks, getTask, createTask, updateTask, deleteTask,
   addActivity, getTaskActivity, addComment, getTaskComments,
-  getMonthlyReport, TASK_STATUS, TASK_PRIORITY
+  getMonthlyReport, TASK_STATUS, TASK_PRIORITY,
+  addTargetLog, getTargetLog, getTargetProgress, todayKey
 } = require('./store');
 const { requireUser, requireRole } = require('../auth/authorize');
 const access = require('./access');
@@ -220,7 +223,7 @@ function createTasksRouter({ dataDir }) {
   // Create task
   router.post('/', requireUser, async (req, res) => {
     try {
-      const { title, description, assignedTo, priority, dueDate } = req.body || {};
+      const { title, description, assignedTo, priority, dueDate, targetCount, targetUnit } = req.body || {};
       if (!title || !assignedTo) {
         return res.status(422).json({ error: 'title and assignedTo are required' });
       }
@@ -241,6 +244,8 @@ function createTasksRouter({ dataDir }) {
         assignedBy: { type: 'human', id: req.user.id },
         priority: priority || 'medium',
         dueDate,
+        targetCount,
+        targetUnit,
       });
       res.status(201).json({ task });
     } catch (err) {
@@ -620,6 +625,73 @@ function createTasksRouter({ dataDir }) {
       });
 
       res.status(201).json({ comment });
+    } catch (err) {
+      res.status(500).json({ error: String(err.message || err).slice(0, 200) });
+    }
+  });
+
+  // Log target progress (human or AI)
+  router.post('/:id/target-log', requireUser, async (req, res) => {
+    try {
+      const task = await getTask(dataDir, req.params.id);
+      if (!task) return res.status(404).json({ error: 'Task not found' });
+
+      // Check access: human assignee, their manager, or AI employee
+      const isAssignee = task.assigned_to_type === 'human' && task.assigned_to_id === req.user.id;
+      const isLead = MANAGER_ROLES.includes(req.user.role);
+      const taskAssignee = task.assigned_to_type === 'human' && req.user.id === managerId;
+      
+      // For AI tasks, check if user initiated the task
+      const aiInitiated = task.assigned_to_type === 'ai' && task.initiating_user_id === req.user.id;
+      
+      if (!isAssignee && !isLead && !aiInitiated) {
+        return res.status(403).json({ error: 'Access denied', code: 'forbidden' });
+      }
+
+      const { achieved, notes } = req.body || {};
+      if (typeof achieved !== 'number' || achieved < 0) {
+        return res.status(422).json({ error: 'achieved must be a non-negative number' });
+      }
+
+      const log = await addTargetLog(dataDir, {
+        taskId: req.params.id,
+        achieved,
+        notes: notes || null
+      });
+
+      await addActivity(dataDir, {
+        taskId: req.params.id,
+        actorType: 'human',
+        actorId: req.user.id,
+        action: 'target_log',
+        details: { achieved, notes: notes || null }
+      });
+
+      res.status(201).json({ log, progress: await getTargetProgress(dataDir, req.params.id) });
+    } catch (err) {
+      res.status(500).json({ error: String(err.message || err).slice(0, 200) });
+    }
+  });
+
+  // Get target progress for a task (My day display)
+  router.get('/:id/target-progress', requireUser, async (req, res) => {
+    try {
+      const task = await getTask(dataDir, req.params.id);
+      if (!task) return res.status(404).json({ error: 'Task not found' });
+
+      // Check access
+      const isAssignee = task.assigned_to_type === 'human' && task.assigned_to_id === req.user.id;
+      const isLead = MANAGER_ROLES.includes(req.user.role);
+      
+      if (!isAssignee && !isLead) {
+        const aiInitiated = task.assigned_to_type === 'ai' && task.initiating_user_id === req.user.id;
+        if (!aiInitiated) {
+          return res.status(403).json({ error: 'Access denied', code: 'forbidden' });
+        }
+      }
+
+      const progress = await getTargetProgress(dataDir, req.params.id);
+      res.json({ taskId: req.params.id, progress });
     } catch (err) {
       res.status(500).json({ error: String(err.message || err).slice(0, 200) });
     }

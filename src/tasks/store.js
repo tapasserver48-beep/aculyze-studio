@@ -111,6 +111,25 @@ async function ensureSchema() {
   await pg.query("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS dependencies JSONB NOT NULL DEFAULT '[]'::jsonb");
   await pg.query('ALTER TABLE tasks ADD COLUMN IF NOT EXISTS progress INTEGER');
 
+  // Phase 06 Stage 2 — target on a task
+  await pg.query('ALTER TABLE tasks ADD COLUMN IF NOT EXISTS target_count INTEGER');
+  await pg.query("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS target_unit TEXT");
+
+  // Target logs table: one entry per task per day showing achieved count
+  await pg.query(`
+    CREATE TABLE IF NOT EXISTS task_target_logs (
+      id            TEXT PRIMARY KEY,
+      task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      date          INTEGER NOT NULL,           -- YYYYMMDD format
+      achieved      INTEGER NOT NULL DEFAULT 0, -- what was logged today
+      notes         TEXT,
+      created_at    BIGINT NOT NULL,
+      updated_at    BIGINT NOT NULL
+    )
+  `);
+  await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_task ON task_target_logs (task_id)');
+  await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_date ON task_target_logs (date)');
+
   // Indexes for efficient querying
   await pg.query('CREATE INDEX IF NOT EXISTS idx_tasks_assigned_to ON tasks (assigned_to_type, assigned_to_id)');
   await pg.query('CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status)');
@@ -246,7 +265,7 @@ async function getTask(dataDir, id) {
   return doc.tasks.find(t => t.id === id) || null;
 }
 
-async function createTask(dataDir, { title, description, assignedTo, assignedBy, priority = 'medium', dueDate, parentTaskId = null, initiatingUserId = null, expectedDeliverable = '', dependencies = [] }) {
+async function createTask(dataDir, { title, description, assignedTo, assignedBy, priority = 'medium', dueDate, parentTaskId = null, initiatingUserId = null, expectedDeliverable = '', dependencies = [], targetCount = null, targetUnit = null }) {
   const ts = now();
   const id = generateTaskId();
   const assignedToObj = typeof assignedTo === 'object' ? assignedTo : { type: 'human', id: assignedTo };
@@ -276,6 +295,9 @@ async function createTask(dataDir, { title, description, assignedTo, assignedBy,
     initiating_user_id: initiatingUserId || null,
     expected_deliverable: expectedDeliverable || '',
     dependencies: Array.isArray(dependencies) ? dependencies : [],
+    // Phase 06 Stage 2 — target on a task
+    target_count: targetCount,
+    target_unit: targetUnit ?? null,
     created_at: ts,
     updated_at: ts,
   };
@@ -291,12 +313,13 @@ async function createTask(dataDir, { title, description, assignedTo, assignedBy,
       `INSERT INTO tasks (id, task_code, title, description, assigned_to_type, assigned_to_id,
         assigned_by_type, assigned_by_id, priority, status, start_date, due_date, completed_at,
         pending_reason, parent_task_id, initiating_user_id, expected_deliverable, dependencies,
-        created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        target_count, target_unit, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
       [task.id, task.task_code, task.title, task.description, task.assigned_to_type, task.assigned_to_id,
        task.assigned_by_type, task.assigned_by_id, task.priority, task.status, task.start_date, task.due_date,
        task.completed_at, task.pending_reason ?? null, task.parent_task_id, task.initiating_user_id,
-       task.expected_deliverable, JSON.stringify(task.dependencies), task.created_at, task.updated_at]
+       task.expected_deliverable, JSON.stringify(task.dependencies), task.target_count, task.target_unit,
+       task.created_at, task.updated_at]
     );
     await logAssigned();
     return task;
@@ -315,6 +338,7 @@ const UPDATABLE_COLUMNS = new Set([
   'title', 'description', 'assigned_to_type', 'assigned_to_id', 'priority', 'status',
   'start_date', 'due_date', 'completed_at', 'pending_reason', 'parent_task_id',
   'initiating_user_id', 'expected_deliverable', 'dependencies', 'progress', 'updated_at',
+  'target_count', 'target_unit',
 ]);
 
 async function updateTask(dataDir, id, updates) {
@@ -531,6 +555,129 @@ async function getMonthlyReport(dataDir, { employeeId, employeeType, year, month
   return { stats, period: { year, month, start: from, end: to } };
 }
 
+// ---------- Target Logs (Phase 06 Stage 2) ----------
+
+/** Format date as YYYYMMDD */
+function formatDateKey(date) {
+  const d = new Date(date);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}${month}${day}`;
+}
+
+/** Get today's date key in the company's timezone */
+function todayKey() {
+  const tz = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+  const now = new Date();
+  // Use Intl to get date in specific timezone
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const y = parts.find(p => p.type === 'year').value;
+  const m = parts.find(p => p.type === 'month').value;
+  const d = parts.find(p => p.type === 'day').value;
+  return `${y}${m}${d}`;
+}
+
+/** Add or update a target log entry for today */
+async function addTargetLog(dataDir, { taskId, achieved, notes }) {
+  const date = todayKey();
+  const logId = `${taskId}-${date}`;
+  const ts = Date.now();
+
+  const log = {
+    id: logId,
+    task_id: taskId,
+    date,
+    achieved,
+    notes: notes || null,
+    created_at: ts,
+    updated_at: ts,
+  };
+
+  if (pg.enabled()) {
+    const existing = await pg.query('SELECT id FROM task_target_logs WHERE task_id = $1 AND date = $2', [taskId, date]);
+    if (existing.rows.length) {
+      await pg.query(
+        'UPDATE task_target_logs SET achieved = $1, notes = $2, updated_at = $3 WHERE task_id = $4 AND date = $5',
+        [achieved, notes || null, ts, taskId, date]
+      );
+      return { ...log, id: existing.rows[0].id };
+    }
+    await pg.query(
+      'INSERT INTO task_target_logs (id, task_id, date, achieved, notes, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [log.id, log.task_id, log.date, log.achieved, log.notes, log.created_at, log.updated_at]
+    );
+    return log;
+  }
+
+  const file = path.join(dataDir, 'tasks', 'target-logs.json');
+  const data = { logs: [] };
+  try { data.logs = JSON.parse(fs.readFileSync(file, 'utf8')).logs; } catch {}
+  
+  const existingIdx = data.logs.findIndex(l => l.task_id === taskId && l.date === date);
+  if (existingIdx >= 0) {
+    data.logs[existingIdx] = { ...data.logs[existingIdx], achieved, notes: notes || null, updated_at: ts };
+  } else {
+    data.logs.push(log);
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  return log;
+}
+
+/** Get target log for a task on a specific date (defaults to today) */
+async function getTargetLog(dataDir, taskId, date = null) {
+  const targetDate = date || todayKey();
+  
+  if (pg.enabled()) {
+    const { rows } = await pg.query('SELECT * FROM task_target_logs WHERE task_id = $1 AND date = $2', [taskId, targetDate]);
+    return rows.length ? rows[0] : null;
+  }
+  
+  const file = path.join(dataDir, 'tasks', 'target-logs.json');
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const log = (data.logs || []).find(l => l.task_id === taskId && l.date === targetDate);
+    return log || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Get all target logs for a task within a date range */
+async function getTargetLogs(dataDir, taskId, fromDate, toDate) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query(
+      'SELECT * FROM task_target_logs WHERE task_id = $1 AND date >= $2 AND date <= $3 ORDER BY date',
+      [taskId, fromDate, toDate]
+    );
+    return rows;
+  }
+  
+  const file = path.join(dataDir, 'tasks', 'target-logs.json');
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return (data.logs || []).filter(l => l.task_id === taskId && l.date >= fromDate && l.date <= toDate).sort((a, b) => a.date.localeCompare(b.date));
+  } catch {
+    return [];
+  }
+}
+
+/** Get today's progress for a task (target_count - achieved) */
+async function getTargetProgress(dataDir, taskId) {
+  const task = await getTask(dataDir, taskId);
+  if (!task || !task.target_count) return null;
+  const log = await getTargetLog(dataDir, taskId);
+  const todayAchieved = log ? log.achieved : 0;
+  return {
+    target: task.target_count,
+    unit: task.target_unit || 'items',
+    achieved: todayAchieved,
+    remaining: Math.max(0, task.target_count - todayAchieved),
+    percent: Math.round((todayAchieved / task.target_count) * 100)
+  };
+}
+
 module.exports = {
   TASK_STATUS,
   TASK_PRIORITY,
@@ -549,4 +696,11 @@ module.exports = {
   getTaskComments,
   getMonthlyReport,
   ensureSchema,
+  // Target logs
+  addTargetLog,
+  getTargetLog,
+  getTargetLogs,
+  getTargetProgress,
+  todayKey,
+  formatDateKey,
 };
