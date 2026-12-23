@@ -103,6 +103,15 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
 - [ ] Owner: the free web search returns junk; a Google Custom Search key (`GOOGLE_SEARCH_KEY`,
   `GOOGLE_SEARCH_CX` on Render) would let Lead finder find missing websites again
 - [ ] Admin: write the "what we sell" note in Lead finder settings (the AI line uses it)
+- [x] Sources upgrade, stage 1 (live, `42d270e`, 23 Dec): **Apify** as one more source in the same
+  search — Google Maps places on the free plan ($5 a month, no card). Coverage test 23 Dec: 60 places
+  from 3 searches → **85% phone, 62% website, 68% rated (avg 4.5★)**, $0.24 spent. Plan:
+  [plan-lead-sources.md](plan-lead-sources.md). Tests + browser check passed (51 of 51, both TZs)
+- [ ] Owner: add `APIFY_TOKEN` on Render (value in the local file `C:\Users\SPLPT1465\apify-token.txt`);
+  until then Apify is not asked. Free cap 1,000 places/month, held in `lead-finder/apify-usage.json`
+- [ ] Next: sources stage 2 (Apollo free / website-reader for decision-maker email — the Apify
+  add-on was too expensive on free); stage 2 also waits on the manager's yes for option C
+  (each Apify actor its own switch, default off)
 - [x] Stage 3a (live, `5749808`): working on leads (statuses, note and next call, one owner, move, delete,
   do-not-contact, activity log, CSV); built and checked 19 Dec
 - [ ] Stage 3b: giving out — 3b-1 territories live (`af70033`, 21 Dec: managers set cities and kinds
