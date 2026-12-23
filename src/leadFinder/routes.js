@@ -46,6 +46,7 @@ const { enrichLeads } = require('./agent');
 const { createBrowser } = require('./agent/browser');
 const { writeLines } = require('./agent/line');
 const businesses = require('./businesses');
+const apify = require('./apify');
 
 const LEADERS = ['admin', 'founder'];
 /** A CSV cell; a leading = + - @ is made plain text so a spreadsheet won't run it. */
@@ -194,11 +195,14 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
 
   router.get('/settings', (req, res) => {
     const s = store.getSettings(dataDir);
+    const apifyOn = !!env.APIFY_TOKEN;
     res.json({
       dailyLimit: s.dailyLimit, usedToday: store.usedToday(dataDir, req.user.id), about: s.about,
       linkedinFromSearch: s.linkedinFromSearch,
       canEdit: LEADERS.includes(req.user.role),
-      sources: { google: !!env.GOOGLE_PLACES_KEY, govt: !!env.DATA_GOV_IN_KEY, map: true, web: !!searchProvider, websites: true, ai: !!llm },
+      sources: { google: !!env.GOOGLE_PLACES_KEY, govt: !!env.DATA_GOV_IN_KEY, apify: apifyOn, map: true, web: !!searchProvider, websites: true, ai: !!llm },
+      // The month's Apify numbers are for admins and founders; everyone else only sees on/off.
+      ...(apifyOn && LEADERS.includes(req.user.role) ? { apifyUsage: apify.usage(dataDir) } : {}),
     });
   });
 

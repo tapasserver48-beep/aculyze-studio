@@ -8,6 +8,7 @@ const crm = require('../customerInbox/crm');
 const pg = require('../db/pg');
 const businesses = require('./businesses');
 const govt = require('./govt');
+const apify = require('./apify');
 
 const MAX_RESULTS = 25;
 
@@ -113,6 +114,16 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', peo
       if (g.leads.length) { lists.push(g.leads); counts.govt = g.leads.length; }
       if (g.note) notes.push(g.note);
     } catch (err) { notes.push('The government company list could not be read this time.'); }
+  }
+  // Apify (plan: docs/plan-lead-sources.md, stage 1): Google Maps businesses on the free plan.
+  // Only with APIFY_TOKEN; a failure or the month's cap is a note/skip, never a failed search.
+  if (env.APIFY_TOKEN) {
+    onProgress({ step: 'apify', message: 'Asking Apify for Google Maps businesses…' });
+    try {
+      const a = await apify.fromApify({ dataDir, what, where, area, token: env.APIFY_TOKEN, fetchImpl, now });
+      if (a.leads.length) { lists.push(a.leads); counts.apify = a.leads.length; }
+      if (a.note) notes.push(a.note);
+    } catch { notes.push('Apify could not be read this time.'); }
   }
   onProgress({ step: 'web', message: 'Searching the web for company websites…' });
   const web = await sources.fromWeb({ searchProvider, what, where, area, note });

@@ -94,9 +94,11 @@ manager turns on only what is allowed. Nothing is decided here for the manager.
   sources, with `source: 'apify'` and `sourceRef` (actor + place id) on each fact.
 - New fields on a lead come from the actor: `rating`, `ratingCount`, `openingHours` (already
   in the lead shape from stage 1), plus `sourceRef` for the actor run.
-- **Usage:** one counter in the existing `lead-finder/usage.json` through the docstore:
-  `{ apify: { month: 'YYYY-MM', results: 0, estimatedCost: 0 } }`. Reset on month change
-  (APP_TIMEZONE, Asia/Kolkata).
+- **Usage:** its own file through the docstore, `lead-finder/apify-usage.json`:
+  `{ month: 'YYYY-MM', results: 0 }` (amended 23 Dec: the existing `usage.json` is fully
+  rewritten by `countSearch`, so a key added there would be lost). Reset on month change
+  (APP_TIMEZONE, Asia/Kolkata). The displayed cost is `results × $0.004` (the free-plan price
+  checked 23 Dec).
 - **Key:** `APIFY_TOKEN` — an environment variable on Render only (dashboard, like
   `DATABASE_URL`). Never printed, never committed.
 - JSONB values go as `JSON.stringify(...)`; updates use a whitelist of columns.

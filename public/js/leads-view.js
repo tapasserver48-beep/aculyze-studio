@@ -21,7 +21,7 @@ import {
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
-const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register' };
+const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register', apify: 'Apify' };
 const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox', other: "Someone else's lead" };
 const STATUS = { new: 'New', called: 'Called', interested: 'Interested', demo: 'Demo', won: 'Won', lost: 'Lost', not_interested: 'Not interested' };
 const ACTION = {
@@ -184,11 +184,13 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   function showUsage() {
     const s = state.settings;
     if (!s) return;
-    $('lfUsage').textContent = `${s.usedToday} of ${s.dailyLimit} searches used today`;
+    $('lfUsage').textContent = `${s.usedToday} of ${s.dailyLimit} searches used today`
+      + (s.apifyUsage ? ` · Apify ${s.apifyUsage.results} of ${s.apifyUsage.cap} free results this month` : '');
     $('lfRun').disabled = state.running || s.usedToday >= s.dailyLimit;
-    const used = [s.sources.google && 'Google Places', s.sources.govt && 'the government company list', s.sources.google ? 'the map' : 'the free map', 'web search'].filter(Boolean);
+    const used = [s.sources.google && 'Google Places', s.sources.govt && 'the government company list', s.sources.apify && 'Apify (Google Maps)', s.sources.google ? 'the map' : 'the free map', 'web search'].filter(Boolean);
     $('lfSummary').textContent = `Find local businesses to call. Uses ${used.slice(0, -1).join(', ')} and ${used[used.length - 1]}, then reads each business's own website for phone, WhatsApp and owner.`;
     $('lfCreditGovt').hidden = !s.sources.govt;
+    $('lfCreditApify').hidden = !s.sources.apify;
     const box = $('lfSettings');
     box.hidden = !s.canEdit;
     if (s.canEdit) {

@@ -245,7 +245,7 @@ const searchProvider = {
     const ok = await call('PUT', '/api/leads/settings', admin, { dailyLimit: 3, about: '  We sell billing software to shops.  ', role: 'founder', evil: 1 });
     assert.deepStrictEqual(ok.body, { dailyLimit: 3, about: 'We sell billing software to shops.', linkedinFromSearch: false });
     const s = (await call('GET', '/api/leads/settings', asha)).body;
-    assert.deepStrictEqual([s.dailyLimit, s.usedToday, s.canEdit, s.sources], [3, 2, false, { google: false, govt: false, map: true, web: true, websites: true, ai: false }]);
+    assert.deepStrictEqual([s.dailyLimit, s.usedToday, s.canEdit, s.sources], [3, 2, false, { google: false, govt: false, apify: false, map: true, web: true, websites: true, ai: false }]);
     assert.strictEqual((await call('GET', '/api/leads/settings', admin)).body.canEdit, true);
     assert.strictEqual((await search(asha, { what: 'schools', where: 'Coimbatore' })).status, 200);
     const over = await search(asha, { what: 'clinics', where: 'Coimbatore' });
