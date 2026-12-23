@@ -1,6 +1,6 @@
 # To do: next session
 
-Updated on 19 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
+Updated on 23 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
 following the manager's roadmap). The manager's workflows by level:
 [manager-workflows.md](manager-workflows.md).
 
@@ -39,6 +39,20 @@ account exists. Do these on the live site:
 - [ ] Render: delete the expired database `aculyze-studio-db` when sure nothing in it is needed
 - [ ] Supabase free plan has **no automatic backups**: decide on Supabase Pro or regular exports
   once real data builds up
+
+## Done: daily work plan, stages 1 to 4 (all live, 23 Dec)
+
+Plan: [plan-daily-work.md](plan-daily-work.md) (owner interviewed 22–23 Dec). A daily loop:
+assign → work → see completion, plus an evening recap by email.
+
+- [x] Stage 1: gap fixes (live, `97232a9`)
+- [x] Stage 2: target on a task — "12 of 30" with +1, `task_target_logs` (live, `1a5655b`, `ee48540`)
+- [x] Stage 3: Sales Health merge, higher-wins rule for call counts (live, `bcfd672` via `baed064`)
+- [x] Stage 4: daily completed-tasks email at 18:00 — task name + description, one per person
+  per day, nobody gets an empty mail (live, `5e7ed96` via `baed064`; 10 tests)
+- Lesson: the `source` column crash — `CREATE TABLE IF NOT EXISTS` never alters an existing
+  table. New columns on existing tables need `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, and
+  the pg-mem variant must actually run for schema changes (`npm test` runs it files-only today).
 
 ## Done: the morning plan (all 4 stages live)
 

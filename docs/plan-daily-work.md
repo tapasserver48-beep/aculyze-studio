@@ -1,8 +1,11 @@
 # Plan: daily work management (tasks, calls, follow-ups, targets)
 
-Status: **Stage 4 built, tests pass — waiting for the owner's OK to commit and push.**
+Status: **all 4 stages live.** Stage 4 email + Stage 3 merge went live together on 23 Dec
+2026 (fix `baed064`: Stage 3's `source` column was missing from the live database, which
+crashed every deploy after stage 2 — `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` now fixes it
+at boot).
 
-Previous: Stage 3 completed and pushed (bcfd672).
+Previous: Stage 3 completed and pushed (bcfd672); Stage 4 pushed (5e7ed96) + boot fix (baed064).
 
 ## Completed
 
