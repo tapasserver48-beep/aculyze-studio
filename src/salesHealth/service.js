@@ -976,6 +976,11 @@ async function tick(dataDir, now = Date.now()) {
   } catch (err) {
     console.warn(`[morning-email] ${err.message}`);
   }
+  try { // completed-tasks email (stage 4)
+    await require('./tasksEmail').run(dataDir, now);
+  } catch (err) {
+    console.warn(`[tasks-email] ${err.message}`);
+  }
   try { // a problem above must not stop the evening email
     await require('./dailyEmail').run(dataDir, now);
   } catch (err) {

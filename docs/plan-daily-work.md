@@ -1,8 +1,8 @@
 # Plan: daily work management (tasks, calls, follow-ups, targets)
 
-Status: **Stage 3 in progress** — implementing higher-wins merge logic.
+Status: **Stage 4 built, tests pass — waiting for the owner's OK to commit and push.**
 
-Previous: Stage 2 completed and pushed (1a5655b, ee48540).
+Previous: Stage 3 completed and pushed (bcfd672).
 
 ## Completed
 
@@ -193,3 +193,60 @@ Changes:
 1. `src/tasks/store.js` — added `source` column to `task_target_logs` table; added `mergeSalesHealthData()` function; added `source` parameter to `addTargetLog()`.
 2. `test/task-targets.test.js` — added 9 new tests for higher-wins rule and merge functionality.
 3. All 18 tests pass for files-based storage.
+
+## Stage 4: Daily completed-tasks summary email — **spec**
+
+**Decisions from the owner (23 Dec 2026):**
+
+| Question | Answer |
+|---|---|
+| Who gets it? | **Everyone gets their own** — each person an email listing the tasks they completed today |
+| What time? | **18:00** Asia/Kolkata, end of the working day |
+| Morning plan line for yesterday's tasks? | **Not this stage** — email only; a possible follow-up stage later |
+| What must it show? | **Task name and task description** (owner confirmed both matter) |
+
+**What it does**
+
+- From 18:00 each day, every account with an email address gets **one** email listing the
+  tasks assigned to them whose status became `completed` that day: **title and description**.
+- Subject: `3 tasks completed — Wed 23 Dec` (singular: `1 task completed — …`).
+- A person who completed nothing gets **no email** (no empty mail, no row in the log).
+- If the first task of the day is completed after 18:00, the email goes out on the next
+  tick (within a minute). Still only one email per person per day.
+- Sent through the same connected Gmail account as the sales report and the morning plan.
+
+**What it does NOT do**
+
+- No UI and no new page this stage (a settings toggle can come later). Settings live in a
+  small document: `{ on: true, time: '18:00' }` — default **on**.
+- No team/manager digest — everyone only gets their own list (owner's choice).
+- No attachments, no charts — a short plain list.
+- It does not change task rules, statuses or the morning plan.
+
+**How it works**
+
+- New module `src/salesHealth/tasksEmail.js`, run every minute from `service.tick()`,
+  same claim-based mail log as the other two emails (restart or two servers during a
+  deploy never send one twice): keys `tsk:<userId>`, `#tsk-notice`, `#tsk-nogmail`.
+- Recipients: all accounts from `listUsers` with a usable address (AI employees are not
+  in the users table, so they are never recipients).
+- Body reuses `morningMail.toEmail` (markdown → HTML/text).
+- `dailyEmail.js` learns to ignore `tsk:` rows (its rows, cancel and log filters), so the
+  sales report's day logic and its page log are unaffected.
+
+## Acceptance checks (tests: `test/tasks-email.test.js`)
+
+- [x] Before 18:00 nothing is queued and nothing is sent.
+- [x] At 18:00 each person with completed tasks gets exactly one email containing the
+      task titles and descriptions of **their own** tasks — not someone else's.
+- [x] Only tasks completed **that day** appear: not yesterday's, not still-open ones.
+- [x] A person who completed nothing gets no email and no log row.
+- [x] A task completed at 18:30 still gets its email (at the next tick), one per day.
+- [x] A Gmail failure is tried 3 times, 5 minutes apart, then admins are told once
+      (`#tsk-notice`).
+- [x] Without a connected Gmail account nothing is sent and admins are told once
+      (`#tsk-nogmail`).
+- [x] The evening sales report cannot see these rows (`daily.log`, `daily.nextDate`).
+- [x] Works with files storage (pg-mem variant of the tasks table has a pre-existing
+      CHECK-constraint issue, same as stage 2 — run with `TASKS_TEST_PG=1` manually).
+      `npm test`: 50 of 50 files pass; `TZ=UTC npm test`: 50 of 50 pass.
