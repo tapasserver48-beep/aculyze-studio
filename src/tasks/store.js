@@ -129,6 +129,10 @@ async function ensureSchema() {
       updated_at    BIGINT NOT NULL
     )
   `);
+  // Databases created in Stage 2 have this table WITHOUT source: CREATE TABLE
+  // IF NOT EXISTS does not alter an existing table, and the index below (and the
+  // merge) would crash the boot with `column "source" does not exist`.
+  await pg.query("ALTER TABLE task_target_logs ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'");
   await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_task ON task_target_logs (task_id)');
   await pg.query('CREATE INDEX IF NOT EXISTS idx_target_logs_date ON task_target_logs (date)');
   // Source index for efficient querying by origin
