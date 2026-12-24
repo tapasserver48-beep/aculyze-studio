@@ -66,6 +66,9 @@ direct phone** — but with **no budget** ("we need a free one").
 | Google Maps rule (open point 1)? | **Option C approved by the manager** — each Apify actor its own switch, default off | 24 Dec 2026 |
 | Stage 2 path (the gate)? | **Website reader first** — strengthen our own reader for owner name/email; Apollo after | 24 Dec 2026 |
 | `APIFY_TOKEN` on Render? | **Set by the owner** | 24 Dec 2026 |
+| Apollo account? | **Skip for now** — no Apollo account yet; the API path stays documented below for later | 24 Dec 2026 |
+| Apollo scope (when it is enabled later)? | **Only when the website gave no email** — save the free credits | 24 Dec 2026 |
+| "Find in Apollo" button on the card? | **Yes** — opens Apollo's own search in the employee's browser, like "Find on LinkedIn" | 24 Dec 2026 |
 
 ## Facts checked on 23 Dec 2026 (pricing pages)
 
@@ -170,9 +173,13 @@ the other sources still return.
 2. **Who creates the Apify account** — done: owner created it, `APIFY_TOKEN` set on Render 24 Dec.
 3. ~~**Which Google Maps actor**~~ — closed in stage 0: `compass~crawler-google-places`,
    $0.004 a place on the free plan.
-4. **Apollo free plan:** exact free credits and whether the free plan allows API calls —
-   checked at signup in stage 2. If the API is paid-only, stage 2 falls back to the website
-   reader plus a "Find in Apollo" button that opens Apollo in the employee's own browser
-   (same pattern as "Find on LinkedIn"). **Sequencing decided 24 Dec: website reader first,
-   Apollo after.**
+4. **Apollo free plan:** decided in parts, 24 Dec. **What ships now:** the "Find in Apollo" button
+   on each lead card — it opens Apollo's own people search in the employee's browser (no account
+   or key on our side, same pattern as "Find on LinkedIn"). **What waits:** the automatic API
+   path — the owner skips the Apollo account for now. Facts checked in Apollo's docs (17 Nov 2026
+   version): all plans include at least basic API access; a free account must be registered with a
+   **work email address** for people search/enrichment; people search costs **0 credits**,
+   enrichment costs **1 credit for an email, +8 for a mobile number**; the free plan's monthly
+   credit count is confirmed at signup. When it is enabled later, the scope is decided: **only
+   when the website gave no email.**
 5. **Apify's terms and the manager's comfort** with option A — named openly, never hidden.

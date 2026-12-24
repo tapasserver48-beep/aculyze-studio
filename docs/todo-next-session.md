@@ -1,6 +1,6 @@
 # To do: next session
 
-Updated on 23 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
+Updated on 24 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (Phase 06,
 following the manager's roadmap). The manager's workflows by level:
 [manager-workflows.md](manager-workflows.md).
 
@@ -107,11 +107,24 @@ list with a fit score; send to Sales Outreach, the pipeline or CSV. Built after 
   search — Google Maps places on the free plan ($5 a month, no card). Coverage test 23 Dec: 60 places
   from 3 searches → **85% phone, 62% website, 68% rated (avg 4.5★)**, $0.24 spent. Plan:
   [plan-lead-sources.md](plan-lead-sources.md). Tests + browser check passed (51 of 51, both TZs)
-- [ ] Owner: add `APIFY_TOKEN` on Render (value in the local file `C:\Users\SPLPT1465\apify-token.txt`);
-  until then Apify is not asked. Free cap 1,000 places/month, held in `lead-finder/apify-usage.json`
-- [ ] Next: sources stage 2 (Apollo free / website-reader for decision-maker email — the Apify
-  add-on was too expensive on free); stage 2 also waits on the manager's yes for option C
-  (each Apify actor its own switch, default off)
+- [x] Owner added `APIFY_TOKEN` on Render (24 Dec); free cap 1,000 places/month, held in
+  `lead-finder/apify-usage.json`. Each Apify actor has its own switch in the page's settings
+- [x] Sources stage 2 (all live, 24 Dec): **2a** one switch per Apify actor, Google Maps on by
+  default (`22e9dd6`); **2b** decision-maker contact from the lead's own website — ranked emails
+  (the owner's own first, shared desks last), one `facts.decision` block with name/role/email/direct
+  mobile, missed owner pages (Promoters) read too, "Decision-maker" line on the card (`4ab1def`,
+  plan-lead-sources.md). Tests 52 of 52, both TZs. **Next:** Apollo API skipped for now (owner,
+  24 Dec) — only the "Find in Apollo" button ships, see below
+- [x] Lead finder redesign with Astryx rules (live, `8c70d02`, 24 Dec): search card with Area and
+  Note folded away, cards with header/body/footer, empty state, 44 px controls on touch; plan note
+  in plan-redesign-astryx.md stage 5
+- [x] Apollo button + Lead finder simplification (built 24 Dec, awaiting push): "Find in Apollo"
+  on each card (opens Apollo's own search; owner: skip the Apollo account for now, API path and
+  scope — only when the website gave no email — documented in plan-lead-sources.md). Cards are
+  lead info only: no status picker, no "More" menu, no "Give to team" (status still works in the
+  Status filter and the CSV; note and next call show as plain info). Team pool section shows only
+  when it has leads; pool cards keep Take/Give. `?v=20261231r` / `aculyze-v40`. Tests 52 of 52,
+  both TZs; browser-checked desktop/phone, light/dark, 0 console errors
 - [x] Stage 3a (live, `5749808`): working on leads (statuses, note and next call, one owner, move, delete,
   do-not-contact, activity log, CSV); built and checked 19 Dec
 - [ ] Stage 3b: giving out — 3b-1 territories live (`af70033`, 21 Dec: managers set cities and kinds
