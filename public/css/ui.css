@@ -1354,23 +1354,35 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 
 /* Lead finder (plan: docs/plan-lead-finder.md) */
 .lf-form .tm-ai-actions { align-items: center; }
+/* Astryx pattern: what + where lead the row, area and note fold away until asked for. */
+.lf-search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lf-optional { grid-column: 1 / -1; }
+.lf-optional > summary { cursor: pointer; display: flex; align-items: center; gap: 6px; width: fit-content; min-height: var(--control-h); color: var(--accent); font-size: var(--text-sm); font-weight: 600; }
+.lf-optional > summary .material-symbols-outlined { font-size: 18px; }
+.lf-optional-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: var(--space-1) 0 0; }
+@media (max-width: 720px) { .lf-search-grid, .lf-optional-grid { grid-template-columns: 1fr; } }
 .lf-usage { margin-right: auto; font-size: var(--text-sm); color: var(--text-sub); }
 .lf-progress { margin: var(--space-3) 0 0; font-size: var(--text-md); color: var(--text-sub); }
 .lf-result { margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .lf-result-line { margin: 0; font-size: var(--text-md); }
 .lf-note { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--warn); }
 .lf-already { margin-top: var(--space-3); }
-.lf-already summary, .lf-settings summary { cursor: pointer; font-weight: 600; font-size: var(--text-md); min-height: 36px; display: flex; align-items: center; }
+.lf-settings summary, .lf-already summary { cursor: pointer; font-weight: 600; font-size: var(--text-md); min-height: var(--control-h); display: flex; align-items: center; }
 .lf-list { margin-top: var(--space-5); }
 .lf-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .lf-list-head h3 { margin: 0; font-size: var(--text-lg); }
 .lf-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .lf-select { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-sub); }
-.lf-select select { min-height: 36px; max-width: 260px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
-.lf-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-3); }
-.lf-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.lf-select select { min-height: var(--control-h); max-width: 260px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
+.lf-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-4); }
+/* Card with inner layout (Astryx): header, body and footer divided by hairlines. */
+.lf-card { display: flex; flex-direction: column; gap: 0; min-width: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
 .lf-card.is-already { background: var(--surface-2); }
-.lf-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.lf-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.lf-card-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-width: 0; }
+.lf-card-body > * { margin: 0; }
+.lf-card-foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); background: var(--surface-2); }
+.lf-card-foot .lf-work, .lf-card-foot .lf-pool-work { margin-top: 0; }
 .lf-name { font-size: var(--text-md); overflow-wrap: anywhere; }
 .lf-source { flex: none; font-size: var(--text-xs); color: var(--text-sub); }
 .lf-meta { margin: 0; font-size: var(--text-sm); color: var(--text-sub); overflow-wrap: anywhere; }
@@ -1379,7 +1391,11 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-contact a:hover { text-decoration: underline; }
 .lf-contact .material-symbols-outlined { font-size: 16px; }
 .lf-none { color: var(--text-sub); min-height: 32px; display: inline-flex; align-items: center; }
-.lf-empty { color: var(--text-sub); font-size: var(--text-md); }
+.lf-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); border: 1px dashed var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-sub); font-size: var(--text-md); text-align: center; }
+.lf-empty[hidden] { display: none; }
+.lf-empty .material-symbols-outlined { font-size: 32px; color: var(--accent); }
+.lf-empty p { margin: 0; }
+.lf-empty strong { color: var(--text); }
 .lf-settings { margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .lf-credit { margin-top: var(--space-5); font-size: var(--text-xs); color: var(--text-sub); }
 .lf-credit a { color: inherit; }
@@ -1417,7 +1433,7 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-check input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; }
 
 /* Lead finder stage 3a: working on a lead */
-.lf-csv { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; text-decoration: none; }
+.lf-csv { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control-h); text-decoration: none; }
 .lf-csv .material-symbols-outlined { font-size: 18px; }
 .lf-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
 .lf-status select { max-width: 180px; }
@@ -1457,4 +1473,4 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-pool-to { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-sub); }
 .lf-pool-to select { min-height: 36px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
 .lf-pool-none { list-style: none; padding: var(--space-2) 0; }
-.lf-give { min-height: 36px; }
+.lf-give { min-height: var(--control-h); }

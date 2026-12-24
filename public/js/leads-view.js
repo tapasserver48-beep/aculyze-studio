@@ -120,24 +120,30 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     const f = l.facts || {};
     const wa = (f.whatsapp && f.whatsapp[0] && f.whatsapp[0].value) || (l.phone && /^\+91 [6-9]/.test(l.phone) ? l.phone : '');
     const morePhones = (f.phones || []).filter((p) => p.value !== l.phone).slice(0, 2);
-    return `<li class="lf-card${already ? ' is-already' : ''}" data-id="${esc(l.id || '')}">
-      <div class="lf-card-head">
-        <strong class="lf-name">${esc(l.name)}</strong>
-        ${already ? `<span class="ex-chip is-muted">${esc(ALREADY[already] || 'Already have')}</span>` : `<span class="lf-head-right"><span class="lf-source">${esc(sources)}</span>${scoreBadge(l)}</span>`}
-      </div>
-      ${bits.length ? `<p class="lf-meta">${bits.join(' · ')}</p>` : ''}
-      ${l.address ? `<p class="lf-meta">${esc(l.address)}</p>` : ''}
-      <p class="lf-contact">
+    const body = [];
+    if (bits.length) body.push(`<p class="lf-meta">${bits.join(' · ')}</p>`);
+    if (l.address) body.push(`<p class="lf-meta">${esc(l.address)}</p>`);
+    body.push(`<p class="lf-contact">
         ${l.phone ? link(telHref(l.phone), 'call', l.phone) : '<span class="lf-none">No phone yet</span>'}
         ${morePhones.map((p) => link(telHref(p.value), 'call', p.value)).join('')}
         ${wa ? link(waHref(wa), 'chat', 'WhatsApp', true) : ''}
         ${l.email ? link(`mailto:${l.email}`, 'mail', l.email) : ''}
         ${safeUrl(l.website) ? link(l.website, 'language', host(l.website), true) : ''}
-      </p>
-      ${reading ? '<p class="lf-reading">Reading the website…</p>' : already ? '' : details(l)}
-      ${owner && l.ownerName ? `<p class="lf-meta">${l.movedAt ? 'Owner' : 'Found by'}: ${esc(l.ownerName)} · ${esc(relativeTime(l.createdAt))}</p>` : ''}
-      ${already === 'other' && l.ownerName ? `<p class="lf-meta">${esc(l.ownerName)}'s lead</p>` : ''}
-      ${pool ? poolWork(l) : already || reading ? '' : work(l)}
+      </p>`);
+    body.push(reading ? '<p class="lf-reading">Reading the website…</p>' : already ? '' : details(l));
+    if (owner && l.ownerName) body.push(`<p class="lf-meta">${l.movedAt ? 'Owner' : 'Found by'}: ${esc(l.ownerName)} · ${esc(relativeTime(l.createdAt))}</p>`);
+    if (already === 'other' && l.ownerName) body.push(`<p class="lf-meta">${esc(l.ownerName)}'s lead</p>`);
+    // Note and the "More" menu stay in the body; the status row is the card's footer.
+    if (!pool && !already && !reading) body.push(workMenu(l));
+    const foot = pool ? `<div class="lf-card-foot">${poolWork(l)}</div>`
+      : already || reading ? '' : `<div class="lf-card-foot">${workStatus(l)}</div>`;
+    return `<li class="lf-card${already ? ' is-already' : ''}" data-id="${esc(l.id || '')}">
+      <div class="lf-card-head">
+        <strong class="lf-name">${esc(l.name)}</strong>
+        ${already ? `<span class="ex-chip is-muted">${esc(ALREADY[already] || 'Already have')}</span>` : `<span class="lf-head-right"><span class="lf-source">${esc(sources)}</span>${scoreBadge(l)}</span>`}
+      </div>
+      <div class="lf-card-body">${body.join('')}</div>
+      ${foot}
     </li>`;
   }
 
@@ -152,15 +158,19 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       </div>`;
   }
 
-  /** Status, note, next call and the "More" menu (stage 3a). */
-  function work(l) {
+  /** Status and next call — the card's footer row. */
+  function workStatus(l) {
     const opts = Object.entries(STATUS).map(([v, t]) => `<option value="${v}"${l.status === v ? ' selected' : ''}>${t}</option>`).join('');
-    const others = state.moveTo.filter((p) => p.id !== l.ownerId);
     return `<div class="lf-work">
         <label class="lf-select lf-status">Status <select data-act="status" aria-label="Status of ${esc(l.name)}">${opts}</select></label>
         ${l.nextAt ? `<span class="lf-next"><span class="material-symbols-outlined" aria-hidden="true">event</span>Next call ${esc(when(l.nextAt))}</span>` : ''}
-      </div>
-      ${l.note ? `<p class="lf-note-text">${esc(l.note)}</p>` : ''}
+      </div>`;
+  }
+
+  /** Note and the "More" menu — inside the card's body (stage 3a). */
+  function workMenu(l) {
+    const others = state.moveTo.filter((p) => p.id !== l.ownerId);
+    return `${l.note ? `<p class="lf-note-text">${esc(l.note)}</p>` : ''}
       <details class="lf-more">
         <summary>More</summary>
         <form class="lf-more-form" data-act="note">

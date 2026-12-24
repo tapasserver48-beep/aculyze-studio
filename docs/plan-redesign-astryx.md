@@ -165,6 +165,21 @@ Each stage is tested and can go live on its own.
 - **Command Centre** now says that daily sales reports are not sent yet. Only the address is saved.
 - About 2,200 lines of old styles are deleted. `sw.js` cache is `aculyze-v4`.
 
+### Stage 5: Lead finder (24 Dec 2026)
+
+The Lead finder was built after stage 4, so it gets the same treatment (owner's request, with the
+Astryx skill):
+
+- **Search card:** "What kind" and "Where" lead the row; Area and Note fold away behind
+  "Area and note (optional)" (Astryx progressive disclosure). The usage line and the one main
+  button sit in the card's footer row.
+- **Lead cards** follow the Astryx card with inner layout: a header (name, source, score), a body
+  (address, contacts, decision-maker, AI line) and a tinted footer (status, next call; Take/Give
+  in the pool), divided by hairlines. 12 px corners, 16 px gaps.
+- **Empty state** says what to do next, with an icon.
+- Controls follow `--control-h` (36 px, 44 px on touch): selects, CSV, Give to team, the
+  settings summaries.
+
 ## Risks
 
 | Risk | What we do |
