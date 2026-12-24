@@ -26,6 +26,8 @@ function brief(l) {
     l.city && `town: ${l.city}`,
     f.about && f.about.text && `about: ${f.about.text.slice(0, 200)}`,
     f.owner && `owner named on site: yes (${f.owner.role || 'owner'})`,
+    f.decision && f.decision.email && 'decision-maker email found',
+    f.decision && f.decision.phone && 'direct number found',
     l.readStatus === 'no_site' && 'website: none found',
     f.quality && `website: ${q.weak ? 'weak' : 'good'}${q.https === false ? ', not secure' : ''}${q.mobile === false ? ', not made for phones' : ''}${q.year ? `, last updated ${q.year}` : ''}${q.ordering ? ', sells or books online' : ''}`,
     l.rating != null && `reviews: ${l.rating} stars from ${l.ratingCount || 0}`,

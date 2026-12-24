@@ -1391,6 +1391,10 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-owner { margin: 4px 0 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
 .lf-owner .material-symbols-outlined { font-size: 18px; color: var(--text-sub); }
 .lf-owner a { color: var(--accent); }
+/* Stage 2b (plan-lead-sources.md): the decision-maker's own email and direct number */
+.lf-direct { margin-top: 4px; align-items: center; }
+.lf-direct .material-symbols-outlined { color: var(--accent); }
+.lf-direct .lf-tag { align-self: center; }
 .lf-registry { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
 .lf-registry .material-symbols-outlined { font-size: 18px; color: var(--success); }
 .lf-about { margin: 2px 0 0; font-size: var(--text-sm); color: var(--text-sub); line-height: 1.45; }

@@ -86,6 +86,15 @@ async function readSite({ browser, website, name, llm = null, aiBudget = { left:
     const r = await browser.get(url);
     if (r.ok) pages.push(reader.extract(r.html, r.url, name));
   }
+  // Stage 2b: the usual pages named nobody? Read the pages that name people and were missed
+  // (Promoters, Our Founder, The Team…) before deciding there is no owner.
+  if (!pages.some((p) => p.owners.length) && !signal?.aborted) {
+    for (const url of reader.pickOwnerPages(first.links, home.url, pages.map((p) => p.url))) {
+      if (signal && signal.aborted) break;
+      const r = await browser.get(url);
+      if (r.ok) pages.push(reader.extract(r.html, r.url, name));
+    }
+  }
 
   const phones = new Map(), whatsapp = new Map(), emails = new Map(), people = new Map();
   const socials = {};
@@ -111,6 +120,18 @@ async function readSite({ browser, website, name, llm = null, aiBudget = { left:
       if (!about && ai.about) about = ai.about;
     } catch { /* the AI is a helper: the rules' facts still count */ }
   }
+  // Stage 2b: order the emails (the owner's own first, shared mailboxes last) and tie the
+  // decision-maker's contacts together — their name, role, email and direct mobile with the
+  // page each came from. A contact is never invented: no email or number means an empty string.
+  const rankOf = (v) => reader.emailRank(v, owner ? owner.name : '', name);
+  const ranked = [...emails.values()].sort((a, b) => rankOf(b.value) - rankOf(a.value));
+  let decision = null;
+  if (owner) {
+    const ownPage = owner.source || new URL(home.url).origin;
+    const phone = owner.phone || (phones.size ? [...phones.values()].find((p) => p.kind === 'mobile' && p.source === ownPage) : null)?.value || '';
+    const email = owner.email || ranked.find((e) => reader.emailRank(e.value, owner.name, name) >= 2)?.value || '';
+    decision = { name: owner.name, role: owner.role || '', email, phone, source: ownPage };
+  }
   const mobileFirst = [...phones.values()].sort((a, b) => Number(b.kind === 'mobile') - Number(a.kind === 'mobile'));
   return {
     status: 'read',
@@ -118,8 +139,9 @@ async function readSite({ browser, website, name, llm = null, aiBudget = { left:
     facts: {
       phones: mobileFirst.slice(0, 5),
       whatsapp: [...whatsapp.values()].slice(0, 3),
-      emails: [...emails.values()].slice(0, 5),
+      emails: ranked.slice(0, 5),
       owner,
+      decision,
       people: [...people.values()].slice(0, 3),
       socials,
       gst,

@@ -73,6 +73,26 @@ function pickPages(all, base, max = 5) {
   return scored.sort((a, b) => b.score - a.score).slice(0, max).map((s) => s.url);
 }
 
+/** Stage 2b: pages naming people that the usual list misses (Promoters, Our Founder, The Team…). */
+const OWNER_PAGE = /promoter|founder|proprietor|director|management|leadership|board|our[- ]?people|team|owner/i;
+function pickOwnerPages(all, base, taken = [], max = 2) {
+  const seen = new Set([...taken.map((t) => new URL(t).pathname.replace(/\/$/, '') || '/'), new URL(base).pathname.replace(/\/$/, '') || '/']);
+  const out = [];
+  for (const l of all) {
+    if (!/^https?:/i.test(l.href) || !sameSite(l.href, base)) continue;
+    const u = new URL(l.href);
+    if (/\.(pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|pptx?|mp4|mp3)$/i.test(u.pathname)) continue;
+    const p = u.pathname.replace(/\/$/, '') || '/';
+    if (seen.has(p) || p.split('/').length > 4) continue;
+    if (!OWNER_PAGE.test(`${decodeURIComponent(p)} ${l.text}`)) continue;
+    seen.add(p);
+    u.hash = '';
+    out.push(u.href);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /* ---------- phones ---------- */
 /** Indian numbers as "+91 XXXXX XXXXX"; null when it isn't one. */
 function normPhone(raw) {
@@ -116,6 +136,26 @@ function whatsappIn(linkList) {
 const EMAIL_RE = /[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})*\.[a-z]{2,24}/gi;
 const EMAIL_ONE = new RegExp(`^${EMAIL_RE.source}$`, 'i');
 const BAD_EMAIL = /(\.(png|jpe?g|gif|webp|svg|css|js)$|@(example|domain|email|yourdomain|sentry|wixpress|sentry-next)\.|^(name|your|you|user|email|test)@|noreply|no-reply|donotreply)/i;
+/** Shared mailboxes: a company desk, not the decision-maker (stage 2b). */
+const GENERIC_MAIL = /^(info|sales|contact|office|admin|support|help|hello|mail|email|team|careers|jobs|billing|orders|enquir(?:y|ies)|feedback|noreply|no[-.]?reply|postmaster|webmaster|press|hr|booking|appointments|reservations|shop|store|service|services|customercare|customerservice|accounts|marketing|salesinfo|admissions|admission|helpdesk|reception|frontdesk|front[- ]desk|counselling|counseling|general|enquiry|enquiries|query|queries)$/i;
+/**
+ * How good an email is for reaching the decision-maker (stage 2b): 3 = it carries the owner's
+ * own name (ravi@ for Ravi Kumar), 2 = person-like (meena.raghavan@), 1 = a shared mailbox,
+ * something a system generated, or an address built from the business's own name
+ * (holycrosssalem@ for Holy Cross). Used to order the emails and to pick the lead's email.
+ */
+function emailRank(email, ownerName = '', business = '') {
+  const local = String(email || '').split('@')[0].toLowerCase();
+  const parts = local.split(/[._+-]/).filter(Boolean);
+  if (!parts.length) return 1;
+  const tokens = String(ownerName || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3);
+  if (tokens.length && parts.some((p) => tokens.includes(p) || (p.length >= 4 && tokens.some((t) => t.startsWith(p) || p.startsWith(t))))) return 3;
+  const biz = String(business || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (biz.length >= 5 && local.includes(biz)) return 1;
+  if (parts.some((p) => GENERIC_MAIL.test(p))) return 1;
+  if (parts.every((p) => /^[a-z]+$/.test(p))) return 2;
+  return 1;
+}
 function cfDecode(hex) {
   try { const key = parseInt(hex.slice(0, 2), 16); let s = ''; for (let i = 2; i < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key); return s; } catch { return ''; }
 }
@@ -186,7 +226,7 @@ const ROLE = '(Proprietor|Proprietress|Founder(?:\\s*(?:&|and)\\s*(?:CEO|MD|Dire
 const roleRank = (r) => (/^(proprietor|proprietress|owner|founder|co-?\s?founder)/i.test(r) ? 3 : /^(managing director|chairman|cmd|md|ceo|chief executive|managing partner)/i.test(r) ? 2 : 1);
 const HONORIFIC = '(?:(?:Mr|Mrs|Ms|Dr|Shri|Smt|Sri|Thiru|Er|Prof)\\.?\\s+)?';
 const NAME = `${HONORIFIC}((?:[A-Z][a-z]+|[A-Z]\\.?)(?:\\s+(?:[A-Z][a-z]+|[A-Z]\\.?)){1,3})`;
-const NOT_A_NAME = /^(our|the|meet|about|team|message|from|contact|board|home|welcome|managing|director|founder|owner|chief|vision|mission|company|group|limited|private|ltd|pvt|best|quality|textiles?|services?|solutions?|industries|enterprises|traders|exports?|global|india|tamil|nadu|kerala|read|more|view|call|email|our team|why|what|how|handlooms?|mills?|exports?|fabrics?|garments?|sarees?|silks?|apparels?|fashions?|studio|store|stores|mart|centre|center|academy|institute|school|college|university|hospital|clinic|foundation|trust|association|society|council|bank|industries|corporation|ventures|holdings|technologies|systems|international|associates|agencies|works|factory|textile|weaving|retail|wholesale|foods?|restaurants?|hotels?|brands?|media|digital|labs?|pharma|motors|automobiles?|electricals?|hospitality|kitchen|cafe|bakery|bakers|sweets|jewell?ers|jewell?ery|builders|constructions?|infra|realty|properties|logistics|enterprises)\b/i;
+const NOT_A_NAME = /^(our|the|meet|about|team|message|from|contact|board|home|welcome|managing|director|founder|owner|chief|vision|mission|company|group|limited|private|ltd|pvt|best|quality|textiles?|services?|solutions?|industries|enterprises|traders|exports?|global|india|tamil|nadu|kerala|read|more|view|call|email|our team|why|what|how|handlooms?|mills?|exports?|fabrics?|garments?|sarees?|silks?|apparels?|fashions?|studio|store|stores|mart|centre|center|academy|institute|school|college|university|hospital|clinic|foundation|trust|association|society|council|bank|industries|corporation|ventures|holdings|technologies|systems|international|associates|agencies|works|factory|textile|weaving|retail|wholesale|foods?|restaurants?|hotels?|brands?|media|digital|labs?|pharma|motors|automobiles?|electricals?|hospitality|kitchen|cafe|bakery|bakers|sweets|jewell?ers|jewell?ery|builders|constructions?|infra|realty|properties|logistics|enterprises|fellowship|medicine|management|general|practice|clinical|physician|surgeon|nursing|therapy|department|specialist|consultant|diagnosis|treatment|patient|patients|governing|member|members|body|committee|trustee|trustees|panel|faculty|student|students|academic|administration|former|vice|emeritus|retired)\b/i;
 const cleanName = (n) => n.replace(/\s+/g, ' ').trim();
 const plausible = (n, business) => {
   const s = cleanName(n);
@@ -202,11 +242,17 @@ function ownersIn(text, business = '') {
   const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
   const out = [];
   const seen = new Set();
+  /** Stage 2b: when the owner's own line also gives their phone or email, keep it with them. */
+  const contactOf = (proof) => {
+    const p = phonesIn(proof, [])[0];
+    const e = emailsIn('', proof, [])[0];
+    return { ...(p ? { phone: p.value } : {}), ...(e ? { email: e } : {}) };
+  };
   const add = (name, role, proof) => {
     const n = cleanName(name), r = role.replace(/\s+/g, ' ').trim();
     if (!plausible(n, business) || seen.has(n.toLowerCase())) return;
     seen.add(n.toLowerCase());
-    out.push({ name: n, role: r, proof: proof.slice(0, 200) });
+    out.push({ name: n, role: r, proof: proof.slice(0, 200), ...contactOf(proof) });
   };
   const a = new RegExp(`${NAME}\\s*(?:,|-|–|—|\\||\\(|:)\\s*(?:the\\s+)?${ROLE}\\b`);
   const b = new RegExp(`\\b${ROLE}\\s*(?:,|-|–|—|\\||:)\\s*${NAME}`);
@@ -270,4 +316,4 @@ function extract(html, url, business = '') {
   };
 }
 
-module.exports = { htmlToText, links, pickPages, normPhone, phonesIn, whatsappIn, emailsIn, socialsIn, schemaIn, ownersIn, gstIn, qualityOf, aboutOf, extract, decode };
+module.exports = { htmlToText, links, pickPages, pickOwnerPages, normPhone, phonesIn, whatsappIn, emailsIn, emailRank, socialsIn, schemaIn, ownersIn, gstIn, qualityOf, aboutOf, extract, decode };

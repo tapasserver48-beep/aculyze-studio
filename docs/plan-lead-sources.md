@@ -63,6 +63,9 @@ direct phone** — but with **no budget** ("we need a free one").
 | First source to build? | **Apify (Google Maps actors)** | 23 Dec 2026 |
 | Budget? | **Free only** ("we need a free one") | 23 Dec 2026 |
 | Where does it show? | **Same search, one more source** | 23 Dec 2026 |
+| Google Maps rule (open point 1)? | **Option C approved by the manager** — each Apify actor its own switch, default off | 24 Dec 2026 |
+| Stage 2 path (the gate)? | **Website reader first** — strengthen our own reader for owner name/email; Apollo after | 24 Dec 2026 |
+| `APIFY_TOKEN` on Render? | **Set by the owner** | 24 Dec 2026 |
 
 ## Facts checked on 23 Dec 2026 (pricing pages)
 
@@ -162,13 +165,14 @@ the other sources still return.
 
 ## Open points
 
-1. **The manager's yes on the Google Maps rule** (options A / B / C above; **proposed: C**).
-2. **Who creates the Apify account** — free, no card, then `APIFY_TOKEN` on Render
-   (dashboard → Environment). Owner, like the other keys.
-3. **Which Google Maps actor** and its exact price per 1,000 results — decided in stage 0 by
-   the coverage test, not guessed here.
+1. ~~**The manager's yes on the Google Maps rule**~~ — **closed 24 Dec: option C approved.**
+   Build each Apify actor as its own switch, default off; the manager turns on what is allowed.
+2. **Who creates the Apify account** — done: owner created it, `APIFY_TOKEN` set on Render 24 Dec.
+3. ~~**Which Google Maps actor**~~ — closed in stage 0: `compass~crawler-google-places`,
+   $0.004 a place on the free plan.
 4. **Apollo free plan:** exact free credits and whether the free plan allows API calls —
    checked at signup in stage 2. If the API is paid-only, stage 2 falls back to the website
    reader plus a "Find in Apollo" button that opens Apollo in the employee's own browser
-   (same pattern as "Find on LinkedIn").
+   (same pattern as "Find on LinkedIn"). **Sequencing decided 24 Dec: website reader first,
+   Apollo after.**
 5. **Apify's terms and the manager's comfort** with option A — named openly, never hidden.

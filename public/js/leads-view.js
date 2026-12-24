@@ -81,6 +81,11 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       const src = safeUrl(f.owner.source);
       parts.push(`<p class="lf-owner"><span class="material-symbols-outlined" aria-hidden="true">person</span><span><strong>${esc(f.owner.name)}</strong>${f.owner.role ? `, ${esc(f.owner.role)}` : ''}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">source</a>` : ''}${f.owner.ai ? ' <span class="lf-tag">read by AI</span>' : ''}</span></p>`);
     }
+    // Stage 2b: the decision-maker's own contact, tied to their name (empty parts are skipped).
+    if (f && f.decision && (f.decision.email || f.decision.phone)) {
+      const d = f.decision;
+      parts.push(`<p class="lf-contact lf-direct"><span class="material-symbols-outlined" aria-hidden="true">alternate_email</span><span class="lf-tag">Decision-maker</span>${d.email ? link(`mailto:${d.email}`, 'mail', d.email) : ''}${d.phone ? link(telHref(d.phone), 'call', d.phone) : ''}</p>`);
+    }
     if (f && f.about && f.about.text) parts.push(`<p class="lf-about">${esc(f.about.text)}</p>`);
     if (f) {
       const chips = [];
