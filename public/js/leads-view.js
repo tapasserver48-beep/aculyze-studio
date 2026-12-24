@@ -187,10 +187,12 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     $('lfUsage').textContent = `${s.usedToday} of ${s.dailyLimit} searches used today`
       + (s.apifyUsage ? ` · Apify ${s.apifyUsage.results} of ${s.apifyUsage.cap} free results this month` : '');
     $('lfRun').disabled = state.running || s.usedToday >= s.dailyLimit;
-    const used = [s.sources.google && 'Google Places', s.sources.govt && 'the government company list', s.sources.apify && 'Apify (Google Maps)', s.sources.google ? 'the map' : 'the free map', 'web search'].filter(Boolean);
+    // Apify is really in use only when the key is set AND its actor switch is on (option C).
+    const apifyLive = !!(s.sources.apify && s.apifyActors && s.apifyActors.googleMaps);
+    const used = [s.sources.google && 'Google Places', s.sources.govt && 'the government company list', apifyLive && 'Apify (Google Maps)', s.sources.google ? 'the map' : 'the free map', 'web search'].filter(Boolean);
     $('lfSummary').textContent = `Find local businesses to call. Uses ${used.slice(0, -1).join(', ')} and ${used[used.length - 1]}, then reads each business's own website for phone, WhatsApp and owner.`;
     $('lfCreditGovt').hidden = !s.sources.govt;
-    $('lfCreditApify').hidden = !s.sources.apify;
+    $('lfCreditApify').hidden = !apifyLive;
     const box = $('lfSettings');
     box.hidden = !s.canEdit;
     if (s.canEdit) {
@@ -198,6 +200,10 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       f.dailyLimit.value = s.dailyLimit;
       f.about.value = s.about || '';
       f.linkedinFromSearch.checked = !!s.linkedinFromSearch;
+      // Option C: one switch per Apify actor, only when the Apify key is set.
+      const row = $('lfApifyActorRow');
+      row.hidden = !s.sources.apify;
+      f.apifyGoogleMaps.checked = !!(s.apifyActors && s.apifyActors.googleMaps);
       loadDnc();
     }
   }
@@ -549,7 +555,10 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     e.preventDefault();
     const f = e.currentTarget;
     try {
-      await leadsSaveSettings({ dailyLimit: Number(f.dailyLimit.value), about: f.about.value, linkedinFromSearch: f.linkedinFromSearch.checked });
+      await leadsSaveSettings({
+        dailyLimit: Number(f.dailyLimit.value), about: f.about.value, linkedinFromSearch: f.linkedinFromSearch.checked,
+        ...(state.settings && state.settings.sources.apify ? { apifyActors: { googleMaps: f.apifyGoogleMaps.checked } } : {}),
+      });
       toast('Lead finder settings saved', 'success');
       await loadSettings();
     } catch (err) { toast(err.message || 'The settings could not be saved', 'error'); }

@@ -116,8 +116,10 @@ async function runSearch({ dataDir, user, what, where, area = '', note = '', peo
     } catch (err) { notes.push('The government company list could not be read this time.'); }
   }
   // Apify (plan: docs/plan-lead-sources.md, stage 1): Google Maps businesses on the free plan.
-  // Only with APIFY_TOKEN; a failure or the month's cap is a note/skip, never a failed search.
-  if (env.APIFY_TOKEN) {
+  // Only with APIFY_TOKEN and the actor's own switch on (option C, default per settings);
+  // a failure or the month's cap is a note/skip, never a failed search.
+  const apifyActors = store.getSettings(dataDir).apifyActors || {};
+  if (env.APIFY_TOKEN && apifyActors.googleMaps) {
     onProgress({ step: 'apify', message: 'Asking Apify for Google Maps businesses…' });
     try {
       const a = await apify.fromApify({ dataDir, what, where, area, token: env.APIFY_TOKEN, fetchImpl, now });

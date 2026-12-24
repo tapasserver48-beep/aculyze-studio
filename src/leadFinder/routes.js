@@ -201,6 +201,8 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
       linkedinFromSearch: s.linkedinFromSearch,
       canEdit: LEADERS.includes(req.user.role),
       sources: { google: !!env.GOOGLE_PLACES_KEY, govt: !!env.DATA_GOV_IN_KEY, apify: apifyOn, map: true, web: !!searchProvider, websites: true, ai: !!llm },
+      // Option C: each Apify actor its own switch (admins change them; everyone sees on/off).
+      apifyActors: s.apifyActors,
       // The month's Apify numbers are for admins and founders; everyone else only sees on/off.
       ...(apifyOn && LEADERS.includes(req.user.role) ? { apifyUsage: apify.usage(dataDir) } : {}),
     });

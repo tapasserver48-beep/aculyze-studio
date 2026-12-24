@@ -243,7 +243,7 @@ const searchProvider = {
     assert.strictEqual((await call('PUT', '/api/leads/settings', boss, { dailyLimit: 99 })).status, 403);
     assert.strictEqual((await call('PUT', '/api/leads/settings', admin, { dailyLimit: 0 })).status, 400);
     const ok = await call('PUT', '/api/leads/settings', admin, { dailyLimit: 3, about: '  We sell billing software to shops.  ', role: 'founder', evil: 1 });
-    assert.deepStrictEqual(ok.body, { dailyLimit: 3, about: 'We sell billing software to shops.', linkedinFromSearch: false });
+    assert.deepStrictEqual(ok.body, { dailyLimit: 3, about: 'We sell billing software to shops.', linkedinFromSearch: false, apifyActors: { googleMaps: true } });
     const s = (await call('GET', '/api/leads/settings', asha)).body;
     assert.deepStrictEqual([s.dailyLimit, s.usedToday, s.canEdit, s.sources], [3, 2, false, { google: false, govt: false, apify: false, map: true, web: true, websites: true, ai: false }]);
     assert.strictEqual((await call('GET', '/api/leads/settings', admin)).body.canEdit, true);

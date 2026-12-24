@@ -35,7 +35,9 @@ const STATUSES = ['new', 'called', 'interested', 'demo', 'won', 'lost', 'not_int
 const OLD_STATUS = { contacted: 'called' };
 const MAX_DNC = 5000;
 const MAX_ACTIVITY = 5000;
-const DEFAULT_SETTINGS = { dailyLimit: 20, about: '', linkedinFromSearch: false };
+const DEFAULT_SETTINGS = { dailyLimit: 20, about: '', linkedinFromSearch: false, apifyActors: { googleMaps: true } };
+/** Which Apify actors may be switched, and their default (option C, manager approved 24 Dec 2026). */
+const APIFY_ACTORS = ['googleMaps'];
 // Stage 3b-2 (owner decision): a person gets at most 25 new leads a day, India time.
 const DAILY_CAP = 25;
 const MAX_POOL = 1000;
@@ -138,11 +140,16 @@ function countGivenToday(dataDir, userId, now = Date.now()) {
 const settingsFile = (dataDir) => path.join(dataDir, 'lead-finder', 'settings.json');
 function getSettings(dataDir) {
   const s = docstore.readJson(dataDir, settingsFile(dataDir), null) || {};
+  const actors = { ...DEFAULT_SETTINGS.apifyActors };
+  if (s.apifyActors && typeof s.apifyActors === 'object') {
+    for (const k of APIFY_ACTORS) if (typeof s.apifyActors[k] === 'boolean') actors[k] = s.apifyActors[k];
+  }
   return {
     ...DEFAULT_SETTINGS,
     ...(Number.isInteger(s.dailyLimit) ? { dailyLimit: s.dailyLimit } : {}),
     ...(typeof s.about === 'string' ? { about: s.about } : {}),
     ...(typeof s.linkedinFromSearch === 'boolean' ? { linkedinFromSearch: s.linkedinFromSearch } : {}),
+    apifyActors: actors,
   };
 }
 /** What the browsing agent may change on a lead (stage 2a). Anything else in `patch` is ignored. */
@@ -177,6 +184,17 @@ function saveSettings(dataDir, body) {
   if (body && body.linkedinFromSearch !== undefined) {
     if (typeof body.linkedinFromSearch !== 'boolean') return { error: 'The LinkedIn switch must be on or off.' };
     next.linkedinFromSearch = body.linkedinFromSearch;
+  }
+  // Option C (manager approved 24 Dec 2026): each Apify actor its own switch, known keys only.
+  if (body && body.apifyActors !== undefined) {
+    if (!body.apifyActors || typeof body.apifyActors !== 'object' || Array.isArray(body.apifyActors)) return { error: 'The Apify switches must be on or off.' };
+    const actors = { ...next.apifyActors };
+    for (const k of Object.keys(body.apifyActors)) {
+      if (!APIFY_ACTORS.includes(k)) continue; // unknown actor: ignored, never stored
+      if (typeof body.apifyActors[k] !== 'boolean') return { error: 'The Apify switches must be on or off.' };
+      actors[k] = body.apifyActors[k];
+    }
+    next.apifyActors = actors;
   }
   docstore.writeJson(dataDir, settingsFile(dataDir), next);
   return { settings: next };
@@ -449,4 +467,4 @@ function coversTerritory(territory, lead) {
 module.exports = { updateWork, moveLead, deleteLead, listDnc, addDnc, removeDnc, logActivity, activityOf, listActivity,
   getTerritories, saveTerritory, countOpen, countGivenToday, DAILY_CAP,
   listPool, addToPool, poolLead, giveFromPool, coversTerritory,
-  saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS };
+  saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS, APIFY_ACTORS };

@@ -194,8 +194,8 @@ const TOKEN_ENV = { APIFY_TOKEN: 'test-apify-key' };
   app.use('/api/leads-a', createLeadFinderRouter({ dataDir, searchProvider, fetchImpl: fakeFetch, env: TOKEN_ENV, browserOptions }));
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, url, as) => {
-    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(as ? { 'X-Test-User': as.id } : {}) } });
+  const call = async (method, url, as, body) => {
+    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(as ? { 'X-Test-User': as.id } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     return { status: r.status, body: await r.json().catch(() => ({})) };
   };
 
@@ -213,6 +213,35 @@ const TOKEN_ENV = { APIFY_TOKEN: 'test-apify-key' };
       'an admin sees how much of the free allowance is used',
     );
     assert.match(mine.apifyUsage.month, /^\d{4}-\d{2}$/);
+  });
+
+  await test('option C: each Apify actor is its own switch; off means Apify is never asked', async () => {
+    // The last test left usage at the cap; reset it so this test proves the switch, not the cap.
+    const docstore = require('../src/db/docstore');
+    docstore.writeJson(dataDir, path.join(dataDir, 'lead-finder', 'apify-usage.json'), { month: apify.monthKey(), results: 0 });
+    assert.strictEqual(apify.usage(dataDir).capReached, false);
+    // Everyone sees the switches; only admins can change them.
+    const seen = (await call('GET', '/api/leads-a/settings', asha)).body;
+    assert.deepStrictEqual(seen.apifyActors, { googleMaps: true }, 'the default is on (owner, 24 Dec)');
+    assert.strictEqual((await call('PUT', '/api/leads-a/settings', asha, { apifyActors: { googleMaps: false } })).status, 403, 'an employee cannot change switches');
+    // Bad values are refused; unknown actors are ignored, never stored.
+    assert.strictEqual((await call('PUT', '/api/leads-a/settings', admin, { apifyActors: 'yes' })).status, 400);
+    assert.strictEqual((await call('PUT', '/api/leads-a/settings', admin, { apifyActors: { googleMaps: 'on' } })).status, 400);
+    const unknown = (await call('PUT', '/api/leads-a/settings', admin, { apifyActors: { evilActor: true } })).body;
+    assert.deepStrictEqual(unknown.apifyActors, { googleMaps: true }, 'an unknown actor key is ignored');
+    // Turn the actor off: the search runs and never calls Apify, with no warning.
+    const off = (await call('PUT', '/api/leads-a/settings', admin, { apifyActors: { googleMaps: false } })).body;
+    assert.deepStrictEqual(off.apifyActors, { googleMaps: false });
+    const starts = apifyStarts.length;
+    const r = await service.runSearch({ dataDir, user: { id: 'user-kavi' }, what: 'textile shops', where: 'Coimbatore', searchProvider, fetchImpl: fakeFetch, env: TOKEN_ENV });
+    assert.strictEqual(apifyStarts.length, starts, 'switch off: no Apify run');
+    assert.ok(!r.notes.some((n) => /Apify/.test(n)), 'switch off is silent: ' + JSON.stringify(r.notes));
+    assert.ok(r.leads.length >= 1, 'the other sources still return');
+    // Turn it back on: Apify is asked again.
+    const on = (await call('PUT', '/api/leads-a/settings', admin, { apifyActors: { googleMaps: true } })).body;
+    assert.deepStrictEqual(on.apifyActors, { googleMaps: true });
+    await service.runSearch({ dataDir, user: { id: 'user-kavi' }, what: 'clinics', where: 'Kochi', searchProvider, fetchImpl: fakeFetch, env: TOKEN_ENV });
+    assert.strictEqual(apifyStarts.length, starts + 1, 'switch on: Apify is asked again');
     server.close();
   });
 
