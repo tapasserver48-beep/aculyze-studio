@@ -138,11 +138,12 @@ function rowToUser(row) {
     managerId: row.manager_id || undefined,
     permissions: row.permissions && typeof row.permissions === 'object' ? row.permissions : {},
     pw: { algo: row.pw_algo, salt: row.pw_salt, hash: row.pw_hash },
+    sessionVersion: Number(row.session_version) || 0,
     createdAt: Number(row.created_at) || 0,
   };
 }
 
-const USER_COLS = 'id, name, email, role, manager_id, permissions, pw_algo, pw_salt, pw_hash, created_at';
+const USER_COLS = 'id, name, email, role, manager_id, permissions, pw_algo, pw_salt, pw_hash, session_version, created_at';
 
 async function pgFindById(id) {
   const { rows } = await pg.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -157,7 +158,7 @@ async function pgFindByEmail(email) {
 async function pgInsertUser(user) {
   await pg.query(
     `INSERT INTO users (${USER_COLS})
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (id) DO NOTHING`,
     [
       user.id,
@@ -169,6 +170,7 @@ async function pgInsertUser(user) {
       user.pw.algo,
       user.pw.salt,
       user.pw.hash,
+      user.sessionVersion || 0,
       user.createdAt,
     ]
   );
@@ -257,6 +259,7 @@ async function createUser(dataDir, { name, email, password, uid, role, permissio
     role: role || 'employee',
     permissions: normalizePermissions(permissions),
     pw: { algo: 'scrypt', salt, hash },
+    sessionVersion: 0,
     createdAt: Date.now(),
   };
 
@@ -358,6 +361,26 @@ async function updateUser(dataDir, userId, updates) {
   return publicUser(user);
 }
 
+/** Invalidate every currently issued session for one account. */
+async function revokeUserSessions(dataDir, userId) {
+  if (pg.enabled()) {
+    const { rows } = await pg.query(
+      'UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = $1 RETURNING session_version',
+      [userId]
+    );
+    if (!rows[0]) return null;
+    await reloadDirectory();
+    return Number(rows[0].session_version) || 0;
+  }
+
+  const doc = readJsonDoc(dataDir);
+  const user = doc.users.find((u) => u.id === userId);
+  if (!user) return null;
+  user.sessionVersion = (Number(user.sessionVersion) || 0) + 1;
+  writeDoc(dataDir, doc);
+  return user.sessionVersion;
+}
+
 /** Delete a user (admin use). */
 async function deleteUser(dataDir, userId) {
   if (pg.enabled()) {
@@ -401,6 +424,7 @@ async function migrateToPostgres(dataDir) {
           managerId: u.managerId,
           permissions: normalizePermissions(u.permissions),
           pw: u.pw,
+          sessionVersion: Number(u.sessionVersion) || 0,
           createdAt: u.createdAt || Date.now(),
         });
         migrated += 1;
@@ -431,5 +455,6 @@ module.exports = {
   listUsers,
   updateUser,
   deleteUser,
+  revokeUserSessions,
   migrateToPostgres,
 };

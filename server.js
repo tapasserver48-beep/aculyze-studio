@@ -32,6 +32,11 @@ const { createTasksRouter } = require('./src/tasks/routes');
 const { createAgentsRouter } = require('./src/agents/routes');
 const { createChiefOfStaffRouter } = require('./src/chiefOfStaff/routes');
 const { attachChatRealtime } = require('./src/chat/realtime');
+const { parseAllowedOrigins, validateRuntimeConfig } = require('./src/config/runtime');
+
+const runtimeConfig = validateRuntimeConfig(process.env);
+if (runtimeConfig.errors.length) throw new Error(runtimeConfig.errors.join(' '));
+for (const warning of runtimeConfig.warnings) console.warn(`[config] ${warning}`);
 
 // Dual-stack hosts (e.g. Render) can hand an outbound fetch a broken IPv6
 // route first, which surfaces as a bare "fetch failed". Prefer IPv4; Node's
@@ -108,7 +113,27 @@ const voiceProvider =
       })
     : null;
 
-app.use(cors());
+const allowedOrigins = new Set(parseAllowedOrigins(process.env.ALLOWED_ORIGINS));
+
+// Same-origin requests need no CORS header. Cross-origin browser access is
+// opt-in per deployment, so a customer VPS can expose only its own domain.
+app.use(cors({
+  credentials: true,
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(String(origin).replace(/\/$/, ''))) return callback(null, true);
+    return callback(null, false);
+  },
+}));
+// Small, non-breaking browser hardening baseline. CSP is intentionally not
+// added here yet because the existing app loads several configurable assets
+// and integrations; it needs a separate browser verification stage.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+  next();
+});
 // WhatsApp webhooks are signed over the exact bytes Meta sent, so that path
 // keeps its raw body (express.json then skips it). Router: /api/whatsapp below.
 app.use('/api/whatsapp/webhook', express.raw({ type: '*/*', limit: '2mb' }));
@@ -1201,7 +1226,10 @@ app.get('/api/sales/records', requirePage('sales'), async (req, res) => {
 // /api/auth → register/login/logout/me + signed httpOnly session cookie.
 // /api/inbox → threads/messages/read, all bound to the signed-in account.
 // /api/chat  → departments/channels/messages (SQLite) + /ws/chat push layer.
-app.use('/api/auth', createAuthRouter({ dataDir: DATA_DIR }));
+app.use('/api/auth', createAuthRouter({
+  dataDir: DATA_DIR,
+  allowPublicRegistration: String(process.env.ALLOW_PUBLIC_REGISTRATION || 'false').toLowerCase() === 'true',
+}));
 app.use('/api/inbox', createInboxRouter({ dataDir: DATA_DIR }));
 app.use('/api/employees', createEmployeesRouter({ dataDir: DATA_DIR }));
 app.use('/api/tasks', createTasksRouter({ dataDir: DATA_DIR }));

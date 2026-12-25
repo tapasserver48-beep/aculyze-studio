@@ -723,6 +723,11 @@ export async function adminDeleteUser(id) {
   return authRequest(`/api/auth/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+/** POST /api/auth/users/:id/sessions/revoke — revoke every active session. */
+export async function adminRevokeUserSessions(id) {
+  return authRequest(`/api/auth/users/${encodeURIComponent(id)}/sessions/revoke`, { method: 'POST' });
+}
+
 /** GET /api/auth/users/:id/permissions ? { role, permissions, pages }. */
 export async function adminGetPermissions(id) {
   return authRequest(`/api/auth/users/${encodeURIComponent(id)}/permissions`);

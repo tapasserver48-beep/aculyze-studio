@@ -6,7 +6,7 @@
  * is as it was; top-level work runs in the start function(s), which aculyze-studio.js calls at
  * the same point as before.
  */
-import { adminCreateUser, adminDeleteUser, adminListUsers, adminPages, adminSetPermissions, adminUpdateUser, employeesInitialize, employeesList } from '../api.js';
+import { adminCreateUser, adminDeleteUser, adminListUsers, adminPages, adminRevokeUserSessions, adminSetPermissions, adminUpdateUser, employeesInitialize, employeesList } from '../api.js';
 import { refreshMenu } from '../shell.js';
 import { labelCells } from '../work-ui.js';
 import { applyAuthUser, authState } from './auth.js';
@@ -212,6 +212,14 @@ export function adminRenderUsers() {
     permBtn.addEventListener('click', () => adminOpenMatrix(u));
     tdActions.appendChild(permBtn);
 
+    const revokeBtn = document.createElement('button');
+    revokeBtn.type = 'button';
+    revokeBtn.className = 'utility-secondary';
+    revokeBtn.textContent = 'Sign out all';
+    revokeBtn.setAttribute('aria-label', `Sign out all sessions for ${u.name || u.email}`);
+    revokeBtn.addEventListener('click', () => adminRevokeSessionsFlow(u));
+    tdActions.appendChild(revokeBtn);
+
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'tm-danger-link';
@@ -274,6 +282,22 @@ export async function adminDeleteUserFlow(user) {
     await adminLoad();
   } catch (err) {
     toast((err && err.message) || 'Could not delete user', 'error');
+  }
+}
+
+export async function adminRevokeSessionsFlow(user) {
+  const confirmed = await showAppConfirm({
+    title: `Sign out ${user.name || user.email} everywhere?`,
+    detail: 'All active sessions for this person will stop working. They can sign in again with their password.',
+    okLabel: 'Sign out all',
+    cancelLabel: 'Cancel',
+  });
+  if (!confirmed) return;
+  try {
+    await adminRevokeUserSessions(user.id);
+    toast(`Signed out ${user.name || user.email} on all devices`, 'info');
+  } catch (err) {
+    toast((err && err.message) || 'Could not revoke sessions', 'error');
   }
 }
 

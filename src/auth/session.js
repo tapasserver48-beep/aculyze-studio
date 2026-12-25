@@ -67,22 +67,31 @@ function parseCookies(req) {
 }
 
 /** Mint `<uid>.<exp>.<sig>` for a logged-in account. */
-function signSession(dataDir, uid) {
+function signSession(dataDir, uid, sessionVersion = 0) {
   if (!UID_RE.test(String(uid || ''))) throw new Error('Invalid user id');
   const exp = Date.now() + SESSION_TTL_MS;
   const payload = `${uid}.${exp}`;
-  const sig = crypto.createHmac('sha256', getKey(dataDir)).update(payload).digest('base64url');
+  const version = Number.isInteger(Number(sessionVersion)) && Number(sessionVersion) >= 0 ? Number(sessionVersion) : 0;
+  const sig = crypto.createHmac('sha256', getKey(dataDir)).update(`${payload}.${version}`).digest('base64url');
   return `${payload}.${sig}`;
 }
 
 /** Returns the uid when the token is authentic and unexpired, else null. */
-function verifySession(dataDir, token) {
+function sessionUid(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3 || !UID_RE.test(parts[0])) return null;
+  return parts[0];
+}
+
+/** Returns the uid when the token is authentic and unexpired, else null. */
+function verifySession(dataDir, token, sessionVersion = 0) {
   const parts = String(token || '').split('.');
   if (parts.length !== 3) return null;
   const [uid, expStr, sig] = parts;
   if (!UID_RE.test(uid)) return null;
   const payload = `${uid}.${expStr}`;
-  const expect = crypto.createHmac('sha256', getKey(dataDir)).update(payload).digest('base64url');
+  const version = Number.isInteger(Number(sessionVersion)) && Number(sessionVersion) >= 0 ? Number(sessionVersion) : 0;
+  const expect = crypto.createHmac('sha256', getKey(dataDir)).update(`${payload}.${version}`).digest('base64url');
   const a = Buffer.from(String(sig));
   const b = Buffer.from(expect);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -101,8 +110,8 @@ function sessionCookieOptions(req, maxAge = SESSION_TTL_MS) {
   };
 }
 
-function setSessionCookie(dataDir, req, res, uid) {
-  res.cookie(SESSION_COOKIE, signSession(dataDir, uid), sessionCookieOptions(req));
+function setSessionCookie(dataDir, req, res, uid, sessionVersion = 0) {
+  res.cookie(SESSION_COOKIE, signSession(dataDir, uid, sessionVersion), sessionCookieOptions(req));
 }
 
 function clearSessionCookie(dataDir, req, res) {
@@ -120,12 +129,14 @@ function attachAuth(dataDir) {
     // before next(): anonymous requests still fall through untouched.
     Promise.resolve()
       .then(() => {
-        const uid = verifySession(dataDir, parseCookies(req)[SESSION_COOKIE]);
+        const token = parseCookies(req)[SESSION_COOKIE];
+        const uid = sessionUid(token);
         if (!uid) return null;
         // Lazy require avoids a store↔session require cycle.
         const { findById, publicUser } = require('./store');
         return findById(dataDir, uid).then((user) => {
           if (user) {
+            if (verifySession(dataDir, token, user.sessionVersion || 0) !== uid) return null;
             req.user = publicUser(user);
             req.authUid = uid;
           }
@@ -149,6 +160,7 @@ module.exports = {
   attachAuth,
   requireUser,
   signSession,
+  sessionUid,
   verifySession,
   setSessionCookie,
   clearSessionCookie,

@@ -197,7 +197,7 @@ function createGoogleAuth({ dataDir }) {
         });
       }
 
-      setSessionCookie(dataDir, req, res, user.id);
+      setSessionCookie(dataDir, req, res, user.id, user.sessionVersion);
       res.redirect('/?auth=google');
     } catch (err) {
       const code = err && err.code && ERROR_COPY[err.code] ? err.code : 'failed';

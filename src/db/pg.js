@@ -77,11 +77,13 @@ async function ensureSchema() {
       pw_algo     TEXT NOT NULL DEFAULT '',
       pw_salt     TEXT NOT NULL DEFAULT '',
       pw_hash     TEXT NOT NULL DEFAULT '',
+      session_version BIGINT NOT NULL DEFAULT 0,
       created_at  BIGINT NOT NULL DEFAULT 0
     )
   `);
   // Existing databases predate the permissions column — add it in place.
   await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '{}'`);
+  await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0`);
   // Emails are stored lower-cased by the auth store, so a plain unique index
   // matches the application-level duplicate check.
   await query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (email)');

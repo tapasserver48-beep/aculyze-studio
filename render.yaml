@@ -46,6 +46,9 @@ services:
         value: disabled
       - key: HOSTING_ENV
         value: render
+      # Comma-separated official browser origins for this deployment.
+      - key: ALLOWED_ORIGINS
+        sync: false
       # Executive check-ins and Automations run on this clock (Render is UTC).
       - key: APP_TIMEZONE
         value: Asia/Kolkata

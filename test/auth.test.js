@@ -92,7 +92,8 @@ const realNow = Date.now;
   const app = express();
   app.use(express.json());
   app.use(session.attachAuth(dataDir));
-  app.use('/api/auth', createAuthRouter({ dataDir }));
+  app.use('/api/auth', createAuthRouter({ dataDir, allowPublicRegistration: true }));
+  app.use('/api/auth-default', createAuthRouter({ dataDir }));
   app.get('/api/private', session.requireUser, (req, res) => res.json({ id: req.user.id }));
   const server = app.listen(0);
   const call = async (method, url, { cookie, body } = {}) => {
@@ -104,6 +105,11 @@ const realNow = Date.now;
   const cookieOf = (r) => (r.setCookie.match(/zara_session=[^;]*/) || [''])[0];
 
   let cookie;
+  await test('public registration is disabled by default', async () => {
+    const r = await call('POST', '/api/auth-default/register', { body: { name: 'Public', email: 'public@x.test', password: 'Password123!' } });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.body.code, 'registration_disabled');
+  });
   await test('register signs the new person in with an httpOnly cookie', async () => {
     const r = await call('POST', '/api/auth/register', { body: { name: 'Ravi', email: 'ravi@x.test', password: 'Password123!' } });
     assert.strictEqual(r.status, 201);
@@ -137,6 +143,30 @@ const realNow = Date.now;
     const r = await call('POST', '/api/auth/logout', { cookie });
     assert.strictEqual(r.status, 200);
     assert.match(r.setCookie, /zara_session=;/);
+  });
+
+  await test('an administrator can revoke all sessions for a user', async () => {
+    const user = await store.createUser(dataDir, { name: 'Session User', email: 'session-user@x.test', password: 'Password123!' });
+    const token = session.signSession(dataDir, user.id, user.sessionVersion);
+    assert.strictEqual(session.verifySession(dataDir, token, user.sessionVersion), user.id);
+    const version = await store.revokeUserSessions(dataDir, user.id);
+    assert.strictEqual(version, 1);
+    assert.strictEqual(session.verifySession(dataDir, token, version), null);
+    const fresh = await store.findById(dataDir, user.id);
+    const freshToken = session.signSession(dataDir, fresh.id, fresh.sessionVersion);
+    assert.strictEqual(session.verifySession(dataDir, freshToken, fresh.sessionVersion), fresh.id);
+    assert.strictEqual((await call('GET', '/api/private', { cookie: `zara_session=${freshToken}` })).status, 200);
+  });
+
+  await test('failed logins are throttled after repeated attempts', async () => {
+    const email = 'throttle@x.test';
+    for (let i = 0; i < 5; i++) {
+      const r = await call('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } });
+      assert.strictEqual(r.status, 401);
+    }
+    const blocked = await call('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } });
+    assert.strictEqual(blocked.status, 429);
+    assert.strictEqual(blocked.body.code, 'too_many_attempts');
   });
 
   server.close();

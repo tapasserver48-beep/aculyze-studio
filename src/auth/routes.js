@@ -1,7 +1,7 @@
 /**
  * /api/auth — local login for Aculyze Studio.
  *
- *   POST /api/auth/register  { name, email, password } → 201 { user }
+ *   POST /api/auth/register  { name, email, password } → 201 { user } when explicitly enabled
  *   POST /api/auth/login     { email, password }       → 200 { user }
  *   POST /api/auth/logout                             → 200 { ok }
  *   GET  /api/auth/me                                 → 200 { user: {…}|null }
@@ -29,7 +29,8 @@ const {
   authError,
   listUsers,
   updateUser,
-  deleteUser
+  deleteUser,
+  revokeUserSessions
 } = require('./store');
 const {
   requireUser,
@@ -54,6 +55,39 @@ const { createGoogleAuth } = require('./google');
 function createAuthRouter(options = {}) {
   const router = express.Router();
   const dataDir = options.dataDir;
+  const allowPublicRegistration = String(options.allowPublicRegistration ?? process.env.ALLOW_PUBLIC_REGISTRATION ?? 'false').toLowerCase() === 'true';
+  const loginAttempts = new Map();
+  const MAX_LOGIN_FAILURES = 5;
+  const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+  function loginKey(req, email) {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    return `${ip}|${String(email || '').trim().toLowerCase().slice(0, 254)}`;
+  }
+
+  function blockedLogin(key) {
+    const record = loginAttempts.get(key);
+    if (!record || Date.now() >= record.resetAt) {
+      loginAttempts.delete(key);
+      return false;
+    }
+    return record.failures >= MAX_LOGIN_FAILURES;
+  }
+
+  function recordLoginFailure(key) {
+    const now = Date.now();
+    const current = loginAttempts.get(key);
+    const record = !current || now >= current.resetAt
+      ? { failures: 0, resetAt: now + LOGIN_WINDOW_MS }
+      : current;
+    record.failures += 1;
+    loginAttempts.set(key, record);
+    return Math.max(1, Math.ceil((record.resetAt - now) / 1000));
+  }
+
+  function clearLoginFailures(key) {
+    loginAttempts.delete(key);
+  }
 
   // The login screen posts JSON with no cookies attached on purpose — never
   // to forward-cache an old session onto a fresh login response.
@@ -77,6 +111,9 @@ function createAuthRouter(options = {}) {
   };
 
   router.post('/register', wrap(async (req, res) => {
+    if (!allowPublicRegistration) {
+      throw authError(403, 'registration_disabled', 'Account creation is managed by an administrator.');
+    }
     const body = req.body || {};
     const user = await createUser(dataDir, {
       name: body.name,
@@ -86,17 +123,25 @@ function createAuthRouter(options = {}) {
       // already collected here (integrations, LMS connection) carries over.
       uid: String(req.headers.cookie || '').includes('zara_uid') ? ensureUid(req, res) : undefined,
     });
-    setSessionCookie(dataDir, req, res, user.id);
+    setSessionCookie(dataDir, req, res, user.id, user.sessionVersion);
     res.status(201).json({ user: publicUser(user) });
   }));
 
   router.post('/login', wrap(async (req, res) => {
     const body = req.body || {};
+    const key = loginKey(req, body.email);
+    if (blockedLogin(key)) {
+      res.set('Retry-After', String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
+      throw authError(429, 'too_many_attempts', 'Too many unsuccessful sign-in attempts. Try again later.');
+    }
     const user = await authenticate(dataDir, body.email, body.password);
     if (!user) {
+      const retryAfter = recordLoginFailure(key);
+      if (blockedLogin(key)) res.set('Retry-After', String(retryAfter));
       throw authError(401, 'invalid_credentials', 'Wrong email or password.');
     }
-    setSessionCookie(dataDir, req, res, user.id);
+    clearLoginFailures(key);
+    setSessionCookie(dataDir, req, res, user.id, user.sessionVersion);
     res.json({ user: publicUser(user) });
   }));
 
@@ -303,6 +348,20 @@ function createAuthRouter(options = {}) {
 
     const user = await updateUser(dataDir, req.params.id, updates);
     res.json({ user });
+  }));
+
+  // Revoke all active sessions for a user without deleting the account.
+  router.post('/users/:id/sessions/revoke', ...adminOnly, wrap(async (req, res) => {
+    const { findById } = require('./store');
+    const target = await findById(dataDir, req.params.id);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found', code: 'not_found' });
+    }
+    if (!canManageTarget(req.user.role, target.role)) {
+      return res.status(403).json({ error: 'You cannot revoke sessions for a user above your role.', code: 'forbidden' });
+    }
+    const sessionVersion = await revokeUserSessions(dataDir, req.params.id);
+    res.json({ ok: true, userId: req.params.id, sessionVersion });
   }));
 
   // Read a user's raw permission overrides + resolved pages.
