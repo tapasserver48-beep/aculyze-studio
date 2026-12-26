@@ -298,9 +298,9 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   $('lfPoolList').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
-    const li = b.closest('li[data-id]');
-    if (!li) return;
-    const lead = state.pool.find((l) => l.id === li.dataset.id);
+    const row = b.closest('tr[data-id]');
+    if (!row) return;
+    const lead = state.pool.find((l) => l.id === row.dataset.id);
     if (!lead) return;
     b.disabled = true;
     try {
@@ -312,7 +312,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
         await leadsPoolTake(lead.id);
         toast(`${lead.name} is in your leads`, 'success');
       } else {
-        const to = li.querySelector('select[data-act="poolTo"]').value;
+        const to = row.querySelector('select[data-act="poolTo"]').value;
         const { lead: given } = await leadsPoolAssign(lead.id, to);
         toast(`${lead.name} given to ${given.ownerName}`, 'success');
       }
@@ -323,8 +323,8 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   $('lfLeads').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act="outreach"], button[data-act="pipeline"], button[data-act="delete"]');
     if (!b) return;
-    const li = b.closest('li[data-id]');
-    const lead = state.leads.find((x) => x.id === li?.dataset.id);
+    const row = b.closest('tr[data-id]');
+    const lead = state.leads.find((x) => x.id === row?.dataset.id);
     if (!lead) return;
     b.disabled = true;
     try {

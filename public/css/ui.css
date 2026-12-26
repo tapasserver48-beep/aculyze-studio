@@ -1474,6 +1474,7 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 
 /* Lead Finder spreadsheet view: dense rows with clear grid lines and a mobile scroll frame. */
 .lf-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.lf-table-host { min-width: 0; }
 .lf-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: var(--text-sm); }
 .lf-table th, .lf-table td { padding: 10px 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 .lf-table th:last-child, .lf-table td:last-child { border-right: 0; }
