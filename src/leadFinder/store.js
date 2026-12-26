@@ -453,6 +453,16 @@ function giveFromPool(dataDir, leadId, toId, now = Date.now()) {
   return lead;
 }
 
+/** Permanently remove an unowned lead from the team pool. */
+function deletePoolLead(dataDir, leadId) {
+  const entries = readPool(dataDir);
+  const i = entries.findIndex((l) => l.id === leadId);
+  if (i < 0) return null;
+  const [lead] = entries.splice(i, 1);
+  writePool(dataDir, entries);
+  return lead;
+}
+
 /** The same patch as updateLead, for a lead sitting in the pool (the website reader's facts). */
 function updatePoolLead(dataDir, leadId, patch, now = Date.now()) {
   const entries = readPool(dataDir);
@@ -509,4 +519,4 @@ function coversTerritory(territory, lead) {
 module.exports = { updateWork, moveLead, deleteLead, listDnc, addDnc, removeDnc, logActivity, activityOf, listActivity,
   getTerritories, saveTerritory, countOpen, countGivenToday, DAILY_CAP,
   listPool, addToPool, poolLead, giveFromPool, coversTerritory,
-  saveSearch, saveImportedLead, updateLead, setHandoff, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS, APIFY_ACTORS };
+  saveSearch, saveImportedLead, updateLead, setHandoff, deletePoolLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS, APIFY_ACTORS };

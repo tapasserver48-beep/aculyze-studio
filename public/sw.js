@@ -10,7 +10,7 @@
  *     are stale-while-revalidate.
  * Bump CACHE to force a refresh of the precached shell.
  */
-const CACHE = 'aculyze-v45'; // v4: Lead Finder source integration and handoff actions
+const CACHE = 'aculyze-v46'; // v4: Lead Finder spreadsheet table and delete actions
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

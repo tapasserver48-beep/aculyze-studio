@@ -272,6 +272,9 @@ const fakeFetch2 = async (url) => {
     assert.strictEqual((await call('POST', `/api/leads/pool/${pool2[1].id}/assign`, maya, { to: ravi.id })).status, 400, 'Ravi is not in her team');
     assert.strictEqual((await call('POST', '/api/leads/pool/nope/take', ravi)).status, 404);
     assert.strictEqual((await call('POST', `/api/leads/pool/${pool2[2].id}/assign`, maya, { to: 'ghost' })).status, 400);
+    const removeFromPool = pool2[3];
+    assert.strictEqual((await call('DELETE', `/api/leads/${removeFromPool.id}`, ravi)).status, 200, 'a visible team member can delete a pool lead');
+    assert.ok(!store.listPool(dataDir).some((l) => l.id === removeFromPool.id), 'the pool lead is permanently removed');
 
     // The team panel shows today's count next to the open leads.
     const terr = (await call('GET', '/api/leads/territories', maya)).body;

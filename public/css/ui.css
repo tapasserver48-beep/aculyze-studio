@@ -1471,3 +1471,25 @@ button.sh-hbar:not(:disabled):hover, button.sh-hbar[aria-expanded="true"] { back
 .lf-pool-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .lf-pool-to { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-sub); }
 .lf-pool-to select { min-height: var(--control-h); padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
+
+/* Lead Finder spreadsheet view: dense rows with clear grid lines and a mobile scroll frame. */
+.lf-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.lf-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: var(--text-sm); }
+.lf-table th, .lf-table td { padding: 10px 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.lf-table th:last-child, .lf-table td:last-child { border-right: 0; }
+.lf-table tbody tr:last-child td { border-bottom: 0; }
+.lf-table th { background: var(--surface-2); color: var(--text-sub); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+.lf-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface)); }
+.lf-table-name, .lf-table-sub { display: block; overflow-wrap: anywhere; }
+.lf-table-name { font-size: var(--text-md); }
+.lf-table-sub { margin-top: 3px; color: var(--text-sub); font-size: var(--text-xs); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-table-contact { min-width: 180px; }
+.lf-table-contact a { display: flex; align-items: center; gap: 4px; min-height: 28px; color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.lf-table-contact a:hover { text-decoration: underline; }
+.lf-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 210px; }
+.lf-row-action { min-height: 30px; padding: 4px 9px; font-size: var(--text-xs); }
+.lf-status { display: block; font-weight: 600; }
+.lf-table .lf-score { display: inline-flex; }
+.utility-danger { color: var(--danger, #b42318); border: 1px solid color-mix(in srgb, var(--danger, #b42318) 35%, var(--border)); background: transparent; border-radius: var(--radius-sm); min-height: var(--control-h); padding: 6px 10px; font: inherit; cursor: pointer; }
+.utility-danger:hover { background: color-mix(in srgb, var(--danger, #b42318) 10%, transparent); }
+@media (max-width: 720px) { .lf-table-wrap { border-radius: var(--radius-sm); } .lf-table th, .lf-table td { padding: 9px 10px; } }

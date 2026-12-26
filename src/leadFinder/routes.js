@@ -436,9 +436,15 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
 
   router.delete('/:id', wrap(async (req, res) => {
     const hit = await locate(req.user, String(req.params.id));
-    if (!hit) return res.status(404).json(NOT_FOUND);
-    store.deleteLead(dataDir, hit.ownerId, hit.lead.id);
-    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: 'delete' });
+    if (hit) {
+      store.deleteLead(dataDir, hit.ownerId, hit.lead.id);
+      store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: 'delete' });
+      return res.json({ ok: true });
+    }
+    const pooled = store.listPool(dataDir).find((l) => l.id === String(req.params.id));
+    if (!pooled) return res.status(404).json(NOT_FOUND);
+    store.deletePoolLead(dataDir, pooled.id);
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: pooled.id, leadName: pooled.name, action: 'delete', note: 'deleted from team pool' });
     res.json({ ok: true });
   }));
 

@@ -18,7 +18,7 @@
 import {
   leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings, leadsCsvUrl,
   leadsDncList, leadsDncRemove, leadsTerritories, leadsSaveTerritory,
-  leadsPool, leadsPoolTake, leadsPoolAssign,
+  leadsPool, leadsPoolTake, leadsPoolAssign, leadsDelete,
   leadsSendToOutreach, leadsAddToPipeline,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
@@ -153,6 +153,36 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     </li>`;
   }
 
+  function tableCellLinks(l) {
+    const f = l.facts || {};
+    const phone = l.phone || (f.phones && f.phones[0] && f.phones[0].value);
+    return `${phone ? link(telHref(phone), 'call', phone) : '<span class="lf-none">No phone</span>'}${l.email ? link(`mailto:${l.email}`, 'mail', l.email) : ''}`;
+  }
+
+  function tableRow(l, { pool = false } = {}) {
+    const source = (l.sources || [l.source]).map((s) => SOURCE[s] || s).join(' + ');
+    const ownerName = pool ? 'Team pool' : (l.ownerName || 'You');
+    const status = STATUS[l.status] || 'New';
+    const handoff = !pool && l.externalSource
+      ? `<button type="button" class="utility-secondary lf-row-action" data-act="outreach"${l.outreachId ? ' disabled' : ''}>${l.outreachId ? 'Draft created' : 'Outreach draft'}</button><button type="button" class="utility-secondary lf-row-action" data-act="pipeline"${l.dealId ? ' disabled' : ''}>${l.dealId ? 'In pipeline' : 'Add to pipeline'}</button>`
+      : '';
+    const poolActions = pool ? `<button type="button" class="utility-primary lf-row-action" data-act="take">Take</button>${state.canAssign ? `<label class="lf-pool-to">Give to <select data-act="poolTo">${state.poolPeople.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><button type="button" class="utility-secondary lf-row-action" data-act="assign">Give</button>` : ''}` : '';
+    return `<tr data-id="${esc(l.id || '')}">
+      <td><strong class="lf-table-name">${esc(l.name)}</strong><span class="lf-table-sub">${esc(l.category || l.aiLine || '')}</span></td>
+      <td class="lf-table-contact">${tableCellLinks(l)}</td>
+      <td><span>${esc([l.city, l.area].filter(Boolean).join(', ') || '—')}</span><span class="lf-table-sub">${esc(source || '—')}</span></td>
+      <td>${esc(ownerName)}${pool ? `<span class="lf-table-sub">${esc(POOL_WHY[l.poolReason] || 'Waiting')}</span>` : ''}</td>
+      <td><span class="lf-score ${l.score >= 60 ? 'is-high' : l.score >= 35 ? 'is-mid' : ''}">${l.score == null ? '—' : esc(String(l.score))}</span></td>
+      <td><span class="lf-status">${esc(status)}</span><span class="lf-table-sub">${esc(relativeTime(l.lastActionAt || l.updatedAt || l.createdAt))}</span></td>
+      <td><div class="lf-row-actions">${poolActions}${handoff}<button type="button" class="utility-danger lf-row-action" data-act="delete">Delete</button></div></td>
+    </tr>`;
+  }
+
+  function table(rows, { pool = false } = {}) {
+    const label = pool ? 'Team pool' : 'Lead list';
+    return `<div class="lf-table-wrap"><table class="lf-table" aria-label="${label}"><thead><tr><th>Business</th><th>Contact</th><th>City / source</th><th>Owner</th><th>Score</th><th>Status / activity</th><th>Actions</th></tr></thead><tbody>${rows.map((l) => tableRow(l, { pool })).join('')}</tbody></table></div>`;
+  }
+
   /** Waiting in the pool: why it is here, Take, and (managers) Give to one person. */
   function poolWork(l) {
     return `<div class="lf-pool-work">
@@ -168,7 +198,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
 
   function renderList(readingIds = new Set()) {
     const leads = [...state.leads].sort(byScore);
-    $('lfLeads').innerHTML = leads.map((l) => card(l, { owner: state.scope === 'team', reading: readingIds.has(l.id) })).join('');
+    $('lfLeads').innerHTML = leads.length ? table(leads) : '';
     $('lfEmpty').hidden = leads.length > 0;
     $('lfListHead').textContent = state.scope === 'team' ? `Team leads (${leads.length})` : `Your leads (${leads.length})`;
   }
@@ -242,7 +272,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     if (!leads.length) { $('lfPoolList').innerHTML = ''; return; }
     $('lfPoolCount').textContent = ` (${leads.length})`;
     $('lfPoolCap').textContent = `You have ${state.poolGiven} of ${state.cap} new leads today.`;
-    $('lfPoolList').innerHTML = leads.map((l) => card(l, { pool: true })).join('');
+    $('lfPoolList').innerHTML = leads.length ? table(leads, { pool: true }) : '';
   }
 
   async function loadPool() {
@@ -257,6 +287,14 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     } catch { /* the pool stays as it was */ }
   }
 
+  async function deleteVisibleLead(lead, button) {
+    const ok = await confirm({ title: `Delete ${lead.name}?`, detail: 'This permanently removes the lead from Lead Finder. This cannot be undone.', okLabel: 'Delete lead', cancelLabel: 'Keep lead' });
+    if (!ok) return false;
+    button.disabled = true;
+    await leadsDelete(lead.id);
+    return true;
+  }
+
   $('lfPoolList').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
@@ -266,7 +304,11 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     if (!lead) return;
     b.disabled = true;
     try {
-      if (b.dataset.act === 'take') {
+      if (b.dataset.act === 'delete') {
+        const deleted = await deleteVisibleLead(lead, b);
+        if (!deleted) { b.disabled = false; return; }
+        toast('Lead deleted', 'success');
+      } else if (b.dataset.act === 'take') {
         await leadsPoolTake(lead.id);
         toast(`${lead.name} is in your leads`, 'success');
       } else {
@@ -279,14 +321,20 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   });
 
   $('lfLeads').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-act="outreach"], button[data-act="pipeline"]');
+    const b = e.target.closest('button[data-act="outreach"], button[data-act="pipeline"], button[data-act="delete"]');
     if (!b) return;
     const li = b.closest('li[data-id]');
     const lead = state.leads.find((x) => x.id === li?.dataset.id);
     if (!lead) return;
     b.disabled = true;
     try {
-      if (b.dataset.act === 'outreach') {
+      if (b.dataset.act === 'delete') {
+        const deleted = await deleteVisibleLead(lead, b);
+        if (!deleted) { b.disabled = false; return; }
+        state.leads = state.leads.filter((x) => x.id !== lead.id);
+        toast('Lead deleted', 'success');
+        renderList();
+      } else if (b.dataset.act === 'outreach') {
         const r = await leadsSendToOutreach(lead.id);
         lead.outreachId = r.record.id;
         toast(r.existing ? 'Outreach draft already exists' : 'Outreach draft created', 'success');
@@ -360,8 +408,8 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
   function updateLead(lead) {
     const i = state.leads.findIndex((l) => l.id === lead.id);
     if (i >= 0) state.leads[i] = { ...state.leads[i], ...lead };
-    const el = root.querySelector(`#lfLeads > li[data-id="${CSS.escape(lead.id)}"]`);
-    if (el) el.outerHTML = card(i >= 0 ? state.leads[i] : lead, { owner: state.scope === 'team' });
+    const el = root.querySelector(`#lfLeads tbody > tr[data-id="${CSS.escape(lead.id)}"]`);
+    if (el) el.outerHTML = tableRow(i >= 0 ? state.leads[i] : lead);
   }
 
   function readSummary() {
