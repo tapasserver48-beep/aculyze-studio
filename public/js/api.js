@@ -1835,3 +1835,5 @@ export const leadsPool = () => agentJson('/api/leads/pool');
 export const leadsPoolTake = (id) => postJson(`/api/leads/pool/${encodeURIComponent(id)}/take`, {});
 export const leadsPoolAssign = (id, to) => postJson(`/api/leads/pool/${encodeURIComponent(id)}/assign`, { to });
 export const leadsDistribute = (searchId) => postJson('/api/leads/distribute', { searchId });
+export const leadsSendToOutreach = (id) => postJson(`/api/leads/${encodeURIComponent(id)}/outreach`, {});
+export const leadsAddToPipeline = (id) => postJson(`/api/leads/${encodeURIComponent(id)}/pipeline`, {});

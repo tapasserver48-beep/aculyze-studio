@@ -41,7 +41,7 @@ const APIFY_ACTORS = ['googleMaps'];
 // Stage 3b-2 (owner decision): a person gets at most 25 new leads a day, India time.
 const DAILY_CAP = 25;
 const MAX_POOL = 1000;
-const POOL_REASONS = ['search', 'cap', 'no-territory', 'recycle'];
+const POOL_REASONS = ['search', 'cap', 'no-territory', 'recycle', 'external'];
 
 const safe = (id) => {
   const s = String(id || '').replace(/[^A-Za-z0-9_.-]/g, '_');
@@ -107,6 +107,27 @@ function saveSearch(dataDir, userId, search, leads, now = Date.now()) {
   write(dataDir, userId, doc);
   const waiting = pooled.length ? addToPool(dataDir, pooled.map((l) => ({ ...leadFields(l, searchId, userId, now), statusAt: now })), { reason: 'search', at: now }) : [];
   return { search: s, leads: saved, pooled: waiting };
+}
+
+/** Add one consented external lead, preserving its source identity for idempotent imports. */
+function saveImportedLead(dataDir, input, ownerId = null, now = Date.now()) {
+  const lead = {
+    ...leadFields({ ...input, source: input.source || 'external', sources: [input.source || 'external'] }, `external:${input.externalSource}`, ownerId, now),
+    externalSource: String(input.externalSource || '').slice(0, 40), externalRef: String(input.externalRef || '').slice(0, 160),
+    externalWorkspaceId: input.externalWorkspaceId ? String(input.externalWorkspaceId) : null,
+    externalContactId: input.externalContactId ? String(input.externalContactId) : null,
+    conversationId: input.conversationId ? String(input.conversationId) : null,
+    facts: input.facts || {},
+  };
+  if (ownerId) {
+    Object.assign(lead, { givenAt: now, lastActionAt: now, statusAt: now });
+    const doc = read(dataDir, ownerId);
+    doc.leads.push(lead);
+    doc.leads = doc.leads.slice(-MAX_LEADS);
+    write(dataDir, ownerId, doc);
+    return lead;
+  }
+  return addToPool(dataDir, [lead], { reason: 'external', at: now })[0];
 }
 
 function leadsOf(dataDir, userId) { return read(dataDir, userId).leads; }
@@ -443,6 +464,21 @@ function updatePoolLead(dataDir, leadId, patch, now = Date.now()) {
   return lead;
 }
 
+/** Save a handoff link on an owned or pooled lead; only internal link fields are accepted. */
+function setHandoff(dataDir, ownerId, leadId, patch, now = Date.now()) {
+  const allowed = ['outreachId', 'dealId'];
+  const clean = Object.fromEntries(allowed.filter((k) => patch && patch[k]).map((k) => [k, String(patch[k]).slice(0, 160)]));
+  const doc = ownerId ? read(dataDir, ownerId) : null;
+  const lead = doc && doc.leads.find((l) => l.id === leadId);
+  if (lead) { Object.assign(lead, clean, { updatedAt: now }); write(dataDir, ownerId, doc); return lead; }
+  const pool = readPool(dataDir);
+  const pooled = pool.find((l) => l.id === leadId);
+  if (!pooled) return null;
+  Object.assign(pooled, clean, { updatedAt: now });
+  writePool(dataDir, pool);
+  return pooled;
+}
+
 /* ---------- stage 3b-2: territory matching (docs/plan-lead-engine.md, W4 rules 1 to 3) ---------- */
 
 /**
@@ -473,4 +509,4 @@ function coversTerritory(territory, lead) {
 module.exports = { updateWork, moveLead, deleteLead, listDnc, addDnc, removeDnc, logActivity, activityOf, listActivity,
   getTerritories, saveTerritory, countOpen, countGivenToday, DAILY_CAP,
   listPool, addToPool, poolLead, giveFromPool, coversTerritory,
-  saveSearch, updateLead, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS, APIFY_ACTORS };
+  saveSearch, saveImportedLead, updateLead, setHandoff, AGENT_FIELDS, leadsOf, searchesOf, usedToday, countSearch, getSettings, saveSettings, todayKey, STATUSES, MAX_LEADS, DEFAULT_SETTINGS, APIFY_ACTORS };

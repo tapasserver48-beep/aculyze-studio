@@ -19,13 +19,14 @@ import {
   leadsSearch, leadsList, leadsSearches, leadsSettings, leadsSaveSettings, leadsCsvUrl,
   leadsDncList, leadsDncRemove, leadsTerritories, leadsSaveTerritory,
   leadsPool, leadsPoolTake, leadsPoolAssign,
+  leadsSendToOutreach, leadsAddToPipeline,
 } from './api.js';
 import { escapeHtml as esc, relativeTime } from './work-ui.js';
 
-const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register', apify: 'Apify' };
+const SOURCE = { google: 'Google', osm: 'Map', web: 'Web', index: 'Our data', govt: 'Govt register', apify: 'Apify', website_chatbot: 'Website chat', customer_inbox: 'Customer Inbox' };
 const ALREADY = { list: 'In your leads', contacts: 'In Customer Inbox', other: "Someone else's lead" };
 const STATUS = { new: 'New', called: 'Called', interested: 'Interested', demo: 'Demo', won: 'Won', lost: 'Lost', not_interested: 'Not interested' };
-const POOL_WHY = { search: 'past the daily cap', cap: 'the receiver was at the daily cap', 'no-territory': 'no territory matched', recycle: 'no action for 7 days' };
+const POOL_WHY = { search: 'past the daily cap', cap: 'the receiver was at the daily cap', 'no-territory': 'no territory matched', recycle: 'no action for 7 days', external: 'from a website or Inbox' };
 const SOCIAL = { linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', x: 'X' };
 const READ_NOTE = {
   blocked: "The website blocks robots, so it couldn't be read.",
@@ -141,7 +142,7 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
     if (l.note) body.push(`<p class="lf-note-text">${esc(l.note)}</p>`);
     if (l.nextAt) body.push(`<span class="lf-next"><span class="material-symbols-outlined" aria-hidden="true">event</span>Next call ${esc(when(l.nextAt))}</span>`);
     // Only the pool card keeps controls: Take, and Give (managers and admins).
-    const foot = pool ? `<div class="lf-card-foot">${poolWork(l)}</div>` : '';
+    const foot = pool ? `<div class="lf-card-foot">${poolWork(l)}</div>` : (l.externalSource ? `<div class="lf-card-foot"><span class="lf-meta">${l.externalSource === 'chatbot' ? 'Website consent' : 'Customer Inbox'}</span><span class="lf-pool-actions"><button type="button" class="utility-secondary" data-act="outreach"${l.outreachId ? ' disabled' : ''}>${l.outreachId ? 'Draft created' : 'Send to Outreach'}</button><button type="button" class="utility-secondary" data-act="pipeline"${l.dealId ? ' disabled' : ''}>${l.dealId ? 'In pipeline' : 'Add to pipeline'}</button></span></div>` : '');
     return `<li class="lf-card${already ? ' is-already' : ''}" data-id="${esc(l.id || '')}">
       <div class="lf-card-head">
         <strong class="lf-name">${esc(l.name)}</strong>
@@ -275,6 +276,27 @@ export function initLeadsView({ toast, confirm = async () => window.confirm('Are
       }
       await Promise.all([loadPool(), loadLeads(), ...(state.canAssign ? [loadTeam()] : [])]);
     } catch (err) { toast(err.message || 'That did not work', 'error'); b.disabled = false; }
+  });
+
+  $('lfLeads').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act="outreach"], button[data-act="pipeline"]');
+    if (!b) return;
+    const li = b.closest('li[data-id]');
+    const lead = state.leads.find((x) => x.id === li?.dataset.id);
+    if (!lead) return;
+    b.disabled = true;
+    try {
+      if (b.dataset.act === 'outreach') {
+        const r = await leadsSendToOutreach(lead.id);
+        lead.outreachId = r.record.id;
+        toast(r.existing ? 'Outreach draft already exists' : 'Outreach draft created', 'success');
+      } else {
+        const r = await leadsAddToPipeline(lead.id);
+        lead.dealId = r.deal?.id || r.dealId;
+        toast(r.existing ? 'Lead is already in the pipeline' : 'Lead added to the pipeline', 'success');
+      }
+      renderList();
+    } catch (err) { toast(err.message || 'That handoff did not work', 'error'); b.disabled = false; }
   });
 
   $('lfTeamList').addEventListener('click', async (e) => {

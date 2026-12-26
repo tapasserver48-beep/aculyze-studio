@@ -47,6 +47,10 @@ const { createBrowser } = require('./agent/browser');
 const { writeLines } = require('./agent/line');
 const businesses = require('./businesses');
 const apify = require('./apify');
+const integrations = require('./integrations');
+const outreach = require('../sdr/store');
+const crm = require('../customerInbox/crm');
+const deals = require('../deals/store');
 
 const LEADERS = ['admin', 'founder'];
 /** A CSV cell; a leading = + - @ is made plain text so a spreadsheet won't run it. */
@@ -157,6 +161,7 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
   }
 
   router.get('/', wrap(async (req, res) => {
+    await integrations.syncExternalLeads(dataDir);
     const out = await listFor(req, res);
     if (!out) return;
     const { r, leads } = out;
@@ -192,6 +197,42 @@ function createLeadFinderRouter({ dataDir, searchProvider = null, llm = null, fe
   });
 
   router.get('/searches', (req, res) => res.json({ searches: store.searchesOf(dataDir, req.user.id).slice(0, 50) }));
+
+  router.post('/:id/outreach', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    if (hit.lead.outreachId) return res.json({ record: outreach.get(dataDir, req.user.id, hit.lead.outreachId), existing: true });
+    const record = outreach.save(dataDir, req.user.id, {
+      company: hit.lead.name, person: hit.lead.contactName || '', role: hit.lead.contactRole || '',
+      goal: 'Follow up with this lead', to: hit.lead.email || '',
+      brief: `Lead Finder source: ${hit.lead.source || 'lead search'}. ${hit.lead.aiLine || ''}`.trim(),
+      sources: hit.lead.website ? [{ url: hit.lead.website, title: hit.lead.name }] : [], email: { subject: '', body: '' }, grounded: false,
+    });
+    store.setHandoff(dataDir, hit.ownerId, hit.lead.id, { outreachId: record.id });
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: 'outreach', to: record.id });
+    res.status(201).json({ record });
+  }));
+
+  router.post('/:id/pipeline', wrap(async (req, res) => {
+    const hit = await locate(req.user, String(req.params.id));
+    if (!hit) return res.status(404).json(NOT_FOUND);
+    if (!hit.lead.externalWorkspaceId) return res.status(400).json({ error: 'This lead has no connected customer workspace yet.' });
+    if (hit.lead.dealId) return res.json({ dealId: hit.lead.dealId, existing: true });
+    const pipes = await deals.listPipelines(dataDir, hit.lead.externalWorkspaceId);
+    const pipe = pipes[0];
+    const stage = pipe && (pipe.stages.find((s) => s.kind === 'open') || pipe.stages[0]);
+    if (!pipe || !stage) return res.status(409).json({ error: 'The customer workspace has no available pipeline stage.' });
+    let contact = hit.lead.externalContactId ? await crm.getContact(dataDir, hit.lead.externalContactId) : null;
+    if (!contact) {
+      const resolved = await crm.resolveContact(dataDir, hit.lead.externalWorkspaceId, { name: hit.lead.name, email: hit.lead.email, phone: hit.lead.phone, company: hit.lead.company });
+      if (resolved.error) return res.status(400).json({ error: resolved.error });
+      contact = resolved.contact;
+    }
+    const deal = await deals.createDeal(dataDir, { workspaceId: hit.lead.externalWorkspaceId, pipelineId: pipe.id, stage, title: hit.lead.name, currency: pipe.currency || 'INR', contactId: contact.id, conversationId: hit.lead.conversationId, ownerId: hit.ownerId || req.user.id, createdBy: String(req.user.id), notes: `Imported from ${hit.lead.source || 'Lead Finder'}.` });
+    store.setHandoff(dataDir, hit.ownerId, hit.lead.id, { dealId: deal.id });
+    store.logActivity(dataDir, { by: req.user.id, byName: req.user.name, leadId: hit.lead.id, leadName: hit.lead.name, action: 'pipeline', to: deal.id });
+    res.status(201).json({ deal, existing: false });
+  }));
 
   router.get('/settings', (req, res) => {
     const s = store.getSettings(dataDir);
