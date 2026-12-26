@@ -9,7 +9,7 @@
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
+  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthExecutionSummary, healthExecutionPerson, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
@@ -83,7 +83,7 @@ export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {}, openSettings() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, execution: null, executionRange: null, executionPerson: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -99,12 +99,14 @@ export function initSalesHealthView({ toast, confirm }) {
       const person = state.person ? await healthPerson(state.person, chosen).catch(() => null) : null;
       const report = state.tab === 'report' ? await healthReport(state.reportId, range) : state.report;
       const overall = state.tab === 'overall' ? await healthOverall(range) : state.overall;
+      const execution = state.tab === 'execution' ? await healthExecutionSummary(state.executionRange || { from: addDays(data.period.to, -6), to: data.period.to }) : state.execution;
+      const executionPerson = state.tab === 'execution' && state.executionPerson ? await healthExecutionPerson(state.executionPerson, state.executionRange || { from: addDays(data.period.to, -6), to: data.period.to }) : null;
       let { targets, admin, mail, cal } = state;
       if (state.tab === 'targets') targets = await healthTargets();
       if (state.tab === 'setup') [admin, mail] = await Promise.all([healthAdmin(), healthDailyEmail()]);
       if (state.tab === 'daysoff') cal = await healthCalendar();
       if (mine !== loadNo) return; // a newer choice was made meanwhile
-      Object.assign(state, { data, range, report, overall, targets, admin, mail, cal, personData: person, person: person ? state.person : null });
+      Object.assign(state, { data, range, report, overall, execution, executionPerson, targets, admin, mail, cal, personData: person, person: person ? state.person : null });
     } catch (err) {
       if (mine !== loadNo) return;
       state.error = err.message || 'Could not load Sales Health.';
@@ -472,6 +474,24 @@ export function initSalesHealthView({ toast, confirm }) {
     return `${chips}${d.can.lead ? teamHtml(d) : ''}${me}${d.leaderboard.length ? boardHtml(d) : ''}`;
   }
 
+  /* ---------------- execution scorecard ---------------- */
+  function executionMetric(n) { return n == null ? '—' : `${fmt(n)}%`; }
+  function executionHtml(x, d) {
+    if (!x) return '<p class="ex-note" role="status">Loading…</p>';
+    const p = { from: x.from, to: x.to };
+    const person = x.people && x.people.length === 1 && state.executionPerson ? x.people[0] : null;
+    const title = person ? `${esc(person.name)}’s execution` : 'Sales execution';
+    const people = x.people || [];
+    const rows = people.map((r) => `<tr><th scope="row">${esc(r.name || 'User')}</th><td>${fmt(r.assigned)}</td><td>${fmt(r.completed)}</td><td>${executionMetric(r.completionRate)}</td><td>${executionMetric(r.onTimeRate)}</td><td>${fmt(r.overdue)}</td><td><button type="button" class="sh-link" data-sh-execution-person="${esc(r.id)}">View</button></td></tr>`).join('');
+    const days = (x.days || []).map((r) => `<tr><th scope="row">${dayText(r.date, { day: 'numeric', month: 'short' })}</th><td>${fmt(r.assigned)}</td><td>${fmt(r.completed)}</td><td>${executionMetric(r.completionRate)}</td><td>${fmt(r.overdue)}</td></tr>`).join('');
+    const t = x.totals || {};
+    return `<section class="sh-block"><div class="cs-section-head"><div><h3>${title}</h3><span class="sh-sub">Human tasks assigned in ${rangeText(p)}</span></div>${person ? '<button type="button" class="utility-secondary" data-sh-execution-back>All people</button>' : ''}</div>
+      <form class="sh-row-form" id="shExecutionDates" novalidate><label class="ex-field">From<input type="date" name="from" value="${esc(x.from)}"></label><label class="ex-field">To<input type="date" name="to" value="${esc(x.to)}"></label><button type="submit" class="utility-secondary">Update</button><button type="button" class="utility-secondary" data-sh-execution-range="7">7 days</button><button type="button" class="utility-secondary" data-sh-execution-range="30">30 days</button></form>
+      <div class="sh-kpis"><div class="sh-card"><small>Assigned</small><strong>${fmt(t.assigned)}</strong></div><div class="sh-card"><small>Completed</small><strong>${fmt(t.completed)}</strong></div><div class="sh-card"><small>On time</small><strong>${executionMetric(t.completionRate)}</strong></div><div class="sh-card"><small>Open overdue</small><strong>${fmt(t.overdue)}</strong></div></div>
+      ${person ? `<div class="sh-card"><h4 class="sh-h4">Person summary</h4><p>${fmt(person.completedOnTime)} of ${fmt(person.assigned)} assigned tasks were completed on time. ${fmt(person.overdue)} remain overdue.</p></div>` : `<div class="sh-card"><h4 class="sh-h4">People</h4><div class="ex-table-wrap"><table class="ex-table"><thead><tr><th scope="col">Person</th><th scope="col">Assigned</th><th scope="col">Completed</th><th scope="col">On time</th><th scope="col">Completion</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead><tbody>${rows || '<tr><td colspan="7">No human tasks were assigned in this period.</td></tr>'}</tbody></table></div></div>`}
+      <div class="sh-card"><h4 class="sh-h4">Daily trend</h4><div class="ex-table-wrap"><table class="ex-table"><thead><tr><th scope="col">Day</th><th scope="col">Assigned</th><th scope="col">Completed</th><th scope="col">On time</th><th scope="col">Overdue</th></tr></thead><tbody>${days}</tbody></table></div></div></section>`;
+  }
+
   /* ---------------- date reports ---------------- */
   function datesForm() {
     const { min, max } = state.data.bounds;
@@ -712,12 +732,13 @@ export function initSalesHealthView({ toast, confirm }) {
     const fresh = d.freshness.lastSuccessAt;
     summary.textContent = fresh ? `From the LMS activity log, updated ${relativeTime(fresh)}.${d.freshness.problem ? ' The latest update did not go through.' : ''}` : 'Your calls, follow-ups and results from the LMS, compared with your targets.';
     const tabs = d.can.lead || d.linked ? `<div class="cs-tabs" role="tablist" aria-label="Sales Health">
-      ${[...d.can.lead ? [['overview', 'Overview'], ['overall', 'Overall performance'], ['report', 'Employee report'], ['targets', 'Targets'], ['daysoff', 'Days off']] : [['overview', 'Overview'], ['report', 'My report']], ...(d.can.admin ? [['setup', 'People and settings']] : [])].map(([k, l]) => `<button type="button" role="tab" id="shTab-${k}" aria-controls="shPanel" data-sh-tab="${k}" aria-selected="${k === state.tab}" ${k === state.tab ? '' : 'tabindex="-1"'}>${l}</button>`).join('')}</div>` : '';
+      ${[...d.can.lead ? [['overview', 'Overview'], ['overall', 'Overall performance'], ['execution', 'Execution scorecard'], ['report', 'Employee report'], ['targets', 'Targets'], ['daysoff', 'Days off']] : [['overview', 'Overview'], ['execution', 'My execution'], ['report', 'My report']], ...(d.can.admin ? [['setup', 'People and settings']] : [])].map(([k, l]) => `<button type="button" role="tab" id="shTab-${k}" aria-controls="shPanel" data-sh-tab="${k}" aria-selected="${k === state.tab}" ${k === state.tab ? '' : 'tabindex="-1"'}>${l}</button>`).join('')}</div>` : '';
     const err = state.error ? `<p class="tm-form-error" role="alert">${esc(state.error)}</p>` : '';
     let body = '';
     if (state.tab === 'overview') body = overviewHtml(d);
     else if (state.tab === 'report') body = reportHtml(state.report, d);
     else if (state.tab === 'overall') body = overallHtml(state.overall, d);
+    else if (state.tab === 'execution') body = executionHtml(state.executionPerson || state.execution, d);
     else if (state.tab === 'targets') body = state.targets ? targetsHtml(state.targets, d.can.admin) : '';
     else if (state.tab === 'daysoff') body = state.cal ? daysOffHtml(state.cal, d.can.admin) : '';
     else body = state.admin ? setupHtml(state.admin) : '';
@@ -742,6 +763,7 @@ export function initSalesHealthView({ toast, confirm }) {
   async function setTab(tab) {
     state.tab = tab;
     state.person = null; state.personData = null;
+    state.executionPerson = null;
     render();
     document.getElementById(`shTab-${tab}`)?.focus();
     await load();
@@ -815,6 +837,18 @@ export function initSalesHealthView({ toast, confirm }) {
       const { user, date } = state.preview;
       b.disabled = true;
       try { saveFile(await healthEmailExcel(user, date), `sales-report_${date}.xlsx`); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+    } else if (ds.shExecutionRange) {
+      const to = state.execution?.to || state.data?.period?.to;
+      if (to) state.executionRange = { from: addDays(to, -Number(ds.shExecutionRange) + 1), to };
+      await load();
+      root.querySelector(`[data-sh-execution-range="${ds.shExecutionRange}"]`)?.focus();
+    } else if ('shExecutionPerson' in ds) {
+      state.executionPerson = ds.shExecutionPerson;
+      await load();
+      root.querySelector('[data-sh-execution-back]')?.focus();
+    } else if ('shExecutionBack' in ds) {
+      state.executionPerson = null;
+      await load();
     } else if (/^mail(connect|test|disconnect|on|off|old|forget)$/.test(ds.shSave || '')) {
       await mailAction(ds.shSave, b);
       (root.querySelector(`[data-sh-save="${ds.shSave}"]`) || root.querySelector(ds.shSave === 'mailon' ? '[data-sh-save="mailoff"]' : '[data-sh-save="mailon"], [data-sh-save="mailconnect"]'))?.focus({ preventScroll: true });
@@ -892,6 +926,15 @@ export function initSalesHealthView({ toast, confirm }) {
       if (!range.from || !range.to) { toast('Choose both dates.'); return; }
       Object.assign(state, { range, period: 'custom' });
       load();
+      return;
+    }
+    if (e.target.id === 'shExecutionDates') {
+      const from = f.get('from'); const to = f.get('to');
+      if (!from || !to) { toast('Choose both dates.'); return; }
+      if (from > to) { toast('The from-date must not be after the to-date.'); return; }
+      if (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`) > 90 * 86400000) { toast('Choose a period of 91 days or less.'); return; }
+      state.executionRange = { from, to };
+      await load();
       return;
     }
     if (e.target.id === 'shLeave') {

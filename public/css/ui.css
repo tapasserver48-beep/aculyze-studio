@@ -271,6 +271,17 @@ html[data-theme] .sh-periods button[aria-pressed="true"] { background: var(--acc
 .sh-card > .sh-row-form { margin: 0; padding: var(--space-4); }
 .sh-card > * + * { border-top: 1px solid var(--border); }
 .sh-card-empty { margin: 0; padding: var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
+.sh-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-4) 0; }
+.sh-kpis .sh-card { padding: var(--space-4); }
+.sh-kpis small, .sh-kpis strong { display: block; }
+.sh-kpis small { color: var(--text-muted); }
+.sh-kpis strong { margin-top: var(--space-1); font-size: 1.5rem; }
+.ex-table-wrap { overflow-x: auto; }
+.ex-table { width: 100%; border-collapse: collapse; min-width: 680px; }
+.ex-table th, .ex-table td { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+.ex-table th:first-child, .ex-table td:first-child { text-align: left; }
+.ex-table tbody tr:last-child th, .ex-table tbody tr:last-child td { border-bottom: 0; }
+@media (max-width: 700px) { .sh-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sh-card > .sh-mail { border-width: 1px 0 0; border-radius: 0; }
 .sh-card > .sh-log { border-bottom: 0; }
 .sh-card > .sh-log:first-child { border-top: 0; }

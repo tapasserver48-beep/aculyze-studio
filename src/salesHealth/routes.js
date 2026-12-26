@@ -37,6 +37,9 @@ const dailyMail = require('./dailyEmail');
 const gmail = require('./reportMail');
 const { publicOrigin } = require('../auth/google');
 const { PERIODS, minutes, addDays } = require('./score');
+const execution = require('./execution');
+const taskStore = require('../tasks/store');
+const { listUsers } = require('../auth/store');
 
 const LIMITS = { calls_day: 1000, connected_day: 1000, appointments_month: 10000, proposals_month: 10000, sales_value_month: 1e12 };
 const LABELS = { calls_day: 'Calls a day', connected_day: 'Connected calls a day', appointments_month: 'Appointments a month', proposals_month: 'Proposals a month', sales_value_month: 'Sales value a month' };
@@ -126,7 +129,61 @@ function createSalesHealthRouter({ dataDir }) {
   const need = (test, message) => (req, res, next) => (test(req.user) ? next() : res.status(403).json({ error: message }));
   const adminOnly = need(service.isAdmin, 'Only an admin can do this.');
 
+  function executionPeriod(req) {
+    const today = execution.dateKey(Date.now(), sync.zone(dataDir));
+    const from = req.query.from ? cleanDate(req.query.from, 'The from-date') : addDays(today, -6);
+    const to = req.query.to ? cleanDate(req.query.to, 'The to-date') : today;
+    if (from > to) throw bad('The from-date must not be after the to-date.');
+    if (addDays(from, 90) < to) throw bad('The scorecard can cover at most 91 days.');
+    return { from, to, timeZone: sync.zone(dataDir) };
+  }
+
+  async function executionScope(user) {
+    const users = await listUsers(dataDir);
+    const active = users.filter((u) => u.active !== false);
+    if (service.isAdmin(user)) return active.map((u) => String(u.id));
+    if (user.role === 'manager') {
+      return active.filter((u) => String(u.id) === String(user.id) || String(u.managerId || '') === String(user.id)).map((u) => String(u.id));
+    }
+    return [String(user.id)];
+  }
+
+  async function executionData(user, period) {
+    const allowed = new Set(await executionScope(user));
+    const tasks = await taskStore.listTasks(dataDir, { limit: 100000, employeeType: 'human' });
+    const summary = execution.summarizeTasks(tasks, period);
+    const users = await listUsers(dataDir);
+    const names = new Map(users.map((u) => [String(u.id), u.name || u.email || 'User']));
+    const byPerson = new Map(summary.people.filter((p) => allowed.has(String(p.id))).map((p) => [String(p.id), p]));
+    summary.people = [...allowed].map((id) => byPerson.get(id) || {
+      id, assigned: 0, completed: 0, completedOnTime: 0, overdue: 0, completionRate: null, onTimeRate: null,
+    }).map((p) => ({ ...p, name: names.get(String(p.id)) || 'User' }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    summary.totals = execution.summarizeTasks(tasks.filter((t) => allowed.has(String(t.assigned_to_id))), period).totals;
+    summary.scope = { role: user.role, people: summary.people.length };
+    const targetTasks = tasks.filter((t) => allowed.has(String(t.assigned_to_id)) && t.target_count && t.status !== 'cancelled');
+    summary.targetProgress = await Promise.all(targetTasks.slice(0, 200).map(async (t) => ({
+      taskId: t.id,
+      personId: t.assigned_to_id,
+      personName: names.get(String(t.assigned_to_id)) || 'User',
+      title: t.title,
+      ...(await taskStore.getTargetProgress(dataDir, t.id)),
+    })));
+    return summary;
+  }
+
   router.get('/overview', wrap(async (req, res) => res.json(await service.overview(dataDir, req.user, periodOf(req)))));
+
+  router.get('/execution/summary', wrap(async (req, res) => res.json(await executionData(req.user, executionPeriod(req)))));
+  router.get('/execution/people/:id', wrap(async (req, res) => {
+    const period = executionPeriod(req);
+    const allowed = new Set(await executionScope(req.user));
+    if (!allowed.has(String(req.params.id))) throw bad('You cannot view this person\'s scorecard.', 403);
+    const summary = await executionData(req.user, period);
+    const person = summary.people.find((p) => String(p.id) === String(req.params.id));
+    if (!person) throw bad('Person not found.', 404);
+    res.json({ ...summary, people: [person], days: summary.days.map((d) => d) });
+  }));
 
   router.get('/advisor', wrap(async (req, res) => res.json({ advice: await service.advice(dataDir, req.user) })));
 
