@@ -9,7 +9,7 @@
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthExecutionSummary, healthExecutionPerson, healthExecutionCsv, healthExecutionExcel, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
+  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthExecutionSummary, healthExecutionCsv, healthExecutionExcel, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
@@ -83,7 +83,7 @@ export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {}, openSettings() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, execution: null, executionRange: null, executionPerson: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, execution: null, executionRange: null, executionPersonId: null, executionPerson: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -100,7 +100,7 @@ export function initSalesHealthView({ toast, confirm }) {
       const report = state.tab === 'report' ? await healthReport(state.reportId, range) : state.report;
       const overall = state.tab === 'overall' ? await healthOverall(range) : state.overall;
       const execution = state.tab === 'execution' ? await healthExecutionSummary(state.executionRange || { from: addDays(data.period.to, -6), to: data.period.to }) : state.execution;
-      const executionPerson = state.tab === 'execution' && state.executionPerson ? await healthExecutionPerson(state.executionPerson, state.executionRange || { from: addDays(data.period.to, -6), to: data.period.to }) : null;
+      const executionPerson = state.tab === 'execution' && state.executionPersonId && execution ? { ...execution, people: execution.people.filter((p) => String(p.id) === String(state.executionPersonId)) } : null;
       let { targets, admin, mail, cal } = state;
       if (state.tab === 'targets') targets = await healthTargets();
       if (state.tab === 'setup') [admin, mail] = await Promise.all([healthAdmin(), healthDailyEmail()]);
@@ -479,7 +479,7 @@ export function initSalesHealthView({ toast, confirm }) {
   function executionHtml(x, d) {
     if (!x) return '<p class="ex-note" role="status">Loading…</p>';
     const p = { from: x.from, to: x.to };
-    const person = x.people && x.people.length === 1 && state.executionPerson ? x.people[0] : null;
+    const person = x.people && x.people.length === 1 && state.executionPersonId ? x.people[0] : null;
     const title = person ? `${esc(person.name)}’s execution` : 'Sales execution';
     const people = x.people || [];
     const rows = people.map((r) => `<tr><th scope="row">${esc(r.name || 'User')}</th><td>${fmt(r.assigned)}</td><td>${fmt(r.completed)}</td><td>${executionMetric(r.completionRate)}</td><td>${executionMetric(r.onTimeRate)}</td><td>${fmt(r.overdue)}</td><td><button type="button" class="sh-link" data-sh-execution-person="${esc(r.id)}">View</button></td></tr>`).join('');
@@ -763,6 +763,7 @@ export function initSalesHealthView({ toast, confirm }) {
   async function setTab(tab) {
     state.tab = tab;
     state.person = null; state.personData = null;
+    state.executionPersonId = null;
     state.executionPerson = null;
     render();
     document.getElementById(`shTab-${tab}`)?.focus();
@@ -843,10 +844,11 @@ export function initSalesHealthView({ toast, confirm }) {
       await load();
       root.querySelector(`[data-sh-execution-range="${ds.shExecutionRange}"]`)?.focus();
     } else if ('shExecutionPerson' in ds) {
-      state.executionPerson = ds.shExecutionPerson;
+      state.executionPersonId = ds.shExecutionPerson;
       await load();
       root.querySelector('[data-sh-execution-back]')?.focus();
     } else if ('shExecutionBack' in ds) {
+      state.executionPersonId = null;
       state.executionPerson = null;
       await load();
     } else if (ds.shExecutionExport) {
