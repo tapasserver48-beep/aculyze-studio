@@ -130,4 +130,21 @@ function overallWorkbook(data) {
   ]);
 }
 
-module.exports = { overallWorkbook, column };
+/** The internal task-execution scorecard: one sheet for people and one by day. */
+function executionWorkbook(data) {
+  const note = `Tasks due ${data.from} to ${data.to}; completion means completed on or before due date.`;
+  const people = (data.people || []).map((p) => [
+    [p.name || 'User', ST.text], [p.assigned, ST.int], [p.completed, ST.int], [p.completedOnTime, ST.int],
+    [p.completionRate == null ? null : p.completionRate / 100, ST.pct], [p.onTimeRate == null ? null : p.onTimeRate / 100, ST.pct], [p.overdue, ST.int],
+  ]);
+  const days = (data.days || []).map((d) => [
+    [serial(d.date), ST.date], [d.assigned, ST.int], [d.completed, ST.int], [d.completedOnTime, ST.int],
+    [d.completionRate == null ? null : d.completionRate / 100, ST.pct], [d.overdue, ST.int],
+  ]);
+  return workbook([
+    { name: 'People', intro: [['Sales execution scorecard', ST.title], [note, ST.note]], head: ['Name', 'Assigned', 'Completed', 'Completed on time', 'Completion rate', 'On-time rate', 'Open overdue'], widths: [28, 12, 12, 18, 16, 14, 14], rows: people, total: null },
+    { name: 'Daily', intro: [['Daily task execution', ST.title], [note, ST.note]], head: ['Date', 'Assigned', 'Completed', 'Completed on time', 'Completion rate', 'Open overdue'], widths: [16, 12, 12, 18, 16, 14], rows: days, total: null },
+  ]);
+}
+
+module.exports = { overallWorkbook, executionWorkbook, column };

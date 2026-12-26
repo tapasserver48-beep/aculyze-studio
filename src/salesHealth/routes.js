@@ -40,6 +40,7 @@ const { PERIODS, minutes, addDays } = require('./score');
 const execution = require('./execution');
 const taskStore = require('../tasks/store');
 const { listUsers } = require('../auth/store');
+const { executionWorkbook } = require('./excel');
 
 const LIMITS = { calls_day: 1000, connected_day: 1000, appointments_month: 10000, proposals_month: 10000, sales_value_month: 1e12 };
 const LABELS = { calls_day: 'Calls a day', connected_day: 'Connected calls a day', appointments_month: 'Appointments a month', proposals_month: 'Proposals a month', sales_value_month: 'Sales value a month' };
@@ -114,6 +115,11 @@ function sendExcel(res, { name, file }) {
   }).send(file);
 }
 
+const csvCell = (value) => {
+  const s = String(value == null ? '' : value);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
 function createSalesHealthRouter({ dataDir }) {
   const router = express.Router();
   router.use(requirePage('health'));
@@ -183,6 +189,18 @@ function createSalesHealthRouter({ dataDir }) {
     const person = summary.people.find((p) => String(p.id) === String(req.params.id));
     if (!person) throw bad('Person not found.', 404);
     res.json({ ...summary, people: [person], days: summary.days.map((d) => d) });
+  }));
+  router.get('/execution/export.csv', adminOnly, wrap(async (req, res) => {
+    const data = await executionData(req.user, executionPeriod(req));
+    const head = ['row_type', 'date', 'person_id', 'person_name', 'assigned', 'completed', 'completed_on_time', 'completion_rate', 'on_time_rate', 'overdue'];
+    const people = data.people.map((p) => ['person', '', p.id, p.name, p.assigned, p.completed, p.completedOnTime, p.completionRate, p.onTimeRate, p.overdue]);
+    const days = data.days.map((d) => ['day', d.date, '', '', d.assigned, d.completed, d.completedOnTime, d.completionRate, d.onTimeRate, d.overdue]);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="sales-execution_${data.from}_to_${data.to}.csv"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.send(`\ufeff${[head, ...people, ...days].map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`);
+  }));
+  router.get('/execution/export.xlsx', adminOnly, wrap(async (req, res) => {
+    const data = await executionData(req.user, executionPeriod(req));
+    sendExcel(res, { name: `sales-execution_${data.from}_to_${data.to}.xlsx`, file: await executionWorkbook(data) });
   }));
 
   router.get('/advisor', wrap(async (req, res) => res.json({ advice: await service.advice(dataDir, req.user) })));

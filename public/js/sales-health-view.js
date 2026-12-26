@@ -9,7 +9,7 @@
  * The server decides what each role receives; this file only draws it.
  */
 import {
-  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthExecutionSummary, healthExecutionPerson, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
+  healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthExecutionSummary, healthExecutionPerson, healthExecutionCsv, healthExecutionExcel, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
   healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
@@ -486,7 +486,7 @@ export function initSalesHealthView({ toast, confirm }) {
     const days = (x.days || []).map((r) => `<tr><th scope="row">${dayText(r.date, { day: 'numeric', month: 'short' })}</th><td>${fmt(r.assigned)}</td><td>${fmt(r.completed)}</td><td>${executionMetric(r.completionRate)}</td><td>${fmt(r.overdue)}</td></tr>`).join('');
     const t = x.totals || {};
     return `<section class="sh-block"><div class="cs-section-head"><div><h3>${title}</h3><span class="sh-sub">Human tasks assigned in ${rangeText(p)}</span></div>${person ? '<button type="button" class="utility-secondary" data-sh-execution-back>All people</button>' : ''}</div>
-      <form class="sh-row-form" id="shExecutionDates" novalidate><label class="ex-field">From<input type="date" name="from" value="${esc(x.from)}"></label><label class="ex-field">To<input type="date" name="to" value="${esc(x.to)}"></label><button type="submit" class="utility-secondary">Update</button><button type="button" class="utility-secondary" data-sh-execution-range="7">7 days</button><button type="button" class="utility-secondary" data-sh-execution-range="30">30 days</button></form>
+      <form class="sh-row-form" id="shExecutionDates" novalidate><label class="ex-field">From<input type="date" name="from" value="${esc(x.from)}"></label><label class="ex-field">To<input type="date" name="to" value="${esc(x.to)}"></label><button type="submit" class="utility-secondary">Update</button><button type="button" class="utility-secondary" data-sh-execution-range="7">7 days</button><button type="button" class="utility-secondary" data-sh-execution-range="30">30 days</button>${d.can.admin && !person ? '<button type="button" class="utility-secondary" data-sh-execution-export="csv">Download CSV</button><button type="button" class="utility-secondary" data-sh-execution-export="xlsx">Download Excel</button>' : ''}</form>
       <div class="sh-kpis"><div class="sh-card"><small>Assigned</small><strong>${fmt(t.assigned)}</strong></div><div class="sh-card"><small>Completed</small><strong>${fmt(t.completed)}</strong></div><div class="sh-card"><small>On time</small><strong>${executionMetric(t.completionRate)}</strong></div><div class="sh-card"><small>Open overdue</small><strong>${fmt(t.overdue)}</strong></div></div>
       ${person ? `<div class="sh-card"><h4 class="sh-h4">Person summary</h4><p>${fmt(person.completedOnTime)} of ${fmt(person.assigned)} assigned tasks were completed on time. ${fmt(person.overdue)} remain overdue.</p></div>` : `<div class="sh-card"><h4 class="sh-h4">People</h4><div class="ex-table-wrap"><table class="ex-table"><thead><tr><th scope="col">Person</th><th scope="col">Assigned</th><th scope="col">Completed</th><th scope="col">On time</th><th scope="col">Completion</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead><tbody>${rows || '<tr><td colspan="7">No human tasks were assigned in this period.</td></tr>'}</tbody></table></div></div>`}
       <div class="sh-card"><h4 class="sh-h4">Daily trend</h4><div class="ex-table-wrap"><table class="ex-table"><thead><tr><th scope="col">Day</th><th scope="col">Assigned</th><th scope="col">Completed</th><th scope="col">On time</th><th scope="col">Overdue</th></tr></thead><tbody>${days}</tbody></table></div></div></section>`;
@@ -849,6 +849,10 @@ export function initSalesHealthView({ toast, confirm }) {
     } else if ('shExecutionBack' in ds) {
       state.executionPerson = null;
       await load();
+    } else if (ds.shExecutionExport) {
+      const range = { from: state.execution?.from, to: state.execution?.to };
+      b.disabled = true;
+      try { saveFile(await (ds.shExecutionExport === 'csv' ? healthExecutionCsv(range) : healthExecutionExcel(range)), `sales-execution_${range.from}_to_${range.to}.${ds.shExecutionExport === 'csv' ? 'csv' : 'xlsx'}`); } catch (err) { toast(err.message); } finally { b.disabled = false; }
     } else if (/^mail(connect|test|disconnect|on|off|old|forget)$/.test(ds.shSave || '')) {
       await mailAction(ds.shSave, b);
       (root.querySelector(`[data-sh-save="${ds.shSave}"]`) || root.querySelector(ds.shSave === 'mailon' ? '[data-sh-save="mailoff"]' : '[data-sh-save="mailon"], [data-sh-save="mailconnect"]'))?.focus({ preventScroll: true });

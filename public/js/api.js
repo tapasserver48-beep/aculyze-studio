@@ -1739,6 +1739,8 @@ async function shExcel(path) {
 export async function healthOverallExcel(range) { return shExcel(`/report/overall.xlsx?${shDates(range)}`); }
 export async function healthExecutionSummary(range) { return authRequest(sh(`/execution/summary?${shDates(range)}`)); }
 export async function healthExecutionPerson(id, range) { return authRequest(sh(`/execution/people/${enc(id)}?${shDates(range)}`)); }
+export async function healthExecutionCsv(range) { return shExcel(`/execution/export.csv?${shDates(range)}`); }
+export async function healthExecutionExcel(range) { return shExcel(`/execution/export.xlsx?${shDates(range)}`); }
 export async function healthDailyEmail() { return authRequest(sh('/admin/daily-email')); }
 export async function healthSaveDailyEmail(settings) { return authRequest(sh('/admin/daily-email'), { method: 'PUT', body: settings }); }
 /** Returns { url } of Google's page. */

@@ -14,6 +14,7 @@ const express = require('express');
   const { createSalesHealthRouter } = require('../src/salesHealth/routes');
   await tasks.ensureSchema();
   const manager = await auth.createUser(dir, { name: 'Manager', email: 'manager@x.test', password: 'Password123!', role: 'manager' });
+  const admin = await auth.createUser(dir, { name: 'Admin', email: 'admin@x.test', password: 'Password123!', role: 'admin' });
   const employee = await auth.createUser(dir, { name: 'Employee', email: 'employee@x.test', password: 'Password123!', role: 'employee', managerId: manager.id });
   const outsider = await auth.createUser(dir, { name: 'Outsider', email: 'outsider@x.test', password: 'Password123!', role: 'employee' });
   await auth.updateUser(dir, employee.id, { managerId: manager.id });
@@ -28,7 +29,7 @@ const express = require('express');
   app.use((req, _res, next) => {
     const id = req.get('X-Test-User');
     if (id) {
-      const user = [manager, employee, outsider].find((u) => u.id === id);
+      const user = [manager, admin, employee, outsider].find((u) => u.id === id);
       if (user) { req.user = auth.publicUser(user); req.authUid = user.id; }
     }
     next();
@@ -53,6 +54,17 @@ const express = require('express');
 
   const forbidden = await call(employee, `/execution/people/${outsider.id}?from=2026-12-24&to=2026-12-26`);
   assert.strictEqual(forbidden.status, 403);
+
+  const port = server.address().port;
+  const csvResponse = await fetch(`http://127.0.0.1:${port}/api/sales-health/execution/export.csv?from=2026-12-24&to=2026-12-26`, { headers: { 'X-Test-User': admin.id } });
+  const csvText = await csvResponse.text();
+  assert.strictEqual(csvResponse.status, 200);
+  assert.match(csvText, /row_type,date,person_id,person_name/);
+  const xlsxResponse = await fetch(`http://127.0.0.1:${port}/api/sales-health/execution/export.xlsx?from=2026-12-24&to=2026-12-26`, { headers: { 'X-Test-User': admin.id } });
+  assert.strictEqual(xlsxResponse.status, 200);
+  const zip = await require('jszip').loadAsync(Buffer.from(await xlsxResponse.arrayBuffer()));
+  assert.ok(zip.file('xl/worksheets/sheet1.xml'));
+  assert.ok(zip.file('xl/worksheets/sheet2.xml'));
 
   server.close();
   fs.rmSync(dir, { recursive: true, force: true });
