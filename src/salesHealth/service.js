@@ -911,7 +911,8 @@ async function runAlerts(dataDir, now = Date.now()) {
       }).sort((x, y) => x.name.localeCompare(y.name));
       if (!team.length) continue;
       const groups = whole ? groupByManager(team) : [{ name: null, people: team }];
-      add('team-morning', lead, morning.teamPlan({ dateLabel: prettyDate(b.today), scope: whole ? 'whole company' : 'your team', groups }));
+      const recycled = await require('../leadFinder/recycle').countFor(dataDir, lead.id, now);
+      add('team-morning', lead, morning.teamPlan({ dateLabel: prettyDate(b.today), scope: whole ? 'whole company' : 'your team', groups, recycled }));
     }
   }
 

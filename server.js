@@ -1425,6 +1425,8 @@ initStorage()
       require('./src/broadcasts/worker').createBroadcastWorker({ dataDir: DATA_DIR }).start();
       // Sales Health clock: LMS activity sync every 15 minutes, plus its Inbox alerts.
       require('./src/salesHealth/service').startScheduler(DATA_DIR);
+      // Lead Finder clock: return untouched and rested leads to the team pool after 00:15 India time.
+      require('./src/leadFinder/recycle').startRecycle(DATA_DIR);
       // Reliability alerts: admins hear when the same thing fails twice in a row.
       require('./src/reliability/alerts').startScheduler(DATA_DIR);
       console.log(`  Provider : ${router.providerName}`);

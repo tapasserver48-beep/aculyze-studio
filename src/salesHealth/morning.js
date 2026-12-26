@@ -79,9 +79,10 @@ function personLine(p) {
  * @param {string} p.dateLabel
  * @param {string} p.scope   "your team" or "whole company"
  * @param {Array<{name:string|null, people:Array}>} p.groups  name null = one team, no heading.
+ * @param {number} p.recycled  leads returned to the pool overnight for this manager
  *   Each person: { name, callTarget, overdue, dueToday, month: {percent, duePercent}|null, behind, away, tasks: {dueToday, late}|null }
  */
-function teamPlan({ dateLabel, scope, groups }) {
+function teamPlan({ dateLabel, scope, groups, recycled = 0 }) {
   const all = groups.flatMap((g) => g.people);
   const working = all.filter((p) => !p.away);
   const sum = (f) => working.reduce((a, p) => a + (Number(f(p)) || 0), 0);
@@ -97,6 +98,7 @@ function teamPlan({ dateLabel, scope, groups }) {
   if (taskDueToday || taskLate) {
     totals.push(`Tasks: ${taskDueToday} due today, ${taskLate} late`);
   }
+  if (recycled) totals.push(`Leads: ${fmt(recycled)} returned to the pool overnight`);
   out.push(`- ${totals.join(' · ')}`);
   // Furthest behind first: their share of what was expected by today.
   const gap = (p) => (p.month.duePercent ? p.month.percent / p.month.duePercent : p.month.percent);

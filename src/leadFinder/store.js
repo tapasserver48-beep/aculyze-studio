@@ -403,6 +403,7 @@ function poolLead(dataDir, ownerId, leadId, reason, now = Date.now()) {
   lead.poolReason = reasonOf(reason);
   lead.poolAt = now;
   lead.updatedAt = now;
+  if (reasonOf(reason) === 'recycle' && (lead.status === 'lost' || lead.status === 'not_interested')) lead.recycleReset = true;
   const entries = readPool(dataDir);
   entries.push(lead);
   writePool(dataDir, entries);
@@ -417,6 +418,11 @@ function giveFromPool(dataDir, leadId, toId, now = Date.now()) {
   const [lead] = entries.splice(i, 1);
   delete lead.poolReason;
   delete lead.poolAt;
+  if ((lead.status === 'lost' || lead.status === 'not_interested') && lead.recycleReset) {
+    lead.status = 'new';
+    lead.statusAt = now;
+    delete lead.recycleReset;
+  }
   Object.assign(lead, { ownerId: toId, movedAt: now, givenAt: now, lastActionAt: now, updatedAt: now });
   writePool(dataDir, entries);
   const doc = read(dataDir, toId);
