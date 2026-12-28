@@ -99,6 +99,18 @@ export function salesErrorType(info) {
 
 /** Transient LMS failures worth one silent automatic retry before erroring. */
 export const SALES_TRANSIENT_ERRORS = new Set(['unavailable', 'network', 'rate_limited']);
+const DASHBOARD_REQUEST_TIMEOUT_MS = 35000;
+
+/** A browser-side deadline prevents one stalled LMS request from freezing the page forever. */
+export async function fetchSalesDashboard(url, { timeoutMs = DASHBOARD_REQUEST_TIMEOUT_MS } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Auto-retry once for transient errors (LMS timeout, 5xx, rate limit).
@@ -143,14 +155,17 @@ export async function loadSalesDashboard(attempt = 0) {
   // while /customers reports the full directory (639).
   const totals = { sales: null, leads: null, customers: null };
   try {
-    const [sRes, salesRes, leadsRes, customersRes] = await Promise.all([
-      fetch(`/api/sales/summary${rangeQs}`),
-      fetch(`/api/sales/records?resource=sales&per_page=10${rangeAmp}`),
-      fetch(`/api/sales/records?resource=leads&per_page=10${rangeAmp}`),
-      fetch(`/api/sales/records?resource=customers&per_page=10${rangeAmp}`),
+    const results = await Promise.allSettled([
+      fetchSalesDashboard(`/api/sales/summary${rangeQs}`),
+      fetchSalesDashboard(`/api/sales/records?resource=sales&per_page=10${rangeAmp}`),
+      fetchSalesDashboard(`/api/sales/records?resource=leads&per_page=10${rangeAmp}`),
+      fetchSalesDashboard(`/api/sales/records?resource=customers&per_page=10${rangeAmp}`),
     ]);
+    const [sResult, salesResult, leadsResult, customersResult] = results;
 
     // Summary drives KPIs + charts — a failure here is a dashboard failure.
+    if (sResult.status === 'rejected') throw sResult.reason;
+    const sRes = sResult.value;
     if (!sRes.ok) {
       const info = await readSalesError(sRes);
       const type = salesErrorType(info);
@@ -177,11 +192,13 @@ export async function loadSalesDashboard(attempt = 0) {
     summary = await sRes.json();
 
     // Tables: abort on credential/permission errors, otherwise keep whatever loaded.
-    for (const [res, setter, key] of [
-      [salesRes, (d) => { salesRows = d; }, 'sales'],
-      [leadsRes, (d) => { leadsRows = d; }, 'leads'],
-      [customersRes, (d) => { customersRows = d; }, 'customers'],
+    for (const [result, setter, key] of [
+      [salesResult, (d) => { salesRows = d; }, 'sales'],
+      [leadsResult, (d) => { leadsRows = d; }, 'leads'],
+      [customersResult, (d) => { customersRows = d; }, 'customers'],
     ]) {
+      if (result.status === 'rejected') continue; // Keep the summary usable if one table is unavailable.
+      const res = result.value;
       if (res.ok) {
         const data = await res.json();
         setter(data.rows || []);
