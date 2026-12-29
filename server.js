@@ -18,7 +18,7 @@ const { OmniVoiceProvider } = require('./src/services/voice/omnivoice');
 const { createIntegrationsRouter } = require('./src/integrations/routes');
 const { ensureUid, loadUser, decrypt } = require('./src/integrations/store');
 const lms = require('./src/lms/client');
-const { classifyLmsIntent, formatLmsAnswer, isGeneralKnowledge } = require('./src/lms/intents');
+const { classifyLmsIntent, dateRangeForQuestion, comparisonDateRanges, formatLmsAnswer, isGeneralKnowledge } = require('./src/lms/intents');
 const { createBrowserRouter } = require('./src/automation/routes');
 const { createComputerRouter } = require('./src/computer/routes');
 const { createOrchestratorRouter } = require('./src/orchestrator/routes');
@@ -960,13 +960,19 @@ app.post('/api/sales/chat', requirePage('sales'), async (req, res) => {
 
   try {
     const fetched = {};
+    const comparison = comparisonDateRanges(question);
+    const period = comparison ? comparison.current : dateRangeForQuestion(question);
+    fetched.period = period;
+    const periodQuery = period ? { date_from: period.from, date_to: period.to } : {};
     const wantLeads = intent.isLead || intent.isEmpty;
     const wantSales = intent.isSale || intent.isSummary;
     const wantSummary = intent.isEmployee || intent.isSummary;
 
     // Fetch only what the intent needs (all calls hit the 60s LMS cache).
     if (wantLeads) {
-      const rec = await lms.getRecords('leads', { baseUrl, apiKey: key, query: { per_page: 50 } });
+      const leadQuery = { ...periodQuery, per_page: 50 };
+      if (intent.wantsHot) leadQuery.temperature = 'hot';
+      const rec = await lms.getRecords('leads', { baseUrl, apiKey: key, query: leadQuery });
       fetched.leads = { rows: rec.rows || [], total: rec.pagination?.total ?? (rec.rows || []).length };
     }
     if (intent.isCustomer) {
@@ -974,11 +980,20 @@ app.post('/api/sales/chat', requirePage('sales'), async (req, res) => {
       fetched.customers = { rows: rec.rows || [], total: rec.pagination?.total ?? (rec.rows || []).length };
     }
     if (wantSales) {
-      const rec = await lms.getRecords('sales', { baseUrl, apiKey: key, query: { per_page: 50 } });
+      const salesQuery = { ...periodQuery, per_page: 50 };
+      if (intent.wantsOpen) salesQuery.status = 'open';
+      const rec = await lms.getRecords('sales', { baseUrl, apiKey: key, query: salesQuery });
       fetched.sales = { rows: rec.rows || [] };
     }
     if (wantSummary) {
-      fetched.summary = await lms.getSalesSummary({ baseUrl, apiKey: key, query: {} });
+      fetched.summary = await lms.getSalesSummary({ baseUrl, apiKey: key, query: periodQuery });
+      if (comparison) {
+        fetched.previousSummary = await lms.getSalesSummary({
+          baseUrl,
+          apiKey: key,
+          query: { date_from: comparison.previous.from, date_to: comparison.previous.to },
+        });
+      }
     }
 
     ({ directAnswer, lmsFacts } = formatLmsAnswer(intent, qLower, fetched));
