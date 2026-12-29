@@ -479,6 +479,14 @@ html[data-theme="dark"] input:is([type="date"], [type="time"], [type="datetime-l
 .sales-recommendation small { color: var(--text-muted); font-size: var(--text-sm); }
 .sales-recommendation-task { flex: 0 0 auto; min-height: var(--control-h); }
 .sales-recommendation-task.is-done { color: var(--st-done); border-color: var(--st-done); cursor: default; }
+.sales-recommendation-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+.sales-recommendation-assignee { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-sm); }
+.sales-recommendation-assignee select { min-height: var(--control-h); max-width: 150px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; }
+.sales-recommendation-link { padding: 4px 6px; border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.sales-recommendation-link:hover { color: var(--text); text-decoration: underline; }
+.sales-recommendation-state { padding: 7px 8px; color: var(--text-muted); font-size: var(--text-sm); }
+.sales-recommendation-state.is-done { color: var(--st-done); }
+.sales-recommendation-kind.is-closed { color: var(--text-muted); }
 .sales-recommendations-empty { margin: 0; color: var(--text-muted); font-size: var(--text-md); }
 #salesDataNote { margin: 0 0 var(--space-4); font-size: var(--text-md); }
 .sales-state {
@@ -562,7 +570,10 @@ html[data-theme="dark"] input:is([type="date"], [type="time"], [type="datetime-l
   .sales-filter-row button { flex: 1 1 100%; }
   .sales-recommendations-head { align-items: flex-start; flex-direction: column; }
   .sales-recommendation { align-items: flex-start; flex-direction: column; }
+  .sales-recommendation-actions { justify-content: flex-start; width: 100%; }
   .sales-recommendation-task { width: 100%; }
+  .sales-recommendation-assignee { width: 100%; }
+  .sales-recommendation-assignee select { flex: 1; max-width: none; }
 }
 
 /* ---------- buttons, switches and rows: used on every page ---------- */

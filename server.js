@@ -30,6 +30,10 @@ const { createInboxRouter } = require('./src/inbox/routes');
 const { createChatRouter } = require('./src/chat/routes');
 const { createEmployeesRouter } = require('./src/employees/routes');
 const { createTasksRouter } = require('./src/tasks/routes');
+const { createTask } = require('./src/tasks/store');
+const taskAccess = require('./src/tasks/access');
+const { listUsers } = require('./src/auth/store');
+const recommendationStore = require('./src/salesRecommendationStore');
 const { createAgentsRouter } = require('./src/agents/routes');
 const { createChiefOfStaffRouter } = require('./src/chiefOfStaff/routes');
 const { attachChatRealtime } = require('./src/chat/realtime');
@@ -1238,23 +1242,98 @@ app.get('/api/sales/records', requirePage('sales'), async (req, res) => {
   }
 });
 
+async function currentSalesRecommendations(req) {
+  const { key, baseUrl } = lmsCredentials(req, null);
+  if (!key) {
+    const err = new Error('Aculyze LMS is not connected.');
+    err.status = 409; err.category = 'not_connected'; err.label = 'Not connected';
+    throw err;
+  }
+  const [leadRows, salesRows] = await Promise.all([
+    lms.getRecords('leads', { baseUrl, apiKey: key, query: { temperature: 'hot', per_page: 10 } }),
+    lms.getRecords('sales', { baseUrl, apiKey: key, query: { status: 'open', per_page: 50 } }),
+  ]);
+  const asOf = new Date();
+  return {
+    asOf,
+    recommendations: buildSalesRecommendations({ leads: leadRows.rows, sales: salesRows.rows, now: asOf }),
+  };
+}
+
+async function recommendationTeam(user) {
+  const users = await listUsers(DATA_DIR);
+  const allowed = ['admin', 'founder'].includes(user.role)
+    ? users
+    : user.role === 'manager'
+      ? users.filter((u) => u.id === user.id || u.managerId === user.id)
+      : users.filter((u) => u.id === user.id);
+  return allowed.map((u) => ({ id: u.id, name: u.name, role: u.role }));
+}
+
 /** Read-only action suggestions derived from current LMS rows. */
 app.get('/api/sales/recommendations', requirePage('sales'), async (req, res) => {
-  const { key, baseUrl } = lmsCredentials(req, res);
-  if (!key) {
-    return res.status(409).json({ error: 'Aculyze LMS is not connected.', category: 'not_connected', label: 'Not connected' });
-  }
   try {
-    const [leadRows, salesRows] = await Promise.all([
-      lms.getRecords('leads', { baseUrl, apiKey: key, query: { temperature: 'hot', per_page: 10 } }),
-      lms.getRecords('sales', { baseUrl, apiKey: key, query: { status: 'open', per_page: 50 } }),
-    ]);
-    const asOf = new Date();
+    const { asOf, recommendations } = await currentSalesRecommendations(req);
     res.json({
       provider: 'Aculyze LMS',
       asOf: asOf.toISOString(),
-      recommendations: buildSalesRecommendations({ leads: leadRows.rows, sales: salesRows.rows, now: asOf }),
+      team: await recommendationTeam(req.user),
+      recommendations: recommendations.map((item) => ({ ...item, state: recommendationStore.get(DATA_DIR, item.id) })),
     });
+  } catch (err) {
+    sendLmsError(res, err);
+  }
+});
+
+/** Change the local lifecycle state; it never changes the LMS record. */
+app.patch('/api/sales/recommendations/:id', requirePage('sales'), async (req, res) => {
+  try {
+    const { recommendations } = await currentSalesRecommendations(req);
+    const item = recommendations.find((row) => row.id === String(req.params.id));
+    if (!item) return res.status(404).json({ error: 'Recommendation is no longer current.', category: 'not_found', label: 'Not found' });
+    const body = req.body || {};
+    const changes = {};
+    if (body.status !== undefined) {
+      if (!['open', 'dismissed', 'handled'].includes(String(body.status))) return res.status(422).json({ error: 'Invalid recommendation status.' });
+      changes.status = String(body.status);
+    }
+    if (body.assignedTo !== undefined) {
+      const target = { type: 'human', id: String(body.assignedTo) };
+      const refused = taskAccess.assignRefusal(target, req.user, await taskAccess.accessFor(DATA_DIR, req.user));
+      if (refused) return res.status(403).json({ error: refused });
+      changes.assignedTo = target.id;
+    }
+    changes.updatedBy = req.user.id;
+    res.json({ state: recommendationStore.update(DATA_DIR, item.id, changes) });
+  } catch (err) {
+    sendLmsError(res, err);
+  }
+});
+
+/** Create one confirmed task for a recommendation and block duplicates. */
+app.post('/api/sales/recommendations/:id/task', requirePage('sales'), async (req, res) => {
+  try {
+    const { recommendations } = await currentSalesRecommendations(req);
+    const item = recommendations.find((row) => row.id === String(req.params.id));
+    if (!item) return res.status(404).json({ error: 'Recommendation is no longer current.', category: 'not_found', label: 'Not found' });
+    const old = recommendationStore.get(DATA_DIR, item.id);
+    if (old.taskId) return res.status(409).json({ error: 'A task already exists for this recommendation.', taskId: old.taskId, duplicate: true });
+    const requested = req.body && req.body.assignedTo ? String(req.body.assignedTo) : req.user.id;
+    const target = { type: 'human', id: requested };
+    const refused = taskAccess.assignRefusal(target, req.user, await taskAccess.accessFor(DATA_DIR, req.user));
+    if (refused) return res.status(403).json({ error: refused });
+    const task = await createTask(DATA_DIR, {
+      title: item.taskTitle,
+      description: `${item.taskDescription}\nRecommendation ID: ${item.id}`,
+      assignedTo: target,
+      assignedBy: { type: 'human', id: req.user.id },
+      priority: item.priority,
+      dueDate: req.body && req.body.dueDate,
+    });
+    const state = recommendationStore.update(DATA_DIR, item.id, {
+      status: 'task_created', taskId: task.id, assignedTo: target.id, updatedBy: req.user.id,
+    });
+    res.status(201).json({ task, state });
   } catch (err) {
     sendLmsError(res, err);
   }

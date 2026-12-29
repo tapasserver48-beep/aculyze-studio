@@ -9,7 +9,8 @@ following the manager's roadmap). The manager's workflows by level:
 - [x] Stage 4.1: hardened Sales Intelligence LMS loading (live, `cdc93cc`)
 - [x] Stage 4.2: dashboard filters and independent table pagination (live, `54ce445`)
 - [x] Stage 4.3: grounded Sales Agent date queries, hot leads, open proposals and comparisons (live, `1a7a701`)
-- [x] Stage 4.4: LMS-based next-action recommendations with confirmation-gated task creation (built, awaiting push)
+- [x] Stage 4.4: LMS-based next-action recommendations with confirmation-gated task creation (live, `ba65a1e`)
+- [x] Stage 4.5: recommendation lifecycle, team assignment and duplicate-task protection (built, awaiting push)
 
 ## Done so far (all live)
 

@@ -8,13 +8,12 @@
 import { showAppConfirm, state, toast } from './core.js';
 import { $ } from './settings.js';
 import { authState } from './auth.js';
-import { tasksCreate } from '../api.js';
 
 /* ==========================================================================
    SALES DASHBOARD — live data from Aculyze LMS
    ========================================================================== */
 export let salesDashboardState = { connected: false, permission: false, lastUpdated: null, pages: { sales: 1, leads: 1, customers: 1 } };
-export let salesRecommendationsState = { rows: [], loaded: false };
+export let salesRecommendationsState = { rows: [], team: [], loaded: false };
 
 /* Sections hidden while a non-success state is shown (markup is preserved so
    Retry can restore real data without a page reload). */
@@ -109,12 +108,13 @@ function recommendationTime(value) {
   return d && Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
-export function renderSalesRecommendations(rows = [], asOf = '') {
+export function renderSalesRecommendations(rows = [], asOf = '', team = []) {
   const root = document.getElementById('salesRecommendations');
   const list = document.getElementById('salesRecommendationList');
   const source = document.getElementById('salesRecommendationsSource');
   if (!root || !list) return;
   salesRecommendationsState.rows = Array.isArray(rows) ? rows : [];
+  salesRecommendationsState.team = Array.isArray(team) ? team : [];
   salesRecommendationsState.loaded = true;
   root.hidden = false;
   if (source) source.textContent = asOf ? `Checked ${recommendationTime(asOf)}` : '';
@@ -122,17 +122,35 @@ export function renderSalesRecommendations(rows = [], asOf = '') {
     list.innerHTML = '<p class="sales-recommendations-empty">No urgent next action found in the current LMS data.</p>';
     return;
   }
-  list.innerHTML = salesRecommendationsState.rows.map((r) => `
+  list.innerHTML = salesRecommendationsState.rows.map((r) => {
+    const lifecycle = r.state || {};
+    const status = lifecycle.status || 'open';
+    const assigned = lifecycle.assignedTo || (authState.user && authState.user.id) || '';
+    const assignee = salesRecommendationsState.team.length > 1 && status === 'open' ? `
+      <label class="sales-recommendation-assignee">Assign to
+        <select data-recommendation-assignee="${esc(r.id)}">
+          ${salesRecommendationsState.team.map((person) => `<option value="${esc(person.id)}"${person.id === assigned ? ' selected' : ''}>${esc(person.name)}</option>`).join('')}
+        </select>
+      </label>` : '';
+    const controls = status === 'task_created'
+      ? '<span class="sales-recommendation-state is-done">Task created</span>'
+      : status === 'dismissed' || status === 'handled'
+        ? `<button type="button" class="utility-secondary" data-recommendation-action="restore" data-recommendation-id="${esc(r.id)}">Restore</button>`
+        : `<button type="button" class="utility-secondary sales-recommendation-task" data-recommendation-action="task" data-recommendation-id="${esc(r.id)}">Create task</button>
+           <button type="button" class="sales-recommendation-link" data-recommendation-action="handled" data-recommendation-id="${esc(r.id)}">Already handled</button>
+           <button type="button" class="sales-recommendation-link" data-recommendation-action="dismiss" data-recommendation-id="${esc(r.id)}">Dismiss</button>`;
+    return `
     <article class="sales-recommendation" data-recommendation-id="${esc(r.id)}">
       <div class="sales-recommendation-copy">
-        <span class="sales-recommendation-kind is-${esc(r.priority || 'medium')}">${esc(r.kind === 'hot_lead' ? 'Hot lead' : 'Stalled proposal')}</span>
+        <span class="sales-recommendation-kind is-${esc(r.priority || 'medium')} ${status !== 'open' ? 'is-closed' : ''}">${esc(r.kind === 'hot_lead' ? 'Hot lead' : 'Stalled proposal')} · ${esc(status.replace('_', ' '))}</span>
         <h3>${esc(r.title)}</h3>
         <p>${esc(r.reason)}</p>
         <small>${esc(r.action)}</small>
       </div>
-      <button type="button" class="utility-secondary sales-recommendation-task" data-recommendation-task="${esc(r.id)}">Create task</button>
+      <div class="sales-recommendation-actions">${assignee}${controls}</div>
     </article>
-  `).join('');
+  `;
+  }).join('');
 }
 
 export async function loadSalesRecommendations() {
@@ -142,17 +160,31 @@ export async function loadSalesRecommendations() {
     const res = await fetchSalesDashboard('/api/sales/recommendations', { timeoutMs: 20000 });
     if (!res.ok) { root.hidden = true; return; }
     const data = await res.json();
-    renderSalesRecommendations(data.recommendations || [], data.asOf);
+    renderSalesRecommendations(data.recommendations || [], data.asOf, data.team || []);
   } catch (err) {
     console.warn('[sales-dashboard] recommendations failed:', err && err.message);
     root.hidden = true;
   }
 }
 
+async function recommendationRequest(id, method, body) {
+  const res = await fetch(`/api/sales/recommendations/${encodeURIComponent(id)}`, {
+    method,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Recommendation update failed.');
+  return data;
+}
+
 export async function createSalesRecommendationTask(id, button) {
   const rec = salesRecommendationsState.rows.find((row) => row.id === id);
   const userId = authState.user && authState.user.id;
   if (!rec || !userId || !button || button.disabled) return;
+  const article = button.closest('[data-recommendation-id]');
+  const assignee = article?.querySelector('[data-recommendation-assignee]')?.value || userId;
   const confirmed = await showAppConfirm({
     title: 'Create follow-up task?',
     detail: 'This creates a task for you. Nothing is sent to the customer automatically.',
@@ -167,20 +199,46 @@ export async function createSalesRecommendationTask(id, button) {
   button.disabled = true;
   button.textContent = 'Creating…';
   try {
-    await tasksCreate({
-      title: rec.taskTitle || rec.title,
-      description: rec.taskDescription || `${rec.reason}\nSuggested action: ${rec.action}`,
-      assignedTo: { type: 'human', id: userId },
-      priority: rec.priority || 'medium',
-      dueDate: new Date(Date.now() + 86400000).toISOString(),
+    const data = await fetch(`/api/sales/recommendations/${encodeURIComponent(id)}/task`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assignedTo: assignee, dueDate: new Date(Date.now() + 86400000).toISOString() }),
     });
-    button.textContent = 'Task created';
-    button.classList.add('is-done');
+    const body = await data.json().catch(() => ({}));
+    if (!data.ok) throw new Error(body.error || 'Could not create task.');
+    rec.state = body.state || { status: 'task_created', taskId: body.task?.id, assignedTo: assignee };
+    renderSalesRecommendations(salesRecommendationsState.rows, '', salesRecommendationsState.team);
     toast('Task created for you');
   } catch (err) {
     button.disabled = false;
     button.textContent = 'Create task';
     toast(`Could not create task: ${err?.message || 'Please try again.'}`, 'error');
+  }
+}
+
+export async function updateSalesRecommendation(id, action) {
+  const rec = salesRecommendationsState.rows.find((row) => row.id === id);
+  if (!rec) return;
+  const status = action === 'dismiss' ? 'dismissed' : action === 'handled' ? 'handled' : 'open';
+  try {
+    const data = await recommendationRequest(id, 'PATCH', { status });
+    rec.state = data.state;
+    renderSalesRecommendations(salesRecommendationsState.rows, '', salesRecommendationsState.team);
+    toast(status === 'open' ? 'Recommendation restored' : status === 'handled' ? 'Marked as handled' : 'Recommendation dismissed');
+  } catch (err) {
+    toast(err?.message || 'Could not update recommendation.', 'error');
+  }
+}
+
+async function assignSalesRecommendation(id, assignedTo) {
+  const rec = salesRecommendationsState.rows.find((row) => row.id === id);
+  if (!rec || !assignedTo) return;
+  try {
+    const data = await recommendationRequest(id, 'PATCH', { assignedTo });
+    rec.state = data.state;
+    toast('Recommendation assigned');
+  } catch (err) {
+    toast(err?.message || 'Could not assign recommendation.', 'error');
+    renderSalesRecommendations(salesRecommendationsState.rows, '', salesRecommendationsState.team);
   }
 }
 
@@ -918,9 +976,11 @@ export function startSalesDashboard() {
     resetAndLoad();
   });
   document.addEventListener('click', (e) => {
-    const taskButton = e.target.closest('[data-recommendation-task]');
-    if (taskButton) {
-      createSalesRecommendationTask(taskButton.dataset.recommendationTask, taskButton);
+    const actionButton = e.target.closest('[data-recommendation-action]');
+    if (actionButton) {
+      const id = actionButton.dataset.recommendationId;
+      if (actionButton.dataset.recommendationAction === 'task') createSalesRecommendationTask(id, actionButton);
+      else updateSalesRecommendation(id, actionButton.dataset.recommendationAction);
       return;
     }
     const button = e.target.closest('[data-sales-page][data-page]');
@@ -928,5 +988,9 @@ export function startSalesDashboard() {
     const resource = button.dataset.salesPage;
     salesDashboardState.pages = { ...salesDashboardState.pages, [resource]: Number(button.dataset.page) || 1 };
     loadSalesDashboard();
+  });
+  document.addEventListener('change', (e) => {
+    const select = e.target.closest('[data-recommendation-assignee]');
+    if (select) assignSalesRecommendation(select.dataset.recommendationAssignee, select.value);
   });
 }
