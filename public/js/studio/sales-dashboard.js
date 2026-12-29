@@ -5,13 +5,16 @@
  * is as it was; top-level work runs in the start function(s), which aculyze-studio.js calls at
  * the same point as before.
  */
-import { state } from './core.js';
+import { showAppConfirm, state, toast } from './core.js';
 import { $ } from './settings.js';
+import { authState } from './auth.js';
+import { tasksCreate } from '../api.js';
 
 /* ==========================================================================
    SALES DASHBOARD — live data from Aculyze LMS
    ========================================================================== */
 export let salesDashboardState = { connected: false, permission: false, lastUpdated: null, pages: { sales: 1, leads: 1, customers: 1 } };
+export let salesRecommendationsState = { rows: [], loaded: false };
 
 /* Sections hidden while a non-success state is shown (markup is preserved so
    Retry can restore real data without a page reload). */
@@ -100,6 +103,86 @@ export function salesErrorType(info) {
 /** Transient LMS failures worth one silent automatic retry before erroring. */
 export const SALES_TRANSIENT_ERRORS = new Set(['unavailable', 'network', 'rate_limited']);
 const DASHBOARD_REQUEST_TIMEOUT_MS = 35000;
+
+function recommendationTime(value) {
+  const d = value ? new Date(value) : null;
+  return d && Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+export function renderSalesRecommendations(rows = [], asOf = '') {
+  const root = document.getElementById('salesRecommendations');
+  const list = document.getElementById('salesRecommendationList');
+  const source = document.getElementById('salesRecommendationsSource');
+  if (!root || !list) return;
+  salesRecommendationsState.rows = Array.isArray(rows) ? rows : [];
+  salesRecommendationsState.loaded = true;
+  root.hidden = false;
+  if (source) source.textContent = asOf ? `Checked ${recommendationTime(asOf)}` : '';
+  if (!salesRecommendationsState.rows.length) {
+    list.innerHTML = '<p class="sales-recommendations-empty">No urgent next action found in the current LMS data.</p>';
+    return;
+  }
+  list.innerHTML = salesRecommendationsState.rows.map((r) => `
+    <article class="sales-recommendation" data-recommendation-id="${esc(r.id)}">
+      <div class="sales-recommendation-copy">
+        <span class="sales-recommendation-kind is-${esc(r.priority || 'medium')}">${esc(r.kind === 'hot_lead' ? 'Hot lead' : 'Stalled proposal')}</span>
+        <h3>${esc(r.title)}</h3>
+        <p>${esc(r.reason)}</p>
+        <small>${esc(r.action)}</small>
+      </div>
+      <button type="button" class="utility-secondary sales-recommendation-task" data-recommendation-task="${esc(r.id)}">Create task</button>
+    </article>
+  `).join('');
+}
+
+export async function loadSalesRecommendations() {
+  const root = document.getElementById('salesRecommendations');
+  if (!root) return;
+  try {
+    const res = await fetchSalesDashboard('/api/sales/recommendations', { timeoutMs: 20000 });
+    if (!res.ok) { root.hidden = true; return; }
+    const data = await res.json();
+    renderSalesRecommendations(data.recommendations || [], data.asOf);
+  } catch (err) {
+    console.warn('[sales-dashboard] recommendations failed:', err && err.message);
+    root.hidden = true;
+  }
+}
+
+export async function createSalesRecommendationTask(id, button) {
+  const rec = salesRecommendationsState.rows.find((row) => row.id === id);
+  const userId = authState.user && authState.user.id;
+  if (!rec || !userId || !button || button.disabled) return;
+  const confirmed = await showAppConfirm({
+    title: 'Create follow-up task?',
+    detail: 'This creates a task for you. Nothing is sent to the customer automatically.',
+    okLabel: 'Create task',
+    preview: [
+      { label: 'Task', value: rec.taskTitle || rec.title },
+      { label: 'Reason', value: rec.reason || '' },
+      { label: 'Suggested action', value: rec.action || '' },
+    ],
+  });
+  if (!confirmed) return;
+  button.disabled = true;
+  button.textContent = 'Creating…';
+  try {
+    await tasksCreate({
+      title: rec.taskTitle || rec.title,
+      description: rec.taskDescription || `${rec.reason}\nSuggested action: ${rec.action}`,
+      assignedTo: { type: 'human', id: userId },
+      priority: rec.priority || 'medium',
+      dueDate: new Date(Date.now() + 86400000).toISOString(),
+    });
+    button.textContent = 'Task created';
+    button.classList.add('is-done');
+    toast('Task created for you');
+  } catch (err) {
+    button.disabled = false;
+    button.textContent = 'Create task';
+    toast(`Could not create task: ${err?.message || 'Please try again.'}`, 'error');
+  }
+}
 
 /** A browser-side deadline prevents one stalled LMS request from freezing the page forever. */
 export async function fetchSalesDashboard(url, { timeoutMs = DASHBOARD_REQUEST_TIMEOUT_MS } = {}) {
@@ -383,6 +466,7 @@ export async function loadSalesDashboard(attempt = 0) {
   renderTablePagination('salesTablePagination', 'sales', pagination.sales);
   renderTablePagination('leadsTablePagination', 'leads', pagination.leads);
   renderTablePagination('customersTablePagination', 'customers', pagination.customers);
+  loadSalesRecommendations();
 }
 
 /**
@@ -834,6 +918,11 @@ export function startSalesDashboard() {
     resetAndLoad();
   });
   document.addEventListener('click', (e) => {
+    const taskButton = e.target.closest('[data-recommendation-task]');
+    if (taskButton) {
+      createSalesRecommendationTask(taskButton.dataset.recommendationTask, taskButton);
+      return;
+    }
     const button = e.target.closest('[data-sales-page][data-page]');
     if (!button) return;
     const resource = button.dataset.salesPage;

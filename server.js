@@ -19,6 +19,7 @@ const { createIntegrationsRouter } = require('./src/integrations/routes');
 const { ensureUid, loadUser, decrypt } = require('./src/integrations/store');
 const lms = require('./src/lms/client');
 const { classifyLmsIntent, dateRangeForQuestion, comparisonDateRanges, formatLmsAnswer, isGeneralKnowledge } = require('./src/lms/intents');
+const { buildSalesRecommendations } = require('./src/salesRecommendations');
 const { createBrowserRouter } = require('./src/automation/routes');
 const { createComputerRouter } = require('./src/computer/routes');
 const { createOrchestratorRouter } = require('./src/orchestrator/routes');
@@ -1233,6 +1234,28 @@ app.get('/api/sales/records', requirePage('sales'), async (req, res) => {
         }
       }
     } catch { /* no usable cache */ }
+    sendLmsError(res, err);
+  }
+});
+
+/** Read-only action suggestions derived from current LMS rows. */
+app.get('/api/sales/recommendations', requirePage('sales'), async (req, res) => {
+  const { key, baseUrl } = lmsCredentials(req, res);
+  if (!key) {
+    return res.status(409).json({ error: 'Aculyze LMS is not connected.', category: 'not_connected', label: 'Not connected' });
+  }
+  try {
+    const [leadRows, salesRows] = await Promise.all([
+      lms.getRecords('leads', { baseUrl, apiKey: key, query: { temperature: 'hot', per_page: 10 } }),
+      lms.getRecords('sales', { baseUrl, apiKey: key, query: { status: 'open', per_page: 50 } }),
+    ]);
+    const asOf = new Date();
+    res.json({
+      provider: 'Aculyze LMS',
+      asOf: asOf.toISOString(),
+      recommendations: buildSalesRecommendations({ leads: leadRows.rows, sales: salesRows.rows, now: asOf }),
+    });
+  } catch (err) {
     sendLmsError(res, err);
   }
 });

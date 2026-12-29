@@ -4,6 +4,13 @@ Updated on 24 Dec 2026. Plan: [plan-improve-studio.md](plan-improve-studio.md) (
 following the manager's roadmap). The manager's workflows by level:
 [manager-workflows.md](manager-workflows.md).
 
+## Sales Intelligence incremental stages
+
+- [x] Stage 4.1: hardened Sales Intelligence LMS loading (live, `cdc93cc`)
+- [x] Stage 4.2: dashboard filters and independent table pagination (live, `54ce445`)
+- [x] Stage 4.3: grounded Sales Agent date queries, hot leads, open proposals and comparisons (live, `1a7a701`)
+- [x] Stage 4.4: LMS-based next-action recommendations with confirmation-gated task creation (built, awaiting push)
+
 ## Done so far (all live)
 
 | What | Commit |
