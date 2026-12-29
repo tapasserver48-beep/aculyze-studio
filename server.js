@@ -1187,7 +1187,7 @@ app.get('/api/sales/records', requirePage('sales'), async (req, res) => {
   }
   try {
     const query = {};
-    for (const p of ['page', 'per_page', 'q', 'city', 'industry', 'employee', 'status', 'date_from', 'date_to']) {
+    for (const p of ['page', 'per_page', 'q', 'city', 'industry', 'employee', 'status', 'temperature', 'date_from', 'date_to']) {
       if (req.query[p] !== undefined && req.query[p] !== '') query[p] = req.query[p];
     }
     const rec = await lms.getRecords(resource, { baseUrl, apiKey: key, query });

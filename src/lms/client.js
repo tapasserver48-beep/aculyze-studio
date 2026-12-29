@@ -69,7 +69,7 @@ const QUERY_WHITELIST = {
   '/sales': ['date_from', 'date_to', 'customer', 'employee', 'status', 'stage', 'page', 'per_page'],
   '/sales/summary': ['date_from', 'date_to', 'customer', 'employee', 'status'],
   '/customers': ['q', 'city', 'industry', 'employee', 'page', 'per_page'],
-  '/leads': ['q', 'status', 'stage', 'temperature', 'assignee', 'date_from', 'date_to', 'page',
+  '/leads': ['q', 'status', 'stage', 'temperature', 'assignee', 'employee', 'date_from', 'date_to', 'page',
              'per_page'],
   '/employees': ['role', 'manager_id', 'page', 'per_page'],
   '/lms/summary': ['date_from', 'date_to'],

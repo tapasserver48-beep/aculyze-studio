@@ -11,7 +11,7 @@ import { $ } from './settings.js';
 /* ==========================================================================
    SALES DASHBOARD — live data from Aculyze LMS
    ========================================================================== */
-export let salesDashboardState = { connected: false, permission: false, lastUpdated: null };
+export let salesDashboardState = { connected: false, permission: false, lastUpdated: null, pages: { sales: 1, leads: 1, customers: 1 } };
 
 /* Sections hidden while a non-success state is shown (markup is preserved so
    Retry can restore real data without a page reload). */
@@ -112,6 +112,23 @@ export async function fetchSalesDashboard(url, { timeoutMs = DASHBOARD_REQUEST_T
   }
 }
 
+export function resetSalesDashboardPages() {
+  salesDashboardState.pages = { sales: 1, leads: 1, customers: 1 };
+}
+
+function renderTablePagination(id, resource, pagination) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const p = pagination || {};
+  const current = Math.max(1, Number(p.currentPage ?? p.current_page) || 1);
+  const last = Math.max(current, Number(p.lastPage ?? p.last_page) || 1);
+  const total = Math.max(0, Number(p.total) || 0);
+  if (last <= 1) { el.innerHTML = ''; return; }
+  const previous = current > 1 ? `<button type="button" data-sales-page="${resource}" data-page="${current - 1}">Previous</button>` : '';
+  const next = current < last ? `<button type="button" data-sales-page="${resource}" data-page="${current + 1}">Next</button>` : '';
+  el.innerHTML = `<span>Page ${current} of ${last} · ${total.toLocaleString()} records</span>${previous}${next}`;
+}
+
 /**
  * Auto-retry once for transient errors (LMS timeout, 5xx, rate limit).
  * Returns true when a retry was launched (its result already rendered the
@@ -140,8 +157,28 @@ export async function loadSalesDashboard(attempt = 0) {
   const range = [];
   if (dateFrom) range.push(`date_from=${encodeURIComponent(dateFrom)}`);
   if (dateTo) range.push(`date_to=${encodeURIComponent(dateTo)}`);
-  const rangeQs = range.length ? `?${range.join('&')}` : '';
-  const rangeAmp = range.length ? `&${range.join('&')}` : '';
+  const search = document.getElementById('salesSearch')?.value.trim() || '';
+  const employee = document.getElementById('salesEmployee')?.value.trim() || '';
+  const status = document.getElementById('salesStatus')?.value || '';
+  const temperature = document.getElementById('salesTemperature')?.value || '';
+  const pages = salesDashboardState.pages || { sales: 1, leads: 1, customers: 1 };
+  const summaryQuery = new URLSearchParams();
+  if (dateFrom) summaryQuery.set('date_from', dateFrom);
+  if (dateTo) summaryQuery.set('date_to', dateTo);
+  if (search) summaryQuery.set('customer', search);
+  if (employee) summaryQuery.set('employee', employee);
+  if (status) summaryQuery.set('status', status);
+  const summaryQs = summaryQuery.toString() ? `?${summaryQuery}` : '';
+  const recordUrl = (resource) => {
+    const q = new URLSearchParams({ resource, page: String(pages[resource] || 1), per_page: '10' });
+    if (search) q.set(resource === 'sales' ? 'customer' : 'q', search);
+    if (employee) q.set('employee', employee);
+    if (resource !== 'customers' && status) q.set('status', status);
+    if (resource === 'leads' && temperature) q.set('temperature', temperature);
+    if (dateFrom) q.set('date_from', dateFrom);
+    if (dateTo) q.set('date_to', dateTo);
+    return `/api/sales/records?${q}`;
+  };
   if (note) {
     note.hidden = false;
     note.textContent = range.length
@@ -154,12 +191,13 @@ export async function loadSalesDashboard(attempt = 0) {
   // `customers` field counts only customers *with sales in the period* (1 sale → 1),
   // while /customers reports the full directory (639).
   const totals = { sales: null, leads: null, customers: null };
+  const pagination = { sales: null, leads: null, customers: null };
   try {
     const results = await Promise.allSettled([
-      fetchSalesDashboard(`/api/sales/summary${rangeQs}`),
-      fetchSalesDashboard(`/api/sales/records?resource=sales&per_page=10${rangeAmp}`),
-      fetchSalesDashboard(`/api/sales/records?resource=leads&per_page=10${rangeAmp}`),
-      fetchSalesDashboard(`/api/sales/records?resource=customers&per_page=10${rangeAmp}`),
+      fetchSalesDashboard(`/api/sales/summary${summaryQs}`),
+      fetchSalesDashboard(recordUrl('sales')),
+      fetchSalesDashboard(recordUrl('leads')),
+      fetchSalesDashboard(recordUrl('customers')),
     ]);
     const [sResult, salesResult, leadsResult, customersResult] = results;
 
@@ -202,6 +240,7 @@ export async function loadSalesDashboard(attempt = 0) {
       if (res.ok) {
         const data = await res.json();
         setter(data.rows || []);
+        pagination[key] = data.pagination || null;
         const total = data.pagination && data.pagination.total;
         if (Number.isFinite(Number(total))) totals[key] = Number(total);
         continue;
@@ -341,6 +380,9 @@ export async function loadSalesDashboard(attempt = 0) {
     // Same source as the KPI card: the directory total, not the 10 rows on this page.
     customersMetrics.innerHTML = `<span class="sd-metric"><span>Total customers</span><b>${customersTotal.toLocaleString()}</b></span>`;
   }
+  renderTablePagination('salesTablePagination', 'sales', pagination.sales);
+  renderTablePagination('leadsTablePagination', 'leads', pagination.leads);
+  renderTablePagination('customersTablePagination', 'customers', pagination.customers);
 }
 
 /**
@@ -781,6 +823,21 @@ export function showSalesState(type, detail, title) {
 /** Wires up this part of the page; called by aculyze-studio.js where this code used to be. */
 export function startSalesDashboard() {
   $('#salesRefresh')?.addEventListener('click', () => loadSalesDashboard());
-  $('#salesDateFrom')?.addEventListener('change', () => loadSalesDashboard());
-  $('#salesDateTo')?.addEventListener('change', () => loadSalesDashboard());
+  const resetAndLoad = () => { resetSalesDashboardPages(); loadSalesDashboard(); };
+  $('#salesDateFrom')?.addEventListener('change', resetAndLoad);
+  $('#salesDateTo')?.addEventListener('change', resetAndLoad);
+  ['salesSearch', 'salesEmployee', 'salesStatus', 'salesTemperature'].forEach((id) => document.getElementById(id)?.addEventListener('change', resetAndLoad));
+  ['salesSearch', 'salesEmployee'].forEach((id) => document.getElementById(id)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); resetAndLoad(); } }));
+  $('#salesClearFilters')?.addEventListener('click', () => {
+    ['salesSearch', 'salesEmployee'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+    ['salesStatus', 'salesTemperature'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+    resetAndLoad();
+  });
+  document.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-sales-page][data-page]');
+    if (!button) return;
+    const resource = button.dataset.salesPage;
+    salesDashboardState.pages = { ...salesDashboardState.pages, [resource]: Number(button.dataset.page) || 1 };
+    loadSalesDashboard();
+  });
 }

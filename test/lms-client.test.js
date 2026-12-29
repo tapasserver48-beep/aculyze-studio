@@ -109,6 +109,11 @@ const server = http.createServer((req, res) => {
     await get('/sales', { query: { status: 'open', per_page: 500, page: -3, secret: 'x', employee: '' } });
     assert.deepStrictEqual(hits[hits.length - 1].query, { status: 'open', per_page: '100', page: '1' });
   });
+  await test('lead dashboard filters forward employee and temperature safely', async () => {
+    script['/leads'] = [[200, { success: true, data: [] }]];
+    await get('/leads', { query: { employee: '7', temperature: 'hot', secret: 'x' } });
+    assert.deepStrictEqual(hits[hits.length - 1].query, { employee: '7', temperature: 'hot' });
+  });
   await test('a date must be YYYY-MM-DD, checked before anything is sent', async () => {
     const before = hits.length;
     await failsWith(get('/sales', { query: { date_from: '16/12/2026' } }), 'validation');
