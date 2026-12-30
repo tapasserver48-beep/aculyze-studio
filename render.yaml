@@ -31,6 +31,14 @@ services:
         sync: false
       - key: ACULYZE_LMS_BASE_URL
         value: https://lm.aculyze.in/api/v1
+      # One Render service is one company deployment. Set these in the
+      # dashboard for each company's domain; they are not credentials.
+      - key: COMPANY_ID
+        sync: false
+      - key: COMPANY_NAME
+        sync: false
+      - key: PUBLIC_APP_URL
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET

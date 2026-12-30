@@ -7,6 +7,20 @@ function parseAllowedOrigins(raw) {
     .filter(Boolean))];
 }
 
+function safeIdentityPart(value, fallback) {
+  const clean = String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 64);
+  return clean || fallback;
+}
+
+/** Public, non-secret identity for one company deployment. */
+function deploymentIdentity(env = process.env) {
+  return {
+    id: safeIdentityPart(env.COMPANY_ID, 'aculyze-local'),
+    name: String(env.COMPANY_NAME || 'Aculyze').trim().slice(0, 120) || 'Aculyze',
+    appUrl: String(env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, ''),
+  };
+}
+
 function validateRuntimeConfig(env = process.env) {
   const hostingEnv = String(env.HOSTING_ENV || '').trim().toLowerCase();
   const errors = [];
@@ -17,7 +31,10 @@ function validateRuntimeConfig(env = process.env) {
   if (hostingEnv === 'render' && !parseAllowedOrigins(env.ALLOWED_ORIGINS).length) {
     warnings.push('ALLOWED_ORIGINS is not set; cross-origin browser access is disabled.');
   }
-  return { errors, warnings, allowedOrigins: parseAllowedOrigins(env.ALLOWED_ORIGINS) };
+  if (hostingEnv === 'render' && !String(env.COMPANY_ID || '').trim()) {
+    warnings.push('COMPANY_ID is not set; using the safe local deployment identity.');
+  }
+  return { errors, warnings, allowedOrigins: parseAllowedOrigins(env.ALLOWED_ORIGINS), identity: deploymentIdentity(env) };
 }
 
-module.exports = { parseAllowedOrigins, validateRuntimeConfig };
+module.exports = { parseAllowedOrigins, deploymentIdentity, validateRuntimeConfig };

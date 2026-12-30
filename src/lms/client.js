@@ -30,6 +30,7 @@ const DATA_DIR = process.env.ACULYZE_DATA_DIR || path.join(process.cwd(), 'data'
 const MAX_PER_PAGE = 100;
 const DEFAULT_TIMEOUT_MS = 15000;
 const LMS_DEFAULT_BASE_URL = 'https://lm.aculyze.in/api/v1';
+const CACHE_COMPANY_ID = String(process.env.COMPANY_ID || 'aculyze-local').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 64) || 'aculyze-local';
 
 /** Cached LMS data when the live endpoint is unreachable.
  *  Stored in data/lms-cache.json as a disaster-reduction fallback.
@@ -42,6 +43,7 @@ function loadCache() {
     const raw = fs.readFileSync(f, 'utf8');
     const obj = JSON.parse(raw);
     // Expire after 60 minutes for demo safety.
+    if (obj.companyId && obj.companyId !== CACHE_COMPANY_ID) return null;
     if (obj.timestamp && Date.now() - obj.timestamp < 60 * 60 * 1000) return obj;
   } catch { /* empty cache on error */ }
   return null;
@@ -341,7 +343,7 @@ async function lmsRequest(pathToLMS, { baseUrl, apiKey, query = null, timeoutMs 
     if (noStore) return payload;
     cacheSet(ck, payload);
     // Persist to disk as a fallback for the dashboard (used when LMS is unreachable).
-    try { saveCache({ timestamp: Date.now(), [pathToLMS]: payload }); } catch { /* quota */ }
+    try { saveCache({ timestamp: Date.now(), companyId: CACHE_COMPANY_ID, [pathToLMS]: payload }); } catch { /* quota */ }
     return payload;
   }
 

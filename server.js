@@ -276,7 +276,8 @@ app.get('/api/config', (req, res) => {
     search: { provider: searchProvider.name },
     email: { enabled: mcpEnabled, configured: gmailBridge.configured },
     voice: { provider: voiceProviderName, enabled: !!voiceProvider },
-    branding: { product: 'Aculyze Studio', assistant: 'Zara', company: 'Aculyze' },
+    branding: { product: 'Aculyze Studio', assistant: 'Zara', company: runtimeConfig.identity.name },
+    deployment: { id: runtimeConfig.identity.id, appUrl: runtimeConfig.identity.appUrl },
   });
 });
 
@@ -1445,6 +1446,9 @@ app.get('/api/debug/status', async (req, res) => {
     // applies blueprint changes when the blueprint is synced from the
     // dashboard — a git push alone never updates them.
     env: {
+      companyId: runtimeConfig.identity.id,
+      companyName: runtimeConfig.identity.name,
+      publicAppUrl: runtimeConfig.identity.appUrl || null,
       hostingEnv: process.env.HOSTING_ENV || null,
       voiceProvider: voiceProviderName,
       aiProvider: process.env.AI_PROVIDER || null,
