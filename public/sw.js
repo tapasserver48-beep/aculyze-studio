@@ -10,7 +10,7 @@
  *     are stale-while-revalidate.
  * Bump CACHE to force a refresh of the precached shell.
  */
-const CACHE = 'aculyze-v53'; // Phase 06 Stage 3.3 deployment readiness
+const CACHE = 'aculyze-v54'; // Sidebar navigation groups
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
