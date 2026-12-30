@@ -1,7 +1,7 @@
 'use strict';
 
 /** Canonical sales records shared by LMS, CSV and future CRM connectors. */
-const SOURCES = new Set(['lms', 'csv', 'zoho', 'hubspot', 'salesforce', 'manual']);
+const SOURCES = new Set(['lms', 'csv', 'inbox', 'zoho', 'hubspot', 'salesforce', 'manual']);
 
 function sourceOf(source) {
   const value = String(source || '').trim().toLowerCase();

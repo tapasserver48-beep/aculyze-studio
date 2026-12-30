@@ -170,6 +170,51 @@ async function saveImported(dataDir, entity, records, { startedAt = Date.now() }
   return counts;
 }
 
+async function saveRecord(dataDir, entity, record, { source = 'inbox', startedAt = Date.now() } = {}) {
+  await ensureSchema();
+  if (!TABLES[entity]) throw new Error('Unsupported common sales record.');
+  const row = { ...record, source };
+  const rows = await upsertTable(entity, [row], Date.now());
+  if (!pg.enabled()) {
+    const doc = read(dataDir);
+    const existing = new Map(doc[entity].map((item) => [item.source + ':' + item.source_id, item]));
+    rows.forEach((item) => existing.set(item.source + ':' + item.source_id, { ...item, synced_at: Date.now() }));
+    doc[entity] = [...existing.values()];
+    docstore.writeJson(dataDir, DOC(dataDir), doc);
+  }
+  await recordSync(dataDir, { source, status: 'completed', startedAt, finishedAt: Date.now(), counts: { [entity]: 1 } });
+  return row;
+}
+
+async function saveRecords(dataDir, entity, records, { source = 'inbox', startedAt = Date.now() } = {}) {
+  await ensureSchema();
+  if (!TABLES[entity]) throw new Error('Unsupported common sales record.');
+  const rows = await upsertTable(entity, (records || []).map((record) => ({ ...record, source })), Date.now());
+  if (!pg.enabled()) {
+    const doc = read(dataDir);
+    const existing = new Map(doc[entity].map((item) => [item.source + ':' + item.source_id, item]));
+    rows.forEach((item) => existing.set(item.source + ':' + item.source_id, { ...item, synced_at: Date.now() }));
+    doc[entity] = [...existing.values()];
+    docstore.writeJson(dataDir, DOC(dataDir), doc);
+  }
+  if (rows.length) {
+    await recordSync(dataDir, { source, status: 'completed', startedAt, finishedAt: Date.now(), counts: { [entity]: rows.length } });
+  }
+  return rows;
+}
+
+async function removeRecord(dataDir, entity, source, sourceId) {
+  await ensureSchema();
+  if (!TABLES[entity]) throw new Error('Unsupported common sales record.');
+  if (pg.enabled()) {
+    await pg.query('DELETE FROM ' + TABLES[entity].table + ' WHERE source = $1 AND source_id = $2', [source, String(sourceId)]);
+    return;
+  }
+  const doc = read(dataDir);
+  doc[entity] = doc[entity].filter((item) => !(item.source === source && item.source_id === String(sourceId)));
+  docstore.writeJson(dataDir, DOC(dataDir), doc);
+}
+
 async function importHistory(dataDir) {
   if (pg.enabled()) {
     await ensureSchema();
@@ -178,4 +223,4 @@ async function importHistory(dataDir) {
   return read(dataDir).syncRuns.filter((row) => row.source === 'csv').slice(-20).reverse();
 }
 
-module.exports = { ensureSchema, read, saveSnapshot, recordSync, listSnapshot, saveImported, importHistory };
+module.exports = { ensureSchema, read, saveSnapshot, recordSync, listSnapshot, saveImported, importHistory, saveRecord, saveRecords, removeRecord };

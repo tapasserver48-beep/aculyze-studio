@@ -26,6 +26,8 @@ const { getChatbotById } = require('../customerExecutive/chatbots');
 const crm = require('../customerInbox/crm');
 const { listUsers } = require('../auth/store');
 const store = require('./store');
+const salesModelStore = require('../salesModel/store');
+const { dealToOpportunity } = require('../salesModel/inbox');
 
 function wirePipeline(p) {
   return {
@@ -57,6 +59,30 @@ function createDealsRouter({ dataDir }) {
     } catch {
       return [];
     }
+  }
+
+  async function syncCommonDeal(deal) {
+    try {
+      const stage = await store.getStage(dataDir, deal.stage_id);
+      await salesModelStore.saveRecord(dataDir, 'opportunities', dealToOpportunity(deal, stage), { source: 'inbox' });
+    } catch (err) {
+      console.warn('[deals] common sales model sync failed: ' + err.message);
+    }
+  }
+
+  async function syncCommonDeals(list) {
+    try {
+      const stages = new Map();
+      for (const deal of list) stages.set(deal.stage_id, await store.getStage(dataDir, deal.stage_id));
+      await salesModelStore.saveRecords(dataDir, 'opportunities', list.map((deal) => dealToOpportunity(deal, stages.get(deal.stage_id))), { source: 'inbox' });
+    } catch (err) {
+      console.warn('[deals] common sales model backfill failed: ' + err.message);
+    }
+  }
+
+  async function removeCommonDeal(id) {
+    try { await salesModelStore.removeRecord(dataDir, 'opportunities', 'inbox', id); }
+    catch (err) { console.warn('[deals] common sales model delete failed: ' + err.message); }
   }
 
   async function wireDeals(list) {
@@ -140,6 +166,7 @@ function createDealsRouter({ dataDir }) {
     if (!a) return;
     const { pipes, pipe } = await pickPipeline(a.ws.id, String(req.query.pipelineId || ''));
     const list = await store.listDeals(dataDir, pipe.id);
+    await syncCommonDeals(list);
     res.json({
       pipelines: pipes.map(wirePipeline),
       pipelineId: pipe.id,
@@ -214,6 +241,7 @@ function createDealsRouter({ dataDir }) {
       expected_close: f.expected_close, notes: f.notes,
       contactId: f.contact_id, conversationId: f.conversation_id, ownerId: f.owner_id, createdBy: String(req.user.id),
     });
+    await syncCommonDeal(deal);
     res.status(201).json({ deal: (await wireDeals([deal]))[0] });
   }));
 
@@ -226,6 +254,7 @@ function createDealsRouter({ dataDir }) {
     const links = await checkLinks(b, found, req.user);
     if (links.error) return res.status(400).json({ error: links.error });
     const deal = await store.updateDeal(dataDir, found.deal.id, { ...clean.fields, ...links.fields });
+    await syncCommonDeal(deal);
     res.json({ deal: (await wireDeals([deal]))[0] });
   }));
 
@@ -237,6 +266,7 @@ function createDealsRouter({ dataDir }) {
     if (!stage || stage.pipeline_id !== found.deal.pipeline_id) return res.status(400).json({ error: 'That stage isn\'t in this deal\'s pipeline.' });
     const index = b.index == null || b.index === '' ? null : Number(b.index);
     const deal = await store.moveDeal(dataDir, found.deal.id, stage, Number.isFinite(index) ? index : null);
+    await syncCommonDeal(deal);
     res.json({ deal: (await wireDeals([deal]))[0] });
   }));
 
@@ -248,6 +278,7 @@ function createDealsRouter({ dataDir }) {
       return res.status(403).json({ error: 'Only the deal\'s owner, its creator or the workspace owner can delete it.' });
     }
     await store.deleteDeal(dataDir, found.deal.id);
+    await removeCommonDeal(found.deal.id);
     res.json({ ok: true });
   }));
 
