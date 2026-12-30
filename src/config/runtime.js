@@ -32,7 +32,15 @@ function validateRuntimeConfig(env = process.env) {
     warnings.push('ALLOWED_ORIGINS is not set; cross-origin browser access is disabled.');
   }
   if (hostingEnv === 'render' && !String(env.COMPANY_ID || '').trim()) {
-    warnings.push('COMPANY_ID is not set; using the safe local deployment identity.');
+    errors.push('COMPANY_ID is required when HOSTING_ENV=render.');
+  }
+  if (hostingEnv === 'render' && !String(env.COMPANY_NAME || '').trim()) {
+    errors.push('COMPANY_NAME is required when HOSTING_ENV=render.');
+  }
+  if (hostingEnv === 'render' && !String(env.PUBLIC_APP_URL || '').trim()) {
+    errors.push('PUBLIC_APP_URL is required when HOSTING_ENV=render.');
+  } else if (hostingEnv === 'render' && !/^https:\/\/[^\s/]+(?:\/.*)?$/i.test(String(env.PUBLIC_APP_URL || '').trim())) {
+    errors.push('PUBLIC_APP_URL must be an https URL when HOSTING_ENV=render.');
   }
   return { errors, warnings, allowedOrigins: parseAllowedOrigins(env.ALLOWED_ORIGINS), identity: deploymentIdentity(env) };
 }
