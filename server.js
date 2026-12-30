@@ -25,7 +25,7 @@ const { createComputerRouter } = require('./src/computer/routes');
 const { createOrchestratorRouter } = require('./src/orchestrator/routes');
 const { createAuthRouter } = require('./src/auth/routes');
 const { attachAuth } = require('./src/auth/session');
-const { requirePage } = require('./src/auth/authorize');
+const { requirePage, requireRole } = require('./src/auth/authorize');
 const { createInboxRouter } = require('./src/inbox/routes');
 const { createChatRouter } = require('./src/chat/routes');
 const { createEmployeesRouter } = require('./src/employees/routes');
@@ -1471,6 +1471,29 @@ app.get('/api/debug/status', async (req, res) => {
   }
   try { result.ai.modelEndpoint = (await router.getStatus()).server || null; } catch { /* */ }
   res.json(result);
+});
+
+/** Admin-only deployment checklist; values are status flags, never secrets. */
+app.get('/api/deployment/readiness', requireRole(['admin', 'founder']), (req, res) => {
+  const pg = require('./src/db/pg');
+  const hosting = String(process.env.HOSTING_ENV || '').trim().toLowerCase();
+  const checks = [
+    { key: 'companyIdentity', label: 'Company identity', ok: !!String(process.env.COMPANY_ID || '').trim() && !!String(process.env.COMPANY_NAME || '').trim(), detail: runtimeConfig.identity.name },
+    { key: 'publicUrl', label: 'HTTPS domain', ok: /^https:\/\/[^\s/]+(?:\/.*)?$/i.test(runtimeConfig.identity.appUrl), detail: runtimeConfig.identity.appUrl || 'Not configured' },
+    { key: 'database', label: 'Postgres database', ok: hosting !== 'render' ? true : !!String(process.env.DATABASE_URL || '').trim() && pg.enabled(), detail: hosting !== 'render' ? 'Local storage mode' : (pg.enabled() ? 'Connected' : 'Not connected') },
+    { key: 'allowedOrigins', label: 'Allowed browser origins', ok: runtimeConfig.allowedOrigins.length > 0, detail: runtimeConfig.allowedOrigins.length ? `${runtimeConfig.allowedOrigins.length} configured` : 'Not configured' },
+    { key: 'lmsBase', label: 'LMS address', ok: /^https:\/\//i.test(String(process.env.ACULYZE_LMS_BASE_URL || lms.LMS_DEFAULT_BASE_URL)), detail: 'Configured' },
+  ];
+  res.json({
+    identity: runtimeConfig.identity,
+    ready: checks.every((c) => c.ok),
+    checks,
+    recovery: [
+      'Database backups are managed outside this app; confirm Supabase backups or scheduled exports before real customer data is used.',
+      'Keep one Render service, database and LMS key set per company deployment.',
+      'After changing environment variables, redeploy and reload this checklist.',
+    ],
+  });
 });
 
 // SPA fallback — keep LAST so every real API route above it wins.

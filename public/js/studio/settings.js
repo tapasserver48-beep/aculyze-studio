@@ -460,6 +460,7 @@ export function startCommandCentre() {
 
 /** Wires up this part of the page; called by aculyze-studio.js where this code used to be. */
 export function startSettings() {
+  loadDeploymentReadiness();
   $('#salesConnectBtn')?.addEventListener('click', async () => {
     const btn = $('#salesConnectBtn');
     const providerName = $('#setSalesProvider').value.trim();
@@ -560,4 +561,58 @@ export function startSettings() {
       toast('Chats deleted');
     } catch { toast('The chats could not be deleted', 'error'); }
   });
+}
+
+/** Render the admin-only deployment checklist without exposing secrets. */
+export async function loadDeploymentReadiness() {
+  const root = document.getElementById('deploymentReadiness');
+  if (!root) return;
+  try {
+    const response = await fetch('/api/deployment/readiness', { credentials: 'include' });
+    if (response.status === 401 || response.status === 403) { root.hidden = true; return; }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not read deployment readiness.');
+    root.innerHTML = '';
+    const headline = document.createElement('div');
+    headline.className = 'settings-row';
+    const heading = document.createElement('strong');
+    heading.textContent = data.ready ? 'Ready for deployment' : 'Needs attention';
+    const note = document.createElement('small');
+    note.textContent = `${data.identity?.name || 'Company'} · ${data.identity?.id || 'unknown deployment'}`;
+    headline.append(heading, note);
+    root.appendChild(headline);
+    (data.checks || []).forEach((check) => {
+      const row = document.createElement('div');
+      row.className = 'settings-row deployment-check';
+      const copy = document.createElement('div');
+      const label = document.createElement('strong');
+      label.textContent = check.label || 'Configuration check';
+      const detail = document.createElement('small');
+      detail.textContent = check.detail || '';
+      copy.append(label, detail);
+      const status = document.createElement('span');
+      status.className = `ex-chip ${check.ok ? 'connected' : 'action'}`;
+      status.textContent = check.ok ? 'Ready' : 'Fix';
+      row.append(copy, status);
+      root.appendChild(row);
+    });
+    (data.recovery || []).forEach((text) => {
+      const row = document.createElement('div');
+      row.className = 'settings-row';
+      const copy = document.createElement('div');
+      const label = document.createElement('strong');
+      label.textContent = 'Recovery note';
+      const detail = document.createElement('small');
+      detail.textContent = text;
+      copy.append(label, detail);
+      row.appendChild(copy);
+      root.appendChild(row);
+    });
+  } catch (err) {
+    root.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'settings-row';
+    row.textContent = err?.message || 'Deployment readiness is unavailable.';
+    root.appendChild(row);
+  }
 }

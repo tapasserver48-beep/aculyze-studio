@@ -15,7 +15,8 @@ following the manager's roadmap). The manager's workflows by level:
 ### Phase 06 Stage 3: per-company deployment isolation
 
 - [x] Stage 3.1: company identity, deployment configuration and LMS cache isolation (live, `1a0c313`)
-- [x] Stage 3.2: production configuration health gate for company identity and HTTPS domain (built, awaiting push)
+- [x] Stage 3.2: production configuration health gate for company identity and HTTPS domain (live, `29c0249`)
+- [x] Stage 3.3: admin deployment readiness checklist and recovery guidance (committed locally, not pushed)
 
 ## Done so far (all live)
 
