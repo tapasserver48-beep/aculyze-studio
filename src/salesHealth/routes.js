@@ -41,6 +41,9 @@ const execution = require('./execution');
 const taskStore = require('../tasks/store');
 const { listUsers } = require('../auth/store');
 const { executionWorkbook } = require('./excel');
+const importer = require('../salesModel/importer');
+const salesModelStore = require('../salesModel/store');
+const { leadFrom, opportunityFrom } = require('../salesModel/model');
 
 const LIMITS = { calls_day: 1000, connected_day: 1000, appointments_month: 10000, proposals_month: 10000, sales_value_month: 1e12 };
 const LABELS = { calls_day: 'Calls a day', connected_day: 'Connected calls a day', appointments_month: 'Appointments a month', proposals_month: 'Proposals a month', sales_value_month: 'Sales value a month' };
@@ -277,6 +280,22 @@ function createSalesHealthRouter({ dataDir }) {
     const r = await sync.runSync(dataDir, { full: true });
     res.status(r.ok ? 200 : 502).json(r);
   }));
+  router.post('/admin/import/preview', wrap(async (req, res) => {
+    const body = req.body || {};
+    res.json(importer.preview(String(body.entity || ''), body.csv, body.mapping || {}));
+  }));
+  router.post('/admin/import', wrap(async (req, res) => {
+    const body = req.body || {};
+    const entity = String(body.entity || '');
+    const preview = importer.preview(entity, body.csv, body.mapping || {});
+    if (preview.errors.length) throw bad('Fix the rejected rows before importing.');
+    const parsed = importer.parseCsv(body.csv);
+    const mapping = importer.inferMapping(entity, parsed.columns, body.mapping || {});
+    const rows = parsed.rows.map((row) => Object.fromEntries(Object.entries(mapping).map(([field, column]) => [field, column ? row[column] : ''])));
+    const records = rows.map((row) => entity === 'leads' ? leadFrom('csv', row) : opportunityFrom('csv', row));
+    res.status(201).json({ imported: await salesModelStore.saveImported(dataDir, entity, records), entity });
+  }));
+  router.get('/admin/import/history', wrap(async (_req, res) => res.json({ history: await salesModelStore.importHistory(dataDir) })));
   router.put('/admin/links/:userId', wrap(async (req, res) => {
     const r = await service.link(dataDir, req.user, req.params.userId, (req.body || {}).lmsId);
     if (r.error) throw bad(r.error, r.status);

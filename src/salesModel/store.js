@@ -154,4 +154,28 @@ async function listSnapshot(dataDir) {
   return sync ? { leads: doc.leads, opportunities: doc.opportunities, syncedAt: Number(sync.finished_at) || 0 } : null;
 }
 
-module.exports = { ensureSchema, read, saveSnapshot, recordSync, listSnapshot };
+async function saveImported(dataDir, entity, records, { startedAt = Date.now() } = {}) {
+  await ensureSchema();
+  if (!TABLES[entity]) throw new Error('Only leads and opportunities can be imported at this time.');
+  const rows = await upsertTable(entity, records, Date.now());
+  if (!pg.enabled()) {
+    const doc = read(dataDir);
+    const existing = new Map(doc[entity].map((row) => [row.source + ':' + row.source_id, row]));
+    rows.forEach((row) => existing.set(row.source + ':' + row.source_id, { ...row, synced_at: Date.now() }));
+    doc[entity] = [...existing.values()];
+    docstore.writeJson(dataDir, DOC(dataDir), doc);
+  }
+  const counts = { [entity]: rows.length };
+  await recordSync(dataDir, { source: 'csv', status: 'completed', startedAt, finishedAt: Date.now(), counts });
+  return counts;
+}
+
+async function importHistory(dataDir) {
+  if (pg.enabled()) {
+    await ensureSchema();
+    return (await pg.query("SELECT source, status, started_at, finished_at, counts, error FROM sales_model_sync_runs WHERE source = 'csv' ORDER BY finished_at DESC LIMIT 20")).rows;
+  }
+  return read(dataDir).syncRuns.filter((row) => row.source === 'csv').slice(-20).reverse();
+}
+
+module.exports = { ensureSchema, read, saveSnapshot, recordSync, listSnapshot, saveImported, importHistory };

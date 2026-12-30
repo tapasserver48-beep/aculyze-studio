@@ -10,7 +10,7 @@
  */
 import {
   healthOverview, healthPerson, healthReport, healthOverall, healthOverallExcel, healthExecutionSummary, healthExecutionCsv, healthExecutionExcel, healthTargets, healthSaveTargets, healthSaveChances, healthAdvice, healthAdviceTask,
-  healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings,
+  healthAdmin, healthSync, healthLink, healthOnBoard, healthSaveSettings, healthImportPreview, healthImport,
   healthStartDate, healthCalendar, healthSaveHoliday, healthRemoveHoliday, healthAddLeave, healthRemoveLeave,
   healthDailyEmail, healthSaveDailyEmail, healthEmailPreview, healthEmailExcel,
   healthConnectMail, healthDisconnectMail, healthTestMail,
@@ -83,7 +83,7 @@ export function initSalesHealthView({ toast, confirm }) {
   const root = document.getElementById('shRoot');
   if (!root) return { onOpen() {}, openSettings() {} };
   const summary = document.getElementById('shSummary');
-  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, execution: null, executionRange: null, executionPersonId: null, executionPerson: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', error: '', busy: false };
+  const state = { tab: 'overview', period: 'month', data: null, person: null, personData: null, targets: null, admin: null, mail: null, preview: null, cal: null, range: null, report: null, reportId: 'me', overall: null, execution: null, executionRange: null, executionPersonId: null, executionPerson: null, sort: { key: 'score', dir: -1 }, tips: [], ageGroup: null, advice: null, adviceBusy: false, adviceError: '', importCsv: '', importPreview: null, error: '', busy: false };
   let loadNo = 0;
 
   /* ---------------- loading ---------------- */
@@ -631,10 +631,19 @@ export function initSalesHealthView({ toast, confirm }) {
     const options = (u) => `<option value="">Not linked</option>${a.people.filter((p) => p.id === u.linkedTo || !taken.has(p.id))
       .map((p) => `<option value="${esc(p.id)}" ${p.id === u.linkedTo ? 'selected' : ''}>${esc(p.name)} (${esc(p.role)})</option>`).join('')}`;
     const working = s.lastSuccessAt ? `${icon('check_circle')}<span>Working. Last update ${relativeTime(s.lastSuccessAt)}. It updates every 15 minutes.</span>` : `${icon('schedule')}<span>Waiting for the first sync.</span>`;
+    const importPreview = state.importPreview;
+    const importRows = importPreview ? importPreview.rows.map((r) => `<tr><td>${esc(r.source_id)}</td><td>${esc(r.company_name || r.customer_name || '')}</td><td>${esc(r.status || '')}</td><td>${esc(r.owner_source_id || '')}</td></tr>`).join('') : '';
+    const importBox = `<section class="sh-block"><div class="cs-section-head"><h3>Import sales CSV</h3></div>
+      <p class="ex-note">Import a CSV exported from Excel. Choose Leads or Opportunities. Every row must have a stable ID; imports update only CSV records and never change the LMS.</p>
+      <div class="sh-row-form"><label class="ex-field">Record type<select id="shImportEntity"><option value="leads">Leads</option><option value="opportunities">Opportunities</option></select></label>
+        <label class="ex-field">CSV file<input id="shImportFile" type="file" accept=".csv,text/csv"></label>
+        <button type="button" class="utility-secondary" data-sh-import="preview" ${state.importCsv ? '' : 'disabled'}>Preview</button></div>
+      ${importPreview ? `<div class="sh-import-preview" role="status"><p><strong>${fmt(importPreview.validRows)} of ${fmt(importPreview.totalRows)} rows ready</strong>${importPreview.duplicateRows ? ` · ${fmt(importPreview.duplicateRows)} duplicate rows rejected` : ''}</p>
+        ${importPreview.errors.length ? `<p class="tm-form-error">${importPreview.errors.slice(0, 3).map((e) => `Row ${e.row}: ${esc(e.message)}`).join('<br>')}</p>` : `<div class="sh-scroll" tabindex="0" role="region" aria-label="Import preview"><table class="sh-table"><thead><tr><th>ID</th><th>Company</th><th>Status</th><th>Owner</th></tr></thead><tbody>${importRows}</tbody></table></div><button type="button" class="utility-primary" data-sh-import="confirm">Import ${fmt(importPreview.validRows)} rows</button>`}</div>` : ''}</section>`;
     return `<section class="sh-block"><div class="cs-section-head"><h3>LMS connection</h3><button type="button" class="utility-primary" data-sh-save="sync">Sync now</button></div>
         <p class="sh-sync ${s.error ? 'is-err' : ''}">${s.error ? `${icon('error')}<span>${esc(s.error)}</span>` : working}</p>
         ${s.history.from ? `<p class="sh-sync ${s.historyError && !s.history.done ? 'is-err' : ''}">${s.history.done ? `${icon('history')}<span>History is complete from ${longDay(s.history.from)}.</span>`
-    : `${icon(s.historyError ? 'error' : 'history')}<span>Copying older months. Ready from ${longDay(s.history.from)}, going back to ${longDay(s.history.goal)}.${s.historyError ? ` It paused and will continue at the next update. ${esc(s.historyError)}` : ''}</span>`}</p>` : ''}</section>
+    : `${icon(s.historyError ? 'error' : 'history')}<span>Copying older months. Ready from ${longDay(s.history.from)}, going back to ${longDay(s.history.goal)}.${s.historyError ? ` It paused and will continue at the next update. ${esc(s.historyError)}` : ''}</span>`}</p>` : ''}</section>${importBox}
       <section class="sh-block"><div class="cs-section-head"><h3>Link accounts</h3></div>
         <p class="ex-note">Connect each Studio user to the same person in the LMS. People see their own numbers only after they are linked.</p>
         ${a.people.length ? `<div class="sh-scroll" tabindex="0" role="region" aria-label="Link accounts"><table class="sh-table sh-people"><thead><tr><th scope="col">Studio user</th><th scope="col" class="is-text">Role</th><th scope="col" class="is-text">LMS person</th></tr></thead><tbody>
@@ -813,6 +822,20 @@ export function initSalesHealthView({ toast, confirm }) {
     const ds = b.dataset;
     if (ds.shTab) await setTab(ds.shTab);
     else if ('shRetry' in ds) load();
+    else if (ds.shImport === 'preview') {
+      if (!state.importCsv) { toast('Choose a CSV file first.'); return; }
+      const entity = root.querySelector('#shImportEntity')?.value || 'leads';
+      try { state.importPreview = await healthImportPreview(entity, state.importCsv); render(); } catch (err) { toast(err.message || 'The CSV could not be previewed.', 'error'); }
+    } else if (ds.shImport === 'confirm') {
+      if (!state.importCsv || !state.importPreview || state.importPreview.errors.length) return;
+      const entity = state.importPreview.entity;
+      try {
+        const result = await healthImport(entity, state.importCsv, state.importPreview.mapping);
+        toast(`Imported ${Object.values(result.imported).reduce((a, n) => a + Number(n || 0), 0)} rows.`);
+        state.importCsv = ''; state.importPreview = null;
+        await load();
+      } catch (err) { toast(err.message || 'The CSV could not be imported.', 'error'); }
+    }
     else if (ds.shPeriod) {
       state.period = ds.shPeriod;
       root.querySelectorAll('[data-sh-period]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -914,6 +937,15 @@ export function initSalesHealthView({ toast, confirm }) {
   root.addEventListener('change', async (e) => {
     const el = e.target;
     let ok = true;
+    if (el.id === 'shImportFile') {
+      const file = el.files && el.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { state.importCsv = String(reader.result || ''); state.importPreview = null; render(); };
+      reader.onerror = () => toast('The CSV file could not be read.', 'error');
+      reader.readAsText(file);
+      return;
+    }
     if (el.dataset.shStart && el.value && el.value < '2000') return; // the year is still being typed
     if (el.id === 'shReportPerson') {
       state.reportId = el.value;

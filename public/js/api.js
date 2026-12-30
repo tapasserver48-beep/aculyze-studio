@@ -1756,6 +1756,9 @@ export async function healthAdvice(refresh = false) { return authRequest(sh(refr
 export async function healthAdviceTask(tipId) { return authRequest(sh(`/advisor/tasks/${enc(tipId)}`), { method: 'POST' }); }
 export async function healthAdmin() { return authRequest(sh('/admin')); }
 export async function healthSync() { return authRequest(sh('/admin/sync'), { method: 'POST' }); }
+export async function healthImportPreview(entity, csv, mapping = {}) { return authRequest(sh('/admin/import/preview'), { method: 'POST', body: { entity, csv, mapping } }); }
+export async function healthImport(entity, csv, mapping = {}) { return authRequest(sh('/admin/import'), { method: 'POST', body: { entity, csv, mapping } }); }
+export async function healthImportHistory() { return authRequest(sh('/admin/import/history')); }
 export async function healthLink(userId, lmsId) { return authRequest(sh(`/admin/links/${enc(userId)}`), { method: 'PUT', body: { lmsId } }); }
 export async function healthOnBoard(id, onBoard) { return authRequest(sh(`/admin/people/${enc(id)}`), { method: 'PATCH', body: { onBoard } }); }
 export async function healthStartDate(id, startDate) { return authRequest(sh(`/admin/people/${enc(id)}`), { method: 'PATCH', body: { startDate } }); }
