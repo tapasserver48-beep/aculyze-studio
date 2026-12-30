@@ -1521,6 +1521,7 @@ async function initStorage() {
     // Customer Executive tables: created, or repaired from the older design.
     await require('./src/customerExecutive/schema').ensureAll();
     await require('./src/salesHealth/store').ensureSchema();
+    await require('./src/salesModel/store').ensureSchema();
     await require('./src/leadFinder/businesses').ensureSchema();
     await require('./src/reliability/events').ensureSchema();
     const a = await authStore.migrateToPostgres(DATA_DIR);
