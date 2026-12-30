@@ -5,9 +5,22 @@ const docstore = require('../db/docstore');
 const path = require('path');
 
 const DOC = (dataDir) => path.join(dataDir, 'sales-model', 'records.json');
+let schemaReady = false;
+
+const TABLES = {
+  leads: {
+    table: 'sales_model_leads',
+    columns: ['source', 'source_id', 'account_source_id', 'owner_source_id', 'company_name', 'status', 'stage', 'temperature', 'created_on', 'updated_on'],
+  },
+  opportunities: {
+    table: 'sales_model_opportunities',
+    columns: ['source', 'source_id', 'lead_source_id', 'account_source_id', 'owner_source_id', 'proposal_number', 'customer_name', 'status', 'stage', 'amount', 'currency', 'opened_on', 'outcome_on', 'updated_on'],
+  },
+};
 
 async function ensureSchema() {
   if (!pg.enabled()) return;
+  if (schemaReady) return;
   await pg.query(`CREATE TABLE IF NOT EXISTS sales_model_accounts (
     id BIGSERIAL PRIMARY KEY, source TEXT NOT NULL, source_id TEXT NOT NULL,
     name TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', industry TEXT NOT NULL DEFAULT '',
@@ -50,10 +63,77 @@ async function ensureSchema() {
     UNIQUE (source, source_id))`);
   await pg.query('CREATE INDEX IF NOT EXISTS sales_model_leads_status ON sales_model_leads (status, temperature)');
   await pg.query('CREATE INDEX IF NOT EXISTS sales_model_opportunities_status ON sales_model_opportunities (status, updated_on)');
+  await pg.query(`CREATE TABLE IF NOT EXISTS sales_model_sync_runs (
+    id BIGSERIAL PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL,
+    started_at BIGINT NOT NULL DEFAULT 0, finished_at BIGINT NOT NULL DEFAULT 0,
+    counts JSONB NOT NULL DEFAULT '{}'::jsonb, error TEXT NOT NULL DEFAULT ''
+  )`);
+  schemaReady = true;
 }
 
 function read(dataDir) {
-  return docstore.readJson(dataDir, DOC(dataDir), { accounts: [], contacts: [], leads: [], opportunities: [], activities: [], orders: [], targets: [] });
+  return docstore.readJson(dataDir, DOC(dataDir), {
+    accounts: [], contacts: [], leads: [], opportunities: [], activities: [], orders: [], targets: [], syncRuns: [],
+  });
 }
 
-module.exports = { ensureSchema, read };
+const uniqueRows = (rows) => [...new Map((Array.isArray(rows) ? rows : [])
+  .filter((row) => row && row.source && row.source_id)
+  .map((row) => [`${row.source}:${row.source_id}`, row])).values()];
+
+async function upsertTable(table, rows, at) {
+  const config = TABLES[table];
+  const list = uniqueRows(rows);
+  if (!pg.enabled()) return list;
+  const cols = [...config.columns, 'synced_at'];
+  const updates = cols.slice(2).map((column) => `${column} = EXCLUDED.${column}`).join(', ');
+  for (const row of list) {
+    const values = [...config.columns.map((column) => row[column] ?? null), at];
+    const placeholders = cols.map((_, index) => `$${index + 1}`).join(', ');
+    await pg.query(`INSERT INTO ${config.table} (${cols.join(', ')}) VALUES (${placeholders})
+      ON CONFLICT (source, source_id) DO UPDATE SET ${updates}`, values);
+  }
+  return list;
+}
+
+async function recordSync(dataDir, { source = 'lms', status, startedAt = Date.now(), finishedAt = Date.now(), counts = {}, error = '' } = {}) {
+  await ensureSchema();
+  const row = { source, status, started_at: startedAt, finished_at: finishedAt, counts, error: String(error || '').slice(0, 500) };
+  if (pg.enabled()) {
+    await pg.query('INSERT INTO sales_model_sync_runs (source, status, started_at, finished_at, counts, error) VALUES ($1, $2, $3, $4, $5, $6)',
+      [row.source, row.status, row.started_at, row.finished_at, JSON.stringify(row.counts), row.error]);
+    return row;
+  }
+  const doc = read(dataDir);
+  doc.syncRuns = [...doc.syncRuns, row].slice(-100);
+  docstore.writeJson(dataDir, DOC(dataDir), doc);
+  return row;
+}
+
+/** Save a read-only connector snapshot. Existing source rows are updated in place. */
+async function saveSnapshot(dataDir, snapshot, { all = false, at = Date.now(), startedAt = at } = {}) {
+  await ensureSchema();
+  const leads = await upsertTable('leads', snapshot.leads, at);
+  const opportunities = await upsertTable('opportunities', snapshot.opportunities, at);
+  if (pg.enabled() && all) {
+    for (const { table } of Object.values(TABLES)) {
+      await pg.query(`DELETE FROM ${table} WHERE source = $1 AND synced_at <> $2`, ['lms', at]);
+    }
+  }
+  if (!pg.enabled()) {
+    const doc = read(dataDir);
+    const merge = (old, fresh) => {
+      const next = new Map(old.map((row) => [`${row.source}:${row.source_id}`, row]));
+      fresh.forEach((row) => next.set(`${row.source}:${row.source_id}`, { ...row, synced_at: at }));
+      return all ? fresh.map((row) => ({ ...row, synced_at: at })) : [...next.values()];
+    };
+    doc.leads = merge(doc.leads, leads);
+    doc.opportunities = merge(doc.opportunities, opportunities);
+    docstore.writeJson(dataDir, DOC(dataDir), doc);
+  }
+  const counts = { leads: leads.length, opportunities: opportunities.length };
+  await recordSync(dataDir, { status: 'completed', startedAt, finishedAt: Date.now(), counts });
+  return counts;
+}
+
+module.exports = { ensureSchema, read, saveSnapshot, recordSync };

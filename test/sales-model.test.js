@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const { leadFrom, opportunityFrom, sourceKey, sourceOf } = require('../src/salesModel/model');
+const { snapshotFromLms } = require('../src/salesModel/lms');
 
 assert.deepStrictEqual(sourceKey('LMS', 123), { source: 'lms', source_id: '123' });
 assert.throws(() => sourceOf('unknown-crm'), /Unsupported sales source/);
@@ -26,6 +27,13 @@ assert.strictEqual(opportunity.amount, 25000);
 assert.strictEqual(opportunity.currency, 'INR');
 assert.strictEqual(opportunity.opened_on, '2026-12-10');
 assert.strictEqual(opportunity.outcome_on, '2026-12-23');
+
+const snapshot = snapshotFromLms({
+  leads: [{ id: 88, company: 'Example Co', status: 'open', employee_id: 7 }],
+  deals: [{ id: 123, lead_id: 88, customer: 'Example Co', status: 'won', amount: 25000, employee_id: 7 }],
+});
+assert.deepStrictEqual(snapshot.leads.map((row) => row.source_id), ['88']);
+assert.deepStrictEqual(snapshot.opportunities.map((row) => row.source_id), ['123']);
 
 async function schemaTest() {
   const { newDb } = require('pg-mem');

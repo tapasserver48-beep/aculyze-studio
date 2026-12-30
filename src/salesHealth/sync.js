@@ -22,6 +22,8 @@ const events = require('../reliability/events');
 const { addDays } = require('./score');
 const { cleanLead, cleanDeal } = require('./pipeline');
 const { localParts } = require('../executive/service');
+const salesModel = require('../salesModel/lms');
+const salesModelStore = require('../salesModel/store');
 
 const HISTORY_DAYS = 366;
 const FIRST_COPY_DAYS = 90; // what 05.3 copied before history was tracked
@@ -122,6 +124,14 @@ async function syncPipeline(dataDir, cred, all) {
     const deals = await fetchList(cred, lms.ENDPOINTS.sales, { status: 'all' }, since(held ? held.deals : []));
     await store.savePipeline(dataDir, 'leads', leads.map(cleanLead), { all: whole });
     await store.savePipeline(dataDir, 'deals', deals.map(cleanDeal), { all: whole });
+    try {
+      await salesModelStore.saveSnapshot(dataDir, salesModel.snapshotFromLms({ leads, deals }), { all: whole, startedAt: t0 });
+    } catch (modelErr) {
+      try {
+        await salesModelStore.recordSync(dataDir, { status: 'failed', startedAt: t0, finishedAt: Date.now(), error: modelErr.message });
+      } catch { /* model storage failure must not discard the good Sales Health copy */ }
+      events.record({ kind: 'sync', name: 'lms common sales model', ok: false, ms: Date.now() - t0, error: modelErr.message });
+    }
     store.patchStatus(dataDir, { pipelineAt: Date.now(), pipelineError: null });
     events.record({ kind: 'sync', name: 'lms leads and proposals', ms: Date.now() - t0, detail: { whole, leads: leads.length, deals: deals.length } });
   } catch (err) {
