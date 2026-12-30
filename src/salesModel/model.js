@@ -34,6 +34,7 @@ function leadFrom(source, row = {}) {
     owner_source_id: text(row.employee_id || row.assignee_id, 160) || null,
     company_name: text(row.company || row.company_name, 200),
     status: text(row.status || row.status_label, 60).toLowerCase(),
+    lost: row.is_lost === true || text(row.status || row.status_label, 60).toLowerCase() === 'lost',
     stage: text(row.stage, 80),
     temperature: text(row.temperature || row.temperature_label, 40).toLowerCase(),
     created_on: date(row.created_at || row.created),
@@ -54,6 +55,7 @@ function opportunityFrom(source, row = {}) {
     amount: amount(row.amount),
     currency: text(row.currency || 'INR', 10).toUpperCase(),
     opened_on: date(row.created_at || row.created),
+    sent_on: date(row.sent_at),
     outcome_on: date(row.date || row.updated_at || row.updated),
     updated_on: date(row.updated_at || row.updated || row.date),
   };

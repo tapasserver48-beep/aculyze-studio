@@ -10,11 +10,11 @@ let schemaReady = false;
 const TABLES = {
   leads: {
     table: 'sales_model_leads',
-    columns: ['source', 'source_id', 'account_source_id', 'owner_source_id', 'company_name', 'status', 'stage', 'temperature', 'created_on', 'updated_on'],
+    columns: ['source', 'source_id', 'account_source_id', 'owner_source_id', 'company_name', 'status', 'lost', 'stage', 'temperature', 'created_on', 'updated_on'],
   },
   opportunities: {
     table: 'sales_model_opportunities',
-    columns: ['source', 'source_id', 'lead_source_id', 'account_source_id', 'owner_source_id', 'proposal_number', 'customer_name', 'status', 'stage', 'amount', 'currency', 'opened_on', 'outcome_on', 'updated_on'],
+    columns: ['source', 'source_id', 'lead_source_id', 'account_source_id', 'owner_source_id', 'proposal_number', 'customer_name', 'status', 'stage', 'amount', 'currency', 'opened_on', 'sent_on', 'outcome_on', 'updated_on'],
   },
 };
 
@@ -63,6 +63,8 @@ async function ensureSchema() {
     UNIQUE (source, source_id))`);
   await pg.query('CREATE INDEX IF NOT EXISTS sales_model_leads_status ON sales_model_leads (status, temperature)');
   await pg.query('CREATE INDEX IF NOT EXISTS sales_model_opportunities_status ON sales_model_opportunities (status, updated_on)');
+  await pg.query('ALTER TABLE sales_model_leads ADD COLUMN IF NOT EXISTS lost BOOLEAN NOT NULL DEFAULT FALSE');
+  await pg.query('ALTER TABLE sales_model_opportunities ADD COLUMN IF NOT EXISTS sent_on TEXT');
   await pg.query(`CREATE TABLE IF NOT EXISTS sales_model_sync_runs (
     id BIGSERIAL PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL,
     started_at BIGINT NOT NULL DEFAULT 0, finished_at BIGINT NOT NULL DEFAULT 0,
@@ -136,4 +138,20 @@ async function saveSnapshot(dataDir, snapshot, { all = false, at = Date.now(), s
   return counts;
 }
 
-module.exports = { ensureSchema, read, saveSnapshot, recordSync };
+async function listSnapshot(dataDir) {
+  await ensureSchema();
+  if (pg.enabled()) {
+    const [leads, opportunities, sync] = await Promise.all([
+      pg.query('SELECT source, source_id, account_source_id, owner_source_id, company_name, status, lost, stage, temperature, created_on, updated_on, synced_at FROM sales_model_leads'),
+      pg.query('SELECT source, source_id, lead_source_id, account_source_id, owner_source_id, proposal_number, customer_name, status, stage, amount, currency, opened_on, sent_on, outcome_on, updated_on, synced_at FROM sales_model_opportunities'),
+      pg.query("SELECT finished_at FROM sales_model_sync_runs WHERE source = 'lms' AND status = 'completed' ORDER BY finished_at DESC LIMIT 1"),
+    ]);
+    if (!sync.rows[0]) return null;
+    return { leads: leads.rows, opportunities: opportunities.rows, syncedAt: Number(sync.rows[0].finished_at) || 0 };
+  }
+  const doc = read(dataDir);
+  const sync = [...doc.syncRuns].reverse().find((row) => row.source === 'lms' && row.status === 'completed');
+  return sync ? { leads: doc.leads, opportunities: doc.opportunities, syncedAt: Number(sync.finished_at) || 0 } : null;
+}
+
+module.exports = { ensureSchema, read, saveSnapshot, recordSync, listSnapshot };

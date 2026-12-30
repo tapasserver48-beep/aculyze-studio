@@ -13,7 +13,7 @@ const lead = leadFrom('lms', {
 });
 assert.deepStrictEqual(lead, {
   source: 'lms', source_id: '88', account_source_id: null, owner_source_id: '7',
-  company_name: 'Example Co', status: 'open', stage: 'qualified', temperature: 'hot',
+  company_name: 'Example Co', status: 'open', lost: false, stage: 'qualified', temperature: 'hot',
   created_on: '2026-12-01', updated_on: '2026-12-20',
 });
 
@@ -26,6 +26,7 @@ assert.strictEqual(opportunity.source_id, '123');
 assert.strictEqual(opportunity.amount, 25000);
 assert.strictEqual(opportunity.currency, 'INR');
 assert.strictEqual(opportunity.opened_on, '2026-12-10');
+assert.strictEqual(opportunity.sent_on, null);
 assert.strictEqual(opportunity.outcome_on, '2026-12-23');
 
 const snapshot = snapshotFromLms({

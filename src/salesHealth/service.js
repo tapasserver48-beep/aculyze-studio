@@ -7,6 +7,7 @@
  * appointments.
  */
 const store = require('./store');
+const salesModelStore = require('../salesModel/store');
 const sync = require('./sync');
 const score = require('./score');
 const pipeline = require('./pipeline');
@@ -176,7 +177,20 @@ const conversionOf = (t) => ({ calls: score.conversion(t.appointments, t.calls_c
 /** Leads and open proposals of these people. Null until the first copy has arrived. */
 async function pipelineOf(dataDir, b, ids, user) {
   if (!b.status.pipelineAt) return null;
-  const data = await store.listPipeline(dataDir);
+  const common = await salesModelStore.listSnapshot(dataDir);
+  const data = common ? {
+    leads: common.leads.map((lead) => ({
+      id: String(lead.source_id), owner: String(lead.owner_source_id || ''), stage: String(lead.stage || ''),
+      lost: lead.lost === true, created: lead.created_on || '', updated: lead.updated_on || '',
+    })),
+    deals: common.opportunities.map((deal) => ({
+      id: String(deal.source_id), lead_id: String(deal.lead_source_id || ''), owner: String(deal.owner_source_id || ''),
+      stage: String(deal.stage || ''), status: String(deal.status || 'open'),
+      value: deal.amount == null ? null : Number(deal.amount),
+      company: ['open', 'hold'].includes(String(deal.status || '').toLowerCase()) ? String(deal.customer_name || '') : '',
+      sent: deal.sent_on || '', created: deal.opened_on || '', updated: deal.updated_on || '',
+    })),
+  } : await store.listPipeline(dataDir);
   return {
     // Open proposals nobody on the leaderboard owns would otherwise just be missing.
     others: isAdmin(user) ? data.deals.filter((d) => !ids.has(d.owner) && pipeline.dealStage(d)).length : 0,
